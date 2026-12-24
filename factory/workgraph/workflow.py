@@ -5429,6 +5429,7 @@ class EpicWorkflow:
         # 069-US1: the verdict this landing was opened on, kept so a rebase that
         # spends no attempt can still re-render the body the node already earned.
         record.last_result = result
+        record.tree_in_recovery = False
 
         enqueued = await workflow.execute_activity(
             enqueue_landing,
@@ -6308,7 +6309,11 @@ class EpicWorkflow:
             # Exhaustion gates the automatic cycle. An operator's RETRY is not an
             # automatic cycle — it is one more cycle, granted by hand.
             if not granted and landing.recovery_cycles >= config.max_recovery_cycles:
-                await self._escalate_and_apply(graph, request, resolved, sources, judge)
+                await self._escalate_and_apply(
+                    graph, request, resolved, sources, judge,
+                    # The one page raised before anything touches the worktree.
+                    reoffer=self._may_reoffer(record, landing),
+                )
                 return
 
             record.landing = replace(
@@ -6324,6 +6329,7 @@ class EpicWorkflow:
         # CHECKS_FAILED needs the new target head merged in, and a CONFLICT sync
         # is what surfaces the conflicted file list the debugger resolves. It is
         # also the rebase 069-US1's free path consists of.
+        record.tree_in_recovery = True
         sync = await workflow.execute_activity(
             sync_landing_branch,
             SyncLandingBranchInput(
@@ -6493,6 +6499,8 @@ class EpicWorkflow:
         resolved: ResolvedNode,
         sources: PromptSources,
         judge: ResolvedPersona,
+        *,
+        reoffer: bool = False,
     ) -> None:
         """Page a human about a landing, then act on whatever comes back.
 
@@ -6511,6 +6519,11 @@ class EpicWorkflow:
         False means the recovery budget is spent, and the page then carries the
         exhausted dial beside the offer it explains; a cycle remaining (or a
         landing so early it has none recorded) names none.
+
+        D-129: `reoffer` is the caller's word that the worktree still holds the
+        verified tree the queue rejected. The page then offers `RETRY` on a spent
+        budget, and a press offers that tree again. It is never worked out here:
+        this method is also reached with an unverified tree in the worktree.
         """
         record = self._nodes[resolved.node.id]
         landing = record.landing
@@ -6522,10 +6535,12 @@ class EpicWorkflow:
             graph,
             request,
             record,
-            retry_grants_work=cycles_left,
+            retry_grants_work=cycles_left or reoffer,
+            note=_REOFFER_NOTE if reoffer else None,
             exhausted_bound=_bound_sentence(
                 _landing_exhausted_bound(
                     retry_grants_work=cycles_left,
+                    reoffer=reoffer,
                     recovery_cycles=(
                         landing.recovery_cycles if landing is not None else 0
                     ),
@@ -6533,6 +6548,9 @@ class EpicWorkflow:
                 )
             ),
         )
+        if resolution == EscalationChoice.RETRY.value and reoffer:
+            await self._reoffer(graph, request, resolved, sources, judge, record)
+            return
         if resolution == EscalationChoice.RETRY.value:
             # Exactly one more cycle, granted by hand — the same grant the
             # recovery-failure path makes, and offered only because the budget
@@ -6541,6 +6559,69 @@ class EpicWorkflow:
             return
         await self._apply_landing_resolution(
             graph, request, resolved, resolution, sources, judge
+        )
+
+    def _may_reoffer(self, record: NodeRecord, landing: Landing) -> bool:
+        """D-129: whether a spent landing's page can sell its verified tree again.
+
+        Only a red check can be somebody else's to fix; a conflict is about this
+        tree. The replay marker is consulted last, where the offer is reachable.
+        """
+        return (
+            landing.outcomes[-1].outcome == QueueOutcome.CHECKS_FAILED
+            and record.last_result is not None
+            and record.last_result.verdict == OverallVerdict.PASS
+            and not record.tree_in_recovery
+            and record.reoffers < _REOFFER_GRANTS
+            and workflow.patched("spent-landing-offers-its-verified-tree-v1")
+        )
+
+    async def _reoffer(
+        self,
+        graph: WorkGraph,
+        request: EpicInput,
+        resolved: ResolvedNode,
+        sources: PromptSources,
+        judge: ResolvedPersona,
+        record: NodeRecord,
+    ) -> None:
+        """Offer the verified tree again on the current target head (D-129).
+
+        The operator has said the red was not this tree's fault, which is the
+        judgment D-044 leaves to them. So nothing is rebuilt and nothing is
+        charged: the target's head is merged in, and the verdict the tree already
+        earned goes back to the queue with it. A tree that no longer merges
+        cleanly is work, and gets the granted recovery the page said it would.
+        """
+        if await self._merged_meanwhile(graph, record):
+            return
+        record.reoffers += 1
+        record.tree_in_recovery = True
+        sync = await workflow.execute_activity(
+            sync_landing_branch,
+            SyncLandingBranchInput(
+                epic_id=graph.epic_id,
+                node_id=record.node_id,
+                target_repo=graph.target_repo,
+            ),
+            **_GIT,
+        )
+        if sync.refused:
+            await self._escalate_and_apply(graph, request, resolved, sources, judge)
+            return
+        if not sync.clean:
+            # Syncing again reports the same unresolved files, so the granted
+            # recovery starts from what this one found.
+            await self._run_recovery(resolved, request, sources, judge, granted=True)
+            return
+        record.base_ref = sync.base_ref
+        record.prepared = replace(record.prepared, base_ref=sync.base_ref)
+        # A tree offered by hand is not a free rebase: a red after it must come
+        # back to this page, not start 272-US4's rerun.
+        record.landing = replace(record.landing, requeued_free=False)
+        await self._reenqueue(
+            graph, request, resolved, sources, judge, record,
+            record.prepared, record.last_result, reoffer=record.reoffers,
         )
 
     async def _recovery_attempt(
@@ -6878,6 +6959,8 @@ class EpicWorkflow:
         record: NodeRecord,
         prepared: PreparedWorktree,
         result: VerificationResult,
+        *,
+        reoffer: int = 0,
     ) -> None:
         """Salvage, re-push and re-enqueue the same PR after a recovery PASS (FR-005).
 
@@ -6886,6 +6969,10 @@ class EpicWorkflow:
         constitution VI), re-render the PR body, push the synced branch, and
         re-enqueue the *same* PR (`open_landing_pr` reuses it idempotently), then
         start a fresh poll task. `recovery_cycles` was already incremented.
+
+        D-129: a nonzero `reoffer` is an operator's answer that the red was not
+        this tree's. It skips the identical-tree question, which they have just
+        answered, and gives the unchanged tree a new head to be checked on.
         """
         config = request.landing_config
         node = resolved.node
@@ -6893,7 +6980,7 @@ class EpicWorkflow:
         # US3: before preparing the PR, decide whether re-enqueueing would be
         # futile: the tree the queue already rejected vs. the tree we are about
         # to push. Identical trees require a human's flake judgment.
-        if landing is not None and landing.enqueued_tip is not None:
+        if not reoffer and landing is not None and landing.enqueued_tip is not None:
             identical = await workflow.execute_activity(
                 compare_trees,
                 CompareTreesInput(
@@ -6949,6 +7036,7 @@ class EpicWorkflow:
                 node_id=record.node_id,
                 termination=Termination.COMPLETED,
                 attempt=record.attempt,
+                reoffer=reoffer,
             ),
             **_GIT,
         )
@@ -7009,6 +7097,7 @@ class EpicWorkflow:
         )
         record.state = NodeState.ENQUEUED
         record.last_result = result
+        record.tree_in_recovery = False
         self._landing_queue_states.pop(record.node_id, None)
         self._observe(
             "landing", "queue_entered", node_id=record.node_id,
@@ -7239,6 +7328,23 @@ def _is_ref_conflict(exc: ActivityError) -> bool:
     return isinstance(cause, ApplicationError) and cause.type == LANDING_REF_CONFLICT
 
 
+#: How many times one node's verified tree may be offered again by hand (D-129).
+#: Two: one for a repository that has been fixed and one for a flake after it. A
+#: third red on the same tree is no longer evidence about somebody else's code.
+_REOFFER_GRANTS = 2
+
+#: What `RETRY` means on the page that can offer the verified tree again. It says
+#: so against the button legend, which describes the ladder's `RETRY`.
+_REOFFER_NOTE = (
+    "This tree passed its gates and its judge, and the queue rejected it for a "
+    "red required check. On this page, whatever the button legend below says, "
+    "RETRY offers the verified tree again on the current target head and spends "
+    "no attempt. Use it after fixing the target repository, or if you judge the "
+    "red a flake. If the tree no longer merges cleanly, RETRY starts one recovery "
+    "attempt instead."
+)
+
+
 #: The shortest wait, in seconds, between reads of a pull request whose page is
 #: open. A person is answering, so nothing is gained by asking the forge faster.
 _PAGE_READ_INTERVAL_S = 60
@@ -7354,7 +7460,8 @@ def _bound_sentence(bound: "ExhaustedBound | None") -> str | None:
 
 
 def _landing_exhausted_bound(
-    *, retry_grants_work: bool, recovery_cycles: int, max_recovery_cycles: int
+    *, retry_grants_work: bool, recovery_cycles: int, max_recovery_cycles: int,
+    reoffer: bool = False,
 ) -> ExhaustedBound | None:
     """The landing's own exhausted bound, or `None` when no dial was reached.
 
@@ -7374,6 +7481,10 @@ def _landing_exhausted_bound(
     futile re-enqueue does — has not reached the dial and must not report it.
     The caller's own `retry_grants_work` predicate is that fact already, so the
     two answers come from one reading of the budget and cannot disagree.
+
+    D-129: a page that can offer the verified tree again (`reoffer`) still names
+    the spent dial, and does not call a grant futile, because its grant is not
+    another recovery cycle.
     """
     if retry_grants_work:
         return None
@@ -7381,6 +7492,9 @@ def _landing_exhausted_bound(
         dial="max_recovery_cycles",
         value=max_recovery_cycles,
         note=(
+            "the landing's recovery allowance is spent, so no further automatic "
+            "recovery will run"
+        ) if reoffer else (
             "the landing's recovery allowance is spent: the recovery cycle ran "
             "and the queue rejected it again. Another cycle buys another "
             "rejection of the same tree — grant one only to see it fail again"

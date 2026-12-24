@@ -379,12 +379,18 @@ def worktree_path(factory_root: Path | str, epic_id: str, node_id: str) -> Path:
 
 
 def salvage_message(
-    epic_id: str, node_id: str, termination: Termination | str, attempt: int
+    epic_id: str, node_id: str, termination: Termination | str, attempt: int,
+    *, reoffer: int = 0,
 ) -> str:
-    """The salvage commit subject (R5) — and the per-attempt idempotency key."""
+    """The salvage commit subject (R5) — and the per-attempt idempotency key.
+
+    `reoffer` counts the times this attempt's tree was offered again unchanged
+    (D-129). It is in the key, so each one is a commit of its own.
+    """
     return (
         f"salvage({epic_id}/{node_id}): "
         f"{Termination(termination).value} attempt {attempt}"
+        + (f" reoffer {reoffer}" if reoffer else "")
     )
 
 
@@ -598,6 +604,7 @@ def salvage(
     termination: Termination | str,
     attempt: int,
     factory_root: Path | str = DEFAULT_FACTORY_ROOT,
+    reoffer: int = 0,
 ) -> str:
     """Commit whatever the attempt left to the node branch; return the commit sha.
 
@@ -614,7 +621,7 @@ def salvage(
     if not path.is_dir():
         raise WorktreeError(f"node worktree does not exist: {path}")
 
-    message = salvage_message(epic_id, node_id, termination, attempt)
+    message = salvage_message(epic_id, node_id, termination, attempt, reoffer=reoffer)
     if _head_subject(path) == message and not _is_dirty(path):
         return _head(path)
 

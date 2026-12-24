@@ -504,6 +504,11 @@ class NodeRecord:
     last_result: VerificationResult | None = None
     #: 272-US4: one collision may start the ladder afresh.
     reruns: int = 0
+    #: D-129: times an operator had this node's verified tree offered again.
+    reoffers: int = 0
+    #: D-129: whether a recovery has touched the worktree since the landing was
+    #: last offered. Until one has, the tree is exactly what `last_result` passed.
+    tree_in_recovery: bool = False
     #: 272-US4: current ladder's first attempt in the lifetime history.
     ladder_history_start: int = 0
     #: 272-US4: current ladder's first escalation in the lifetime history.

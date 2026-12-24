@@ -158,14 +158,16 @@ def a_ladder_with_an_attempt_to_sell(client: Any, press: str) -> ScriptedWorld:
 
 
 def a_landing_with_its_budget_spent(client: Any, press: str) -> ScriptedWorld:
-    """075/us1's shape: recovered once, re-enqueued, rejected again, budget gone.
+    """075/us1's shape: rejected, and the one recovery it had did not pass.
 
-    Run under `SPENT`: the first rejection is recovered automatically, the
-    recovery re-enqueues, the queue rejects it again — so the scheduler picks the
-    REJECTED landing back up with the budget spent and pages.
+    Run under `SPENT`: the rejection is recovered automatically and the
+    recovery's own attempt fails, so the page goes out with no cycle left and no
+    verified tree in the worktree. (A tree the queue rejected again after a
+    recovery that *passed* can be offered again: D-129,
+    `tests/test_a_verified_tree_can_be_reoffered.py`.)
     """
-    script = ScriptedWorld({"us1": [passing(), passing()]}, client=client, press=press)
-    script.script_landing("us1", checks_failed_snapshot(), checks_failed_snapshot())
+    script = ScriptedWorld({"us1": [passing(), failing(2)]}, client=client, press=press)
+    script.script_landing("us1", checks_failed_snapshot())
     script.script_sync("us1", clean=True, base_ref="c0ffee")
     return script
 
@@ -254,7 +256,7 @@ async def test_a_landing_with_no_recovery_cycle_left_is_not_offered_retry(
     """US1-S2: 075/us1's exact configuration at 03:18Z on 2026-08-21.
 
     One landing, rejected; one recovery cycle spent (the whole budget at the
-    shipped default); the re-enqueue rejected again. `RETRY` on that page fell
+    shipped default) on an attempt that failed. `RETRY` on that page fell
     through `_apply_landing_resolution` to the kill — `remove_worktree` at 03:18Z.
     """
     script = a_landing_with_its_budget_spent(env.client, EscalationChoice.KILL.value)
@@ -501,7 +503,7 @@ async def test_an_answered_kill_leaves_exactly_one_escalation_on_the_landing(
 ) -> None:
     """US1-S6 on the other path: the landing's KILL is asked once too.
 
-    The rejected-twice landing of US1-S2: the node ends KILLED with its branch
+    The spent landing of US1-S2: the node ends KILLED with its branch
     preserved and no second page.
     """
     script = a_landing_with_its_budget_spent(env.client, EscalationChoice.KILL.value)

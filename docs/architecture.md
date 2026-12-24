@@ -669,9 +669,12 @@ more expensive kind of idle. One cycle:
 4. **Exhaustion** — a cycle that fails again, `recovery_cycles >= max_recovery_cycles`, a
    refused sync, or a refused re-enqueue → a landing escalation (§9) with the queue history
    rendered (FR-007). The offer is `[KILL | PAUSE_EPIC | KILL_EPIC]`, with `RETRY` in front
-   of them only while the recovery budget can honour it — `recovery_cycles <
-   max_recovery_cycles`, or the futile-re-enqueue page, whose `RETRY` spends no cycle
-   (079-US1). Offered, `RETRY` grants exactly one more cycle; 1h silence or `KILL` ends the
+   of them only while it can be honoured — `recovery_cycles < max_recovery_cycles`, or the
+   futile-re-enqueue page, whose `RETRY` spends no cycle (079-US1), or a spent landing whose
+   worktree still holds the verified tree a red check rejected (D-129). On the first, `RETRY`
+   grants exactly one more cycle. On the last, it merges in the target head and offers the
+   same tree again under the verdict it already earned, on a new commit so the checks run
+   again: no key, no agent, at most twice per node. 1h silence or `KILL` ends the
    node KILLED with the branch preserved; a `PAUSE_EPIC` parks the node and pauses the
    epic. A resolution the page did not offer is refused by name and recorded rather than
    applied as a kill (079-US1 FR-004).
