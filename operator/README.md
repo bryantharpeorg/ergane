@@ -397,7 +397,14 @@ depend on an operator session being open. One wake reads the running epics and
 their nodes, the escalations and questions still waiting, and the landing
 branch's tip. It writes one row to `operator/operator.db` under `~/ergane-ops`
 (or `$ERGANE_OPS_DIR`), with the events that are new since the last good wake:
-a merged node, an escalation waiting, a killed node, an epic that ended.
+a merged node, an escalation waiting, a killed node, an epic that ended, an
+epic that is wedged because its workflow task keeps failing.
+
+A wedged epic can answer nothing, so the wake keeps what it last knew of it. An
+epic that was already wedged when the wake first saw it never said which
+repository it belongs to: its event is recorded with target `unknown`, and an
+event with no known target is held and starts no turn. `ergane status` and
+`ergane doctor` name such an epic as well.
 
 It is a dry run. It reads only and acts on nothing: it signals, terminates,
 fetches, answers and dispatches nothing, and nothing is done with what it

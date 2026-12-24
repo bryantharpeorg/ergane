@@ -577,7 +577,9 @@ def test_the_roadmap_unpark_verb_signals_the_running_roadmap(
     assert client.signals == [(BARE_ID, "unpark_spec")]
 
 
-async def test_the_unpark_verb_carries_the_spec_the_operator_named() -> None:
+async def test_the_unpark_verb_carries_the_spec_the_operator_named(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The signal's argument, which the shared fake handle does not record.
 
     A verb that sent `unpark_spec` with no spec dir would satisfy the test above
@@ -592,17 +594,15 @@ async def test_the_unpark_verb_carries_the_spec_the_operator_named() -> None:
         async def signal(self, name: str, *args: Any) -> None:
             sent.append((name, args))
 
-    async def _handle(_args: Any) -> Any:
-        return _Handle()
+    client = SimpleNamespace(get_workflow_handle=lambda _workflow_id: _Handle())
 
-    original = roadmap_cli._get_handle
-    roadmap_cli._get_handle = _handle  # type: ignore[assignment]
-    try:
-        code = await roadmap_cli.roadmap_unpark_command(
-            SimpleNamespace(specs_root="specs", spec="001-runtime-root")
-        )
-    finally:
-        roadmap_cli._get_handle = original  # type: ignore[assignment]
+    async def _located(_args: Any) -> Any:
+        return client, SimpleNamespace(workflow_id="roadmap-a-corpus-of-this-test")
+
+    monkeypatch.setattr(roadmap_cli, "_locate", _located)
+    code = await roadmap_cli.roadmap_unpark_command(
+        SimpleNamespace(specs_root="a-corpus-of-this-test", spec="001-runtime-root")
+    )
 
     assert code == 0
     assert sent == [("unpark_spec", ("001-runtime-root",))]

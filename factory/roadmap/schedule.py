@@ -33,9 +33,16 @@ import dataclasses
 import os
 from datetime import timedelta
 from pathlib import Path
-from typing import Any, Awaitable, Callable
+from typing import Any, Awaitable, Callable, Iterable
 
+from factory.registry import RegistryError, load_registry
+from factory.roadmap.discovery import RoadmapLocation, RoadmapOwner
 from factory.roadmap.workflow import roadmap_workflow_id
+from factory.verify.factory_yaml import (
+    FactoryConfigError,
+    load_factory_config,
+    resolve_manifest_path,
+)
 from factory.verify.models import FactoryConfig, RoadmapDials
 from factory.workgraph.workflow import TASK_QUEUE as EPIC_TASK_QUEUE
 
@@ -110,6 +117,57 @@ def disagreements(desired: RoadmapSchedule, live: RoadmapSchedule) -> tuple[str,
         if want != have:
             moved.append(f"{name}: schedule has {have!r}, manifest declares {want!r}")
     return tuple(moved)
+
+
+def dials_note(
+    specs_root: Path,
+    location: RoadmapLocation,
+    *,
+    epics: int | None,
+    nodes: int | None,
+    read: Iterable[str],
+) -> str | None:
+    """That a run's concurrency is not the manifest's, and what changes it.
+
+    A schedule passes its own copy of the dials to each run, and only `ergane
+    init` writes the manifest's over it, so an edited manifest looks obeyed and
+    is not. `read` names the specs the run knows. Two repositories' `specs/`
+    folders share one roadmap id, so a run that knows none of the specs here is
+    another repository's, and its dials are not this manifest's business. Nor are
+    those of a roadmap started by hand, which were typed on purpose.
+    """
+    if location.owner is not RoadmapOwner.SCHEDULE or epics is None or nodes is None:
+        return None
+    try:
+        if not any((specs_root / name).is_dir() for name in read):
+            return None
+        checkout = specs_root.resolve().parent
+        manifest, manifest_name = resolve_manifest_path(checkout)
+        dials = load_factory_config(manifest).roadmap
+        repos = {schedule_id_for(e.slug): e.path for e in load_registry().entries}
+    except (FactoryConfigError, RegistryError, OSError):
+        return None
+    if dials is None or (epics, nodes) == (
+        dials.max_concurrent_epics,
+        dials.max_concurrent_nodes,
+    ):
+        return None
+    # A schedule somebody named by hand is not one `init` updates: it would make
+    # a second beside it.
+    managed = repos.get(location.schedule_id or "")
+    if managed is None:
+        remedy = f"change the arguments of schedule {location.schedule_id}"
+    else:
+        remedy = f"run `ergane init` in {managed}"
+        if Path(managed).resolve() != checkout:
+            # `init` copies the manifest it finds there, which is another one.
+            remedy += f" once its {manifest_name} says the same"
+    return (
+        f"dials: {manifest_name} declares {dials.max_concurrent_epics} epic(s), "
+        f"{dials.max_concurrent_nodes} node(s), but this run has {epics} epic(s), "
+        f"{nodes} node(s); a run takes them from its schedule when it starts, so "
+        f"{remedy}, unless that is done already, and the next run has the new ones"
+    )
 
 
 def desired_for_repo(

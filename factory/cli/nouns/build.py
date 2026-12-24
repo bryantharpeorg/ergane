@@ -692,10 +692,9 @@ def _base_token(
     such key: this reading degrades rather than inventing one (052).
 
     `landing_head` is `None` in two cases that read the same way on purpose: the
-    caller tried and could not resolve a head, and the caller never had a
-    repository to try — `ergane status`'s floor table reuses this renderer for
-    epics whose target repos it does not resolve. Both are "no head was read
-    here", which is what the token says.
+    caller tried and could not resolve a head, and the epic's answer named no
+    repository to try. Both are "no head was read here", which is what the token
+    says.
     """
     base = node.get("base_ref")
     if not base or base == UNKNOWN_BASE_REF:

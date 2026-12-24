@@ -940,6 +940,51 @@ def test_validate_json_reports_findings(
 # --- T019-T023: 106-US3 sentinel gating ----------------------------------------
 
 
+def test_validate_says_when_the_checkout_it_reads_is_behind_the_landing_branch(
+    run: Callable[..., Run], repo_builder: Callable[..., Path], tmp_path: Path
+) -> None:
+    """A sweep of eleven specs read a tree three landings old and reported clean.
+
+    Only a roadmap run moves that checkout, so pausing the roadmap left the anchors
+    checked against code the landings had already changed.
+    """
+    env = _git_env(tmp_path / "empty-home")
+    origin = repo_builder(
+        {"spec.md": _spec(state="draft"), "plan.md": "# Plan\n", "tasks.md": "# Tasks\n"}
+    )
+    (origin / "ergane.yaml").write_text(
+        "version: 1\nruntime: bwrap\ngates:\n  test: pytest -q\nlanding_branch: main\n"
+    )
+    _git(origin, "add", "-A", env=env)
+    _commit(origin, "a manifest", env=env)
+    clone = tmp_path / "clone"
+    _git(tmp_path, "clone", "--quiet", str(origin), str(clone), env=env)
+    spec_dir = str(clone / "specs" / "016-delta-derivation")
+
+    def validate(target: Path, *flags: str) -> Run:
+        return run("spec", "validate", spec_dir, "--target-repo", str(target), *flags)
+
+    current, current_json = validate(clone), validate(clone, "--json")
+    assert "behind" not in current.stderr
+
+    for number in (13, 14, 15):
+        _commit(origin, f"later (#{number})", env=env, allow_empty=True)
+    _git(clone, "fetch", "--quiet", "origin", env=env)
+    behind = validate(clone)
+
+    [note] = [line for line in behind.stderr.splitlines() if "behind" in line]
+    assert "3 commit(s) behind origin/main" in note
+    # Landings are read from that branch itself, so they are not the stale half.
+    assert "landed stories" not in note
+    assert "refusal: [" not in note
+    assert behind.stderr.replace(note + "\n", "") == current.stderr
+    assert (behind.code, behind.stdout) == (current.code, current.stdout)
+    assert validate(clone, "--json") == current_json
+    # A folder inside a checkout is not that checkout, and `origin` has no remote.
+    assert "behind" not in validate(clone / "specs").stderr
+    assert "behind" not in validate(origin).stderr
+
+
 def _scaffold_dir(tmp_path: Path) -> Path:
     """Write a fresh US1 scaffold to a spec directory and return it."""
     spec_text, plan_text, tasks_text = scaffold_spec(

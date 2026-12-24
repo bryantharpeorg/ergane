@@ -20,7 +20,7 @@ exercised is `_disposition`, `_roadmap_lines`, `_render_disposition` and
 Two controls carry the weight:
 
 - `test_both_verbs_render_the_same_schedule_line` renders **one** location
-  through both and compares the whole line, in all four states. A diff where
+  through both and compares the whole line, in every state. A diff where
   each renderer computes its own answer passes every other test in this file and
   fails that one (trap 2).
 - `test_a_healthy_schedule_renders_byte_for_byte_what_it_rendered_before` pins
@@ -46,6 +46,9 @@ from typing import Any
 
 import pytest
 from temporalio.client import WorkflowExecutionStatus
+
+from temporalio.client import WorkflowQueryFailedError
+from temporalio.service import RPCError, RPCStatusCode
 
 from factory.cli import roadmap as roadmap_cli
 from factory.cli import status as status_cli
@@ -99,18 +102,18 @@ def _location(**dials: Any) -> RoadmapLocation:
     return RoadmapLocation(**fields)
 
 
-#: The dials that produce each of the four verdicts, and the word each is worth.
-#: `starved` is six hours past a start on a five-minute cadence; `unknown` is a
-#: cadence that could not be read, which the verdict tolerates by design.
-VERDICTS: tuple[tuple[str, dict[str, Any], str], ...] = (
-    ("running", {}, "running"),
-    ("paused", {"schedule_paused": True}, "paused"),
-    (
-        "starved",
-        {"last_action_started_at": _ago(hours=6), "skipped_overlap_count": 74},
-        "starved",
-    ),
-    ("unknown", {"cadence_s": None}, "unknown"),
+#: The dials that produce each verdict, what the run says it is working on, and
+#: the word they are worth. `starved` and `held` are the same six hours past a
+#: start on a five-minute cadence, and differ only in whether a run is at work;
+#: `unknown` is a cadence that could not be read, which the verdict tolerates by
+#: design.
+STALE = {"last_action_started_at": _ago(hours=6), "skipped_overlap_count": 74}
+VERDICTS: tuple[tuple[str, dict[str, Any], list[str]], ...] = (
+    ("running", {}, []),
+    ("paused", {"schedule_paused": True}, []),
+    ("starved", STALE, []),
+    ("held", STALE, [RUNNING_SPEC]),
+    ("unknown", {"cadence_s": None}, []),
 )
 
 
@@ -122,35 +125,44 @@ _DOCUMENT: dict[str, Any] = {
     "running": [RUNNING_SPEC],
     "parked": [],
 }
+#: The same answer from a run with nothing in flight, which is what a run that
+#: holds no overlap says.
+_IDLE_DOCUMENT: dict[str, Any] = {**_DOCUMENT, "running": []}
 
 
 class _StubClient:
     """Enough Temporal for `_disposition` to reach the run's own query.
 
     The ladder is not exercised here — US1 owns that read and proves it against
-    the four fakes — so the only calls this has to answer are the two
-    `_disposition` makes once a location names a run: the `roadmap_status` query,
-    and the description that says whether the run is still open.
+    the four fakes — so what this has to answer is the `roadmap_status` query a
+    status verb makes once a location names a run, and the describe that says
+    whether that run is still open.
     """
 
-    def __init__(self, document: Any) -> None:
+    def __init__(self, document: Any, run_status: Any = "RUNNING") -> None:
         self._document = document
+        self._run_status = run_status
 
     def get_workflow_handle(self, workflow_id: str, **_kwargs: Any) -> Any:
         return SimpleNamespace(query=self._query, describe=self._describe)
 
     async def _query(self, name: str, *_args: Any, **_kwargs: Any) -> Any:
         assert name == "roadmap_status", f"unexpected query {name!r}"
+        if isinstance(self._document, BaseException):
+            raise self._document
         return self._document
 
     async def _describe(self) -> Any:
-        return SimpleNamespace(status=WorkflowExecutionStatus.RUNNING)
+        if isinstance(self._run_status, BaseException):
+            raise self._run_status
+        return SimpleNamespace(status=SimpleNamespace(name=self._run_status))
 
 
 def _disposition(
     monkeypatch: pytest.MonkeyPatch,
     location: RoadmapLocation,
     document: Any = None,
+    run_status: Any = "RUNNING",
 ) -> RoadmapDisposition:
     """`ergane status`'s disposition, built by the real code off `location`."""
 
@@ -158,7 +170,7 @@ def _disposition(
         return location
 
     monkeypatch.setattr(status_cli, "resolve_roadmap", _resolved)
-    client = _StubClient(_DOCUMENT if document is None else document)
+    client = _StubClient(_IDLE_DOCUMENT if document is None else document, run_status)
     return asyncio.run(status_cli._disposition(client, Path(SPECS_ROOT)))
 
 
@@ -210,6 +222,24 @@ def _status_document() -> RoadmapStatus:
 def _roadmap_block(location: RoadmapLocation) -> list[str]:
     """The disposition `ergane roadmap status` prints above the status document."""
     return roadmap_cli._render_disposition(location).splitlines()
+
+
+def _roadmap_verb(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    location: RoadmapLocation,
+    status: Any,
+    run_status: Any = "RUNNING",
+) -> list[str]:
+    """What `ergane roadmap status` prints, from the command itself."""
+
+    async def _located(_args: Any) -> Any:
+        return _StubClient(status, run_status), location
+
+    monkeypatch.setattr(roadmap_cli, "_locate", _located)
+    args = SimpleNamespace(specs_root=SPECS_ROOT, as_json=False)
+    asyncio.run(roadmap_cli.roadmap_status_command(args))
+    return capsys.readouterr().out.splitlines()
 
 
 # --- reading a rendered block -------------------------------------------------
@@ -364,13 +394,15 @@ def test_the_disposition_carries_the_verdict_rather_than_the_renderer_deriving_i
 # ============================================================================
 
 
-@pytest.mark.parametrize(
-    "dials, word", [(dials, word) for _, dials, word in VERDICTS], ids=[n for n, _, _ in VERDICTS]
-)
+@pytest.mark.parametrize("word, dials, running", VERDICTS, ids=[n for n, _, _ in VERDICTS])
 def test_both_verbs_render_the_same_schedule_line(
-    monkeypatch: pytest.MonkeyPatch, dials: dict[str, Any], word: str
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    word: str,
+    dials: dict[str, Any],
+    running: list[str],
 ) -> None:
-    """US3-S2 / FR-009: the whole line agrees, in all four states.
+    """US3-S2 / FR-009: the whole line agrees, in every state.
 
     Not merely the verdict word: the evidence is part of the sentence, and two
     renderers that agree on `starved` while disagreeing about how long it has
@@ -380,18 +412,85 @@ def test_both_verbs_render_the_same_schedule_line(
     """
     location = _location(**dials)
 
-    from_status = _schedule_line(_status_block(monkeypatch, location))
-    from_roadmap = _schedule_line(_roadmap_block(location))
+    from_status = _schedule_line(
+        _status_block(
+            monkeypatch, location, document={**_IDLE_DOCUMENT, "running": running}
+        )
+    )
+    from_roadmap = _schedule_line(
+        _roadmap_verb(
+            monkeypatch,
+            capsys,
+            location,
+            replace(_status_document(), running=running),
+        )
+    )
 
     assert from_status == from_roadmap
     assert _verdict(from_status) == word
 
 
-def test_the_four_words_both_verbs_can_print_are_the_four_the_spec_names() -> None:
-    """The renderers may print no fifth word: they read a decided state."""
-    assert {word for _, _, word in VERDICTS} == {
+def test_the_words_both_verbs_can_print_are_the_decided_states() -> None:
+    """The renderers may print no word of their own: they read a decided state."""
+    assert {word for word, _, _ in VERDICTS} == {
         state.value for state in RoadmapScheduleState
     }
+
+
+# ============================================================================
+# A healthy run that holds the overlap is not an outage
+# ============================================================================
+
+
+def test_a_schedule_held_by_a_working_run_names_what_it_is_working_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One screen said `starved` and listed the epic it was dispatching."""
+    # Six hours before now, and not before this module was imported: the line gives
+    # the minutes, and a long run spends one of them before it gets here.
+    location = _location(last_action_started_at=_ago(hours=6))
+
+    lines = _status_block(monkeypatch, location, document=_DOCUMENT)
+
+    assert _schedule_line(lines) == (
+        f"schedule: {SCHEDULE_ID} (held: 6h 0m by a run working on "
+        f"{RUNNING_SPEC}; ticks are skipped until it ends)"
+    )
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        {"document": _IDLE_DOCUMENT},
+        {"document": RPCError("no answer", RPCStatusCode.UNAVAILABLE, b"")},
+        {"document": WorkflowQueryFailedError("the run would not replay")},
+        # A dead run still answers with what it was doing, and the epics it
+        # started outlive it, so its word alone hides a schedule that stopped.
+        {"document": _DOCUMENT, "run_status": "FAILED"},
+        {"document": _DOCUMENT, "run_status": None},
+        {"document": _DOCUMENT, "run_status": RuntimeError("describe failed")},
+    ],
+    ids=["idle", "no answer", "refused", "closed", "no status", "no describe"],
+)
+def test_without_an_open_run_at_work_the_schedule_is_still_starved(
+    monkeypatch: pytest.MonkeyPatch, answers: dict[str, Any]
+) -> None:
+    lines = _status_block(monkeypatch, _location(**STALE), **answers)
+
+    assert _verdict(_schedule_line(lines)) == "starved"
+
+
+@pytest.mark.parametrize("run_status", ["FAILED", None])
+def test_roadmap_status_holds_the_same_line_against_a_dead_run(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    run_status: str | None,
+) -> None:
+    lines = _roadmap_verb(
+        monkeypatch, capsys, _location(**STALE), _status_document(), run_status
+    )
+
+    assert _verdict(_schedule_line(lines)) == "starved"
 
 
 # ============================================================================
@@ -422,7 +521,7 @@ def test_a_healthy_schedule_renders_byte_for_byte_what_it_rendered_before(
     """
     location = _location()
 
-    assert _status_block(monkeypatch, location) == [
+    assert _status_block(monkeypatch, location, document=_DOCUMENT) == [
         f"schedule: {SCHEDULE_ID} (running)",
         f"run: {RUN_ID}",
         f"next tick: {NEXT_TICK}",

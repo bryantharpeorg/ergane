@@ -24,6 +24,14 @@ without ever listing a schedule, which is what keeps those verbs byte-identical
 to their pre-046 selves and what lets them work against a server with no
 schedule support at all.
 
+A bare run that has *closed* owns nothing, so it does not stop the ladder. On
+2026-08-21 a hand-started run that had failed the day before answered rung 1,
+and `resume` signalled it while the schedule that owned dispatch stayed paused
+(finding `cli/completed-bare-roadmap-workflow-shadows-the-owning-schedule`). It
+is still the answer when nothing below it is found, or only a run that ended
+before it: a roadmap started by hand drains and exits, and its last state is its
+report.
+
 `owner` is the other half of the answer, and the half `pause`/`resume` need:
 pausing the current run of a schedule-driven roadmap is a lie, because the next
 tick starts a fresh run and dispatch continues. A caller that means to stop
@@ -41,7 +49,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Awaitable, Callable
+from typing import Any, Awaitable, Callable, Sequence
 
 from temporalio.service import RPCError, RPCStatusCode
 
@@ -65,7 +73,7 @@ class RoadmapOwner(str, Enum):
 class RoadmapScheduleState(str, Enum):
     """What a schedule is *doing* — the answer that used to be `not paused`.
 
-    Four answers, because three of them were being collapsed into one. A
+    Five answers, because most of them were being collapsed into one. A
     renderer asks for this and prints the word; it does not decide it, and two
     renderers cannot disagree about a fact neither of them computes.
 
@@ -81,6 +89,11 @@ class RoadmapScheduleState(str, Enum):
     #: A tick actually started within the grace window. What `running` was
     #: always meant to claim.
     RUNNING = "running"
+    #: No tick has started for longer than the window allows, because the run
+    #: the last one started is open and at work on something. An epic outlasts
+    #: two ticks nearly every time, so without this word the ordinary state of a
+    #: busy factory reads as an outage.
+    HELD = "held"
     #: Unpaused, and no tick has actually started for longer than the window
     #: allows. Under the `SKIP` overlap policy this is what a wedged run looks
     #: like from outside: every tick fires, every tick is skipped, nothing fails.
@@ -151,6 +164,7 @@ def render_schedule_line(
     *,
     seconds_since_last_start: int | None = None,
     skipped_overlap_count: int | None = None,
+    working_on: Sequence[str] = (),
 ) -> str:
     """The `schedule:` line both verbs print, phrased once for both of them.
 
@@ -161,9 +175,10 @@ def render_schedule_line(
     verdict for the same reason: a third caller inherits the sentence rather
     than reinventing it.
 
-    Three of the four states are a bare word, and the healthy one is
-    byte-identical to what both verbs printed before this existed (FR-011):
-    `schedule: ergane-roadmap (running)`.
+    Three of the states are a bare word, and the healthy one is byte-identical
+    to what both verbs printed before this existed (FR-011):
+    `schedule: ergane-roadmap (running)`. `held` says for how long and by what,
+    so a run that is open and stuck is still there to be seen.
 
     `starved` is the state that has to argue its case, so it carries its
     evidence inside the parentheses (FR-010): how long since a tick actually
@@ -173,6 +188,16 @@ def render_schedule_line(
     that reads as a measurement.
     """
     word = str(state)
+    if word == RoadmapScheduleState.HELD.value:
+        held_for = (
+            f"{_elapsed(seconds_since_last_start)} "
+            if seconds_since_last_start is not None
+            else ""
+        )
+        return (
+            f"schedule: {schedule_id} ({word}: {held_for}by a run working on "
+            f"{', '.join(working_on)}; ticks are skipped until it ends)"
+        )
     if word != RoadmapScheduleState.STARVED.value:
         return f"schedule: {schedule_id} ({word})"
     age = (
@@ -226,6 +251,14 @@ class RoadmapLocation:
     schedule_created_at: str | None = None
     #: How often it ticks. Without it, "a tick is overdue" has no scale.
     cadence_s: int | None = None
+    #: How the run named above ended, when it has and no schedule is known to start
+    #: another. It can be read; nothing is left to signal or to pause.
+    closed_as: str | None = None
+    #: The newest run some tick started, when no schedule could be named for it.
+    #: Set even when a later hand-started run is the one named above: a listing
+    #: that failed looks like a floor with no schedule, so whoever must know that
+    #: dispatch has *stopped* cannot take a finished run for proof of it.
+    unowned_run: str | None = None
 
     @property
     def found(self) -> bool:
@@ -245,8 +278,10 @@ class RoadmapLocation:
             f"(looked for {', then '.join(self.looked_for)})"
         )
 
-    def schedule_state_at(self, now: datetime) -> RoadmapScheduleState:
-        """`paused`, `running`, `starved` or `unknown`, decided here and once.
+    def schedule_state_at(
+        self, now: datetime, *, working_on: Sequence[str] = ()
+    ) -> RoadmapScheduleState:
+        """`paused`, `running`, `held`, `starved` or `unknown`, decided here and once.
 
         Both renderers used to compute this themselves, out of one boolean:
         `running` meant `not paused`, so a schedule that had skipped every tick
@@ -266,7 +301,8 @@ class RoadmapLocation:
           `running`, never `starved` (FR-008): not knowing is a third answer,
           and printing a guess as a verdict is this module's whole defect.
         - then **how long since a tick actually started**, against the cadence.
-          Past `STARVED_AFTER_INTERVALS` intervals it is `starved`; inside them
+          Past `STARVED_AFTER_INTERVALS` intervals it is `starved`, or `held`
+          when `working_on` names what the open run is at work on; inside them
           it is `running`. A schedule that has never ticked is measured from
           its creation instead, so one that is minutes old is running rather
           than starved — `_find_owning_schedule` already promises such a
@@ -281,8 +317,11 @@ class RoadmapLocation:
 
         The clock is a parameter so a caller can decide against a supplied
         `now`; the property below supplies the wall clock. Nothing here reads a
-        client, a file or a socket — the location's own fields are the whole
-        input (FR-005).
+        client, a file or a socket (FR-005). `working_on` is the one fact the
+        location cannot hold, because only the run can say it. A caller passes it
+        when the run answered *and* is open, and passes nothing when it does not
+        know: a run wedged on its workflow task answers no query, so it stays
+        `starved`.
         """
         if self.schedule_paused is None:
             return RoadmapScheduleState.UNKNOWN
@@ -296,7 +335,11 @@ class RoadmapLocation:
         if since is None:
             return RoadmapScheduleState.UNKNOWN
         if since > STARVED_AFTER_INTERVALS * self.cadence_s:
-            return RoadmapScheduleState.STARVED
+            return (
+                RoadmapScheduleState.HELD
+                if working_on
+                else RoadmapScheduleState.STARVED
+            )
         return RoadmapScheduleState.RUNNING
 
     @property
@@ -317,7 +360,7 @@ class RoadmapLocation:
         elapsed = _seconds_since(now, self.last_action_started_at)
         return None if elapsed is None else int(elapsed)
 
-    def schedule_line_at(self, now: datetime) -> str:
+    def schedule_line_at(self, now: datetime, *, working_on: Sequence[str] = ()) -> str:
         """The `schedule:` line this location is worth, against a supplied clock.
 
         One clock for the verdict and for the evidence it names: reading the
@@ -327,15 +370,27 @@ class RoadmapLocation:
         """
         return render_schedule_line(
             self.schedule_id or "",
-            self.schedule_state_at(now),
+            self.schedule_state_at(now, working_on=working_on),
             seconds_since_last_start=self.seconds_since_last_start(now),
             skipped_overlap_count=self.skipped_overlap_count,
+            working_on=working_on,
         )
 
-    @property
-    def schedule_line(self) -> str:
-        """`schedule_line_at`, against the wall clock — what a renderer prints."""
-        return self.schedule_line_at(datetime.now(timezone.utc))
+
+#: What a run whose workflow task keeps failing is called wherever it is listed.
+WEDGED = (
+    "WEDGED: its workflow task keeps failing and is retried without end, so nothing "
+    "in it moves; the usual cause is a worker running other code than this checkout"
+)
+
+
+def workflow_task_is_failing(error: BaseException) -> bool:
+    """Whether a query failed because the run it asked is wedged.
+
+    The server retries a failed workflow task forever and goes on listing the run
+    as open, so a refused query is the only place it says so in words.
+    """
+    return "Workflow Task in failed state" in str(error)
 
 
 @dataclass(frozen=True)
@@ -351,6 +406,22 @@ class _Found:
     last_action_started_at: str | None = None
     schedule_created_at: str | None = None
     cadence_s: int | None = None
+    closed_as: str | None = None
+    #: When the run started, on the two rungs that answer with a run.
+    started_at: datetime | None = None
+
+
+#: The statuses after which an execution will never take another signal. Compared
+#: by name, and as a list of what is known to be over: `CONTINUED_AS_NEW` has a
+#: successor under the same id, and a status this client has no name for proves
+#: nothing.
+CLOSED_STATUSES = frozenset({"COMPLETED", "FAILED", "CANCELED", "TERMINATED", "TIMED_OUT"})
+
+
+def _closed_as(execution: Any) -> str | None:
+    """How a described or listed execution ended; `None` unless it is known to have."""
+    status = getattr(getattr(execution, "status", None), "name", None)
+    return status if status in CLOSED_STATUSES else None
 
 
 @dataclass(frozen=True)
@@ -366,16 +437,26 @@ async def _find_bare_workflow(client: Any, bare_id: str) -> _Found | None:
 
     A NOT_FOUND is a miss and the ladder climbs. Any other RPC failure is a real
     transport problem and propagates, so a broken namespace still reports itself
-    as a transport error rather than as an empty floor.
+    as a transport error rather than as an empty floor. A run that has closed is
+    a hit that says so, and `resolve_roadmap` decides what it is worth. A run in a
+    state this client has no name for, which it reports as a `ValueError`, is one
+    the server has not closed.
     """
     handle = client.get_workflow_handle(bare_id)
     try:
-        await handle.describe()
+        described = await handle.describe()
     except RPCError as error:
         if error.status is RPCStatusCode.NOT_FOUND:
             return None
         raise
-    return _Found(owner=RoadmapOwner.WORKFLOW, workflow_id=bare_id)
+    except ValueError:
+        return _Found(owner=RoadmapOwner.WORKFLOW, workflow_id=bare_id)
+    return _Found(
+        owner=RoadmapOwner.WORKFLOW,
+        workflow_id=bare_id,
+        closed_as=_closed_as(described),
+        started_at=getattr(described, "start_time", None),
+    )
 
 
 async def _find_owning_schedule(client: Any, bare_id: str) -> _Found | None:
@@ -412,9 +493,10 @@ async def _find_owning_schedule(client: Any, bare_id: str) -> _Found | None:
         state = getattr(getattr(described, "schedule", None), "state", None)
         info = getattr(described, "info", None)
         next_times = list(getattr(info, "next_action_times", None) or [])
+        newest = await _newest_run(client, f"{bare_id}-")
         return _Found(
             owner=RoadmapOwner.SCHEDULE,
-            workflow_id=await _newest_run(client, f"{bare_id}-"),
+            workflow_id=None if newest is None else str(newest.id),
             schedule_id=entry.id,
             schedule_paused=bool(getattr(state, "paused", False)),
             next_action_at=next_times[0].isoformat() if next_times else None,
@@ -434,13 +516,18 @@ async def _find_newest_run(client: Any, bare_id: str) -> _Found | None:
     this client cannot see, so `pause` on this rung can only signal the run, and
     its caller has to say so.
     """
-    run_id = await _newest_run(client, f"{bare_id}-")
-    if run_id is None:
+    newest = await _newest_run(client, f"{bare_id}-")
+    if newest is None:
         return None
-    return _Found(owner=RoadmapOwner.RUN, workflow_id=run_id)
+    return _Found(
+        owner=RoadmapOwner.RUN,
+        workflow_id=str(newest.id),
+        closed_as=_closed_as(newest),
+        started_at=getattr(newest, "start_time", None),
+    )
 
 
-async def _newest_run(client: Any, prefix: str) -> str | None:
+async def _newest_run(client: Any, prefix: str) -> Any | None:
     """The most recently started workflow whose id begins with `prefix`.
 
     The id prefix goes into the list filter so the server does the narrowing,
@@ -461,7 +548,7 @@ async def _newest_run(client: Any, prefix: str) -> str | None:
         return None
     if not executions:
         return None
-    newest = max(
+    return max(
         executions,
         key=lambda execution: (
             getattr(execution, "start_time", None) is not None,
@@ -469,7 +556,6 @@ async def _newest_run(client: Any, prefix: str) -> str | None:
             execution.id,
         ),
     )
-    return str(newest.id)
 
 
 def _described_time(value: Any) -> str | None:
@@ -569,11 +655,28 @@ async def resolve_roadmap(client: Any, specs_root: str) -> RoadmapLocation:
     bare_id = roadmap_workflow_id(specs_root)
     root_name = PurePosixPath(specs_root.rstrip("/")).name
     tried: list[str] = []
+    ended: _Found | None = None
+    found: _Found | None = None
     for lookup in LOOKUPS:
         tried.append(lookup.describe(bare_id))
         found = await lookup.find(client, bare_id)
-        if found is None:
-            continue
+        if (
+            found is not None
+            and found.owner is RoadmapOwner.WORKFLOW
+            and found.closed_as is not None
+        ):
+            tried[-1] += f" (closed: {found.closed_as})"
+            ended, found = found, None
+        if found is not None:
+            break
+    unowned_run = (
+        found.workflow_id
+        if found is not None and found.owner is RoadmapOwner.RUN
+        else None
+    )
+    if ended is not None and (found is None or _ended_before(found, ended)):
+        found = ended
+    if found is not None:
         return RoadmapLocation(
             root_name=root_name,
             bare_workflow_id=bare_id,
@@ -588,6 +691,8 @@ async def resolve_roadmap(client: Any, specs_root: str) -> RoadmapLocation:
             last_action_started_at=found.last_action_started_at,
             schedule_created_at=found.schedule_created_at,
             cadence_s=found.cadence_s,
+            closed_as=found.closed_as,
+            unowned_run=unowned_run,
         )
     # Nothing was found, so nothing is known about a schedule's ticks. Passed
     # explicitly rather than left to the defaults: this is the path a new user's
@@ -607,4 +712,20 @@ async def resolve_roadmap(client: Any, specs_root: str) -> RoadmapLocation:
         last_action_started_at=None,
         schedule_created_at=None,
         cadence_s=None,
+        closed_as=None,
+        unowned_run=None,
     )
+
+
+def _ended_before(found: _Found, ended: _Found) -> bool:
+    """Whether `found` is a finished run from before the bare one that ended.
+
+    Of two finished runs the later one is the news. A run that is open, or not
+    known to be closed, still dispatches however long ago it started, and a
+    schedule is what dispatches next.
+    """
+    if found.owner is not RoadmapOwner.RUN or found.closed_as is None:
+        return False
+    if found.started_at is None or ended.started_at is None:
+        return False
+    return found.started_at < ended.started_at

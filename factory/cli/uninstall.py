@@ -279,7 +279,7 @@ def _locate_dispatch(specs_root: Path) -> RoadmapLocation:
 def _unowned_refusal(specs_root: Path, location: RoadmapLocation) -> str:
     """FR-012 for the case `roadmap pause` reports as a success (plan trap 7)."""
     return (
-        f"dispatch for {specs_root} is run {location.workflow_id}, and no schedule "
+        f"dispatch for {specs_root} is run {location.unowned_run}, and no schedule "
         "this client can name owns it. Pausing that run would report success while "
         "the next tick started a fresh one, so teardown will not read it as a "
         "stopped floor: stop whatever schedules that run, then re-run "
@@ -301,9 +301,9 @@ def _survey_pause(_request: TeardownRequest) -> StepSurvey:
     idle: list[str] = []
     for root in roots:
         location = _locate_dispatch(root)
-        if location.owner is RoadmapOwner.RUN:
+        if location.unowned_run is not None:
             return StepSurvey(plan="", refusal=_unowned_refusal(root, location))
-        if location.owner is RoadmapOwner.NONE:
+        if location.owner is RoadmapOwner.NONE or location.closed_as is not None:
             idle.append(f"no roadmap is running for {root}")
             continue
         if location.owner is RoadmapOwner.SCHEDULE and location.schedule_paused:

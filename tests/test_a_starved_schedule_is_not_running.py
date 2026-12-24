@@ -270,6 +270,48 @@ def test_a_last_start_is_preferred_over_creation_as_the_reference() -> None:
     assert stopped.schedule_state_at(NOW) is RoadmapScheduleState.STARVED
 
 
+# --- a run that is still working holds the overlap ----------------------------
+
+
+WORKING_ON = ("072-a-stale-anchor-fails-validate",)
+
+
+def test_a_schedule_whose_run_is_still_working_is_held_not_starved() -> None:
+    """Any epic longer than two ticks made a healthy schedule read as an outage.
+
+    `SKIP` starts nothing while the last run works, so "no tick has started" has
+    two causes, and the caller that asked the run which one it is passes it in.
+    """
+    location = _location(
+        last_action_started_at=_started(timedelta(hours=1)), skipped_overlap_count=1548
+    )
+
+    assert location.schedule_state_at(NOW) is RoadmapScheduleState.STARVED
+    assert (
+        location.schedule_state_at(NOW, working_on=WORKING_ON)
+        is RoadmapScheduleState.HELD
+    )
+    assert location.schedule_line_at(NOW, working_on=WORKING_ON) == (
+        f"schedule: {SCHEDULE_ID} (held: 1h 0m by a run working on "
+        "072-a-stale-anchor-fails-validate; ticks are skipped until it ends)"
+    )
+
+
+@pytest.mark.parametrize(
+    ("dials", "expected"),
+    [
+        ({"schedule_paused": True}, RoadmapScheduleState.PAUSED),
+        ({"cadence_s": None}, RoadmapScheduleState.UNKNOWN),
+        ({}, RoadmapScheduleState.RUNNING),
+    ],
+    ids=["paused", "unknown", "running"],
+)
+def test_a_working_run_changes_only_the_starved_verdict(
+    dials: dict[str, Any], expected: RoadmapScheduleState
+) -> None:
+    assert _location(**dials).schedule_state_at(NOW, working_on=WORKING_ON) is expected
+
+
 # --- not knowing is the third answer ------------------------------------------
 
 
@@ -330,8 +372,8 @@ def test_the_empty_location_is_unknown_rather_than_running() -> None:
 # --- the word, and the shape of the answer ------------------------------------
 
 
-def test_the_four_answers_are_the_four_words_the_spec_names() -> None:
-    """FR-005, and the word is `starved`.
+def test_the_answers_are_the_four_words_the_spec_names_and_held() -> None:
+    """FR-005, and the word is `starved`. `held` came later, for a working run.
 
     Not `stalled` — `factory/mergequeue/models.py` owns that for a merge attempt
     past its stall window. Not `parked`, which `factory/cli/roadmap.py` prints
@@ -343,6 +385,7 @@ def test_the_four_answers_are_the_four_words_the_spec_names() -> None:
     assert {state.value for state in RoadmapScheduleState} == {
         "paused",
         "running",
+        "held",
         "starved",
         "unknown",
     }

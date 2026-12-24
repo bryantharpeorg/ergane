@@ -104,4 +104,4 @@ updates the ledger. Do not estimate missing tokens by dividing dollars by rates.
 ## See also
 
 - [`ergane build attempts`](build.md) — per-attempt verdicts and what the judge was shown
-- [`ergane status`](status.md) — the `pace` section, for wall-time rather than cost
+- [`ergane status`](status.md) — the `pace` section, for how long verification took rather than what it cost

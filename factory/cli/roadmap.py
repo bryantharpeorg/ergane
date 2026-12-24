@@ -10,6 +10,10 @@ before dispatch stays parked for the life of the run chain, because the guards
 skip it before any check runs, so the operator who fixed the named document says
 so with this verb (044 US2-S4).
 
+A promotion and a park both live in the run and end with it. A schedule's runs
+drain and exit within a tick, so most of the time there is none to signal, and
+each verb then says what does the same job instead.
+
 The verbs that act on a *running* roadmap reach it through
 `factory.roadmap.discovery`, because `roadmap-<root>` is only where a roadmap
 lives when an operator started it by hand: a schedule's runs are
@@ -28,9 +32,10 @@ import asyncio
 import json
 import os
 import sys
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping, Sequence
 
 from temporalio.client import Client, WorkflowExecutionStatus
 from temporalio.exceptions import WorkflowAlreadyStartedError
@@ -47,22 +52,39 @@ from factory.cli.promotion import (
     add_promotion_persona_flag,
     checked_promotion_persona,
 )
-from factory.cli.status import QUERY_REFUSED, closed_run_status, held_slots_lines
+from factory.cli.status import (
+    QUERY_REFUSED,
+    ended_badly,
+    held_slots_lines,
+    run_status_name,
+    work_in_hand,
+)
 from factory.controlplane.resolve import resolve_temporal_target
 from factory.roadmap.discovery import (
+    CLOSED_STATUSES,
     RoadmapLocation,
     RoadmapOwner,
     resolve_roadmap,
+    workflow_task_is_failing,
 )
+from factory.roadmap.models import (
+    LandedKind,
+    RoadmapError,
+    SpecState,
+    read_roadmap,
+)
+from factory.roadmap.schedule import dials_note
 from factory.roadmap.workflow import (
     TASK_QUEUE,
     RoadmapInput,
+    RoadmapSpecStatus,
     RoadmapStatus,
     RoadmapWorkflow,
     roadmap_workflow_id,
 )
 from factory.usage.litellm_client import PROXY_URL_ENV
 from factory.verify.models import VerificationConfig
+from factory.workgraph.cli import workflow_id as epic_workflow_id
 from factory.workgraph.workflow import TASK_QUEUE as EPIC_TASK_QUEUE
 
 
@@ -332,21 +354,41 @@ async def _locate(args: argparse.Namespace) -> tuple[Client, RoadmapLocation]:
     return client, location
 
 
-async def _get_handle(args: argparse.Namespace) -> Any:
-    """The workflow handle for a roadmap's current run — bare or timestamped."""
-    client, location = await _locate(args)
-    return _handle_for(client, location)
+async def _signal_run(
+    client: Client, location: RoadmapLocation, name: str, *args: Any
+) -> bool:
+    """Signal the roadmap's run, and say whether an open one was there to take it.
 
-
-def _handle_for(client: Client, location: RoadmapLocation) -> Any:
-    """The run to signal or query, or a refusal naming why there is none."""
+    A signal to a closed run is answered with NOT_FOUND. On a scheduled roadmap
+    that is the ordinary state, because its runs drain and exit between ticks,
+    so each verb says what that means for what it was asked to do.
+    """
     if location.workflow_id is None:
+        return False
+    try:
+        await client.get_workflow_handle(location.workflow_id).signal(name, *args)
+    except RPCError as error:
+        if error.status is RPCStatusCode.NOT_FOUND:
+            return False
         raise OperatorError(
-            f"schedule {location.schedule_id} owns roadmap "
-            f"'{location.root_name}' but has started no run yet "
-            f"(looked for {location.run_prefix}*)"
-        )
-    return client.get_workflow_handle(location.workflow_id)
+            f"cannot reach roadmap '{location.root_name}': {error}", EXIT_TRANSPORT
+        ) from error
+    return True
+
+
+def _next_run(location: RoadmapLocation) -> str:
+    """The run that comes after one that has ended, as a clause's subject.
+
+    Without a schedule it is one an operator starts. That is not a claim that no
+    schedule exists: a server that cannot list them gives the same answer.
+    """
+    if location.schedule_id is None:
+        return "the next run, which `ergane roadmap start` starts,"
+    schedule = f"the next run schedule {location.schedule_id} starts"
+    if location.schedule_paused:
+        # Its next tick has a time, and passes without a run.
+        return f"{schedule}, after `ergane roadmap resume`,"
+    return f"{schedule} ({location.next_action_at or 'time unknown'})"
 
 
 async def roadmap_pause_command(args: argparse.Namespace) -> int:
@@ -367,8 +409,8 @@ async def roadmap_pause_command(args: argparse.Namespace) -> int:
             "dispatch, so no further run will start"
         )
         return EXIT_OK
-    handle = _handle_for(client, location)
-    await handle.signal("pause_roadmap")
+    if not await _signal_run(client, location, "pause_roadmap"):
+        raise OperatorError(_nothing_open(location, "pause"))
     _warn_unowned(location, "paused")
     return EXIT_OK
 
@@ -383,10 +425,17 @@ async def roadmap_resume_command(args: argparse.Namespace) -> int:
             "dispatch, so the next tick will start a run"
         )
         return EXIT_OK
-    handle = _handle_for(client, location)
-    await handle.signal("resume_roadmap")
+    if not await _signal_run(client, location, "resume_roadmap"):
+        raise OperatorError(_nothing_open(location, "resume"))
     _warn_unowned(location, "resumed")
     return EXIT_OK
+
+
+def _nothing_open(location: RoadmapLocation, verb: str) -> str:
+    return (
+        f"run {location.workflow_id} has ended and no owning schedule was found, "
+        f"so there is nothing to {verb}; `ergane roadmap start` starts a run"
+    )
 
 
 def _warn_unowned(location: RoadmapLocation, verb: str) -> None:
@@ -402,8 +451,30 @@ def _warn_unowned(location: RoadmapLocation, verb: str) -> None:
 
 
 async def roadmap_promote_command(args: argparse.Namespace) -> int:
-    handle = await _get_handle(args)
-    await handle.signal("promote_spec", args.spec)
+    """Have the open run treat one draft as ready.
+
+    The promotion lives in that run. Between two ticks of a schedule there is no
+    run to hold it, and the edit that lasts is the one the refusal names. It is
+    phrased for the tree the roadmap reads, because the specs root typed here
+    only finds the roadmap: two checkouts can share the name and not the files.
+    """
+    client, location = await _locate(args)
+    edit = f"set `state: ready` in {args.spec}/spec.md in the specs tree the roadmap reads"
+    if not await _signal_run(client, location, "promote_spec", args.spec):
+        ended = (
+            f"run {location.workflow_id} has ended"
+            if location.workflow_id is not None
+            else f"schedule {location.schedule_id} has started no run yet"
+        )
+        raise OperatorError(
+            f"{ended}, and a promotion is held by an open run: {edit}, and land it "
+            f"if that is another checkout; {_next_run(location)} reads it there"
+        )
+    if location.owner is not RoadmapOwner.WORKFLOW:
+        print(
+            f"promoted {args.spec} for run {location.workflow_id} only: a later run "
+            f"starts without it, so to keep it {edit}"
+        )
     return EXIT_OK
 
 
@@ -416,11 +487,22 @@ async def roadmap_unpark_command(args: argparse.Namespace) -> int:
     now stands. Nothing is re-checked here — a spec that is still broken parks
     again — so this is safe to type at anything the status listed.
 
-    Silent and exit 0 like the other signal verbs: the operator's evidence that
-    it worked is the next `status`, not a sentence from the sender.
+    Silent and exit 0 when a run takes the signal: the operator's evidence that
+    it worked is the next `status`, not a sentence from the sender. A run that
+    has ended took its parks with it, so what was asked for is already so.
     """
-    handle = await _get_handle(args)
-    await handle.signal("unpark_spec", args.spec)
+    client, location = await _locate(args)
+    if location.workflow_id is None:
+        raise OperatorError(
+            f"schedule {location.schedule_id} owns roadmap "
+            f"'{location.root_name}' but has started no run yet "
+            f"(looked for {location.run_prefix}*)"
+        )
+    if not await _signal_run(client, location, "unpark_spec", args.spec):
+        print(
+            f"run {location.workflow_id} has ended and its parks ended with it: "
+            f"{_next_run(location)} checks {args.spec} again"
+        )
     return EXIT_OK
 
 
@@ -434,19 +516,10 @@ async def roadmap_rescan_command(args: argparse.Namespace) -> int:
     the answer rather than a failure.
     """
     client, location = await _locate(args)
-    if location.workflow_id is not None:
-        try:
-            await client.get_workflow_handle(location.workflow_id).signal("rescan")
-            return EXIT_OK
-        except RPCError as error:
-            if error.status is not RPCStatusCode.NOT_FOUND:
-                raise OperatorError(
-                    f"cannot reach roadmap '{location.root_name}': {error}",
-                    EXIT_TRANSPORT,
-                ) from error
+    if await _signal_run(client, location, "rescan"):
+        return EXIT_OK
     if location.schedule_id is None:
-        # A closed bare run answers for the root before any schedule is looked
-        # for, so this cannot say that none exists.
+        # A server that cannot list schedules answers like one that has none.
         raise OperatorError(
             f"no run of roadmap '{location.root_name}' is open, so there is "
             "nothing to wake; `ergane roadmap start` starts one, and a schedule, "
@@ -476,7 +549,7 @@ async def roadmap_status_command(args: argparse.Namespace) -> int:
     try:
         status = await handle.query("roadmap_status", result_type=RoadmapStatus)
     except RPCError as error:
-        if _is_wedged_workflow_task(error):
+        if workflow_task_is_failing(error):
             raise OperatorError(
                 f"roadmap '{Path(args.specs_root).name}' is wedged "
                 f"(run {location.workflow_id} has a failing workflow task). "
@@ -524,22 +597,72 @@ async def roadmap_status_command(args: argparse.Namespace) -> int:
     else:
         # A closed run answers from its history, so the document below reads the
         # same whether the scheduler is alive or died hours ago.
-        closed = await closed_run_status(handle)
+        run_status = await run_status_name(handle)
+        closed = ended_badly(run_status) or location.closed_as
         print(
-            _render_disposition(location)
+            _render_disposition(location, work_in_hand(run_status, status.running))
             + (f"last run: closed {closed}\n" if closed else "")
-            + _render_status(status)
+            + _render_status(
+                status,
+                run_status=run_status,
+                wedged=await _wedged_epics(client, status.running),
+                tree=_tree_reading(args.specs_root, status, location, run_status),
+                dials=dials_note(
+                    Path(args.specs_root),
+                    location,
+                    epics=status.max_concurrent_epics,
+                    nodes=status.max_concurrent_nodes,
+                    read=[spec.spec_dir for spec in status.specs],
+                ),
+            )
         )
     return EXIT_OK
 
 
-def _is_wedged_workflow_task(error: RPCError) -> bool:
-    """Temporal's query fails when the workflow task is in a failed state."""
-    return "Workflow Task in failed state" in str(error)
+#: Workflow-task tries before an epic is called wedged. A worker restart costs one
+#: or two; the count never comes down until the task succeeds.
+_WEDGED_AT_TRY = 3
 
 
-def _render_disposition(location: RoadmapLocation) -> str:
+async def _wedged_epics(client: Client, running: Sequence[str]) -> dict[str, int]:
+    """Which running epics are only being retried, and the try each is on.
+
+    The run started them and hears nothing until they end, so its own list calls
+    an epic that has never got as far as an agent `running`.
+    """
+    wedged: dict[str, int] = {}
+    for spec_dir in running:
+        handle = client.get_workflow_handle(epic_workflow_id(spec_dir))
+        try:
+            description = await handle.describe()
+        except (RPCError, RuntimeError, OSError, ValueError):
+            continue
+        raw = getattr(description, "raw_description", None)
+        attempt = getattr(getattr(raw, "pending_workflow_task", None), "attempt", 0)
+        if attempt >= _WEDGED_AT_TRY:
+            wedged[spec_dir] = attempt
+    return wedged
+
+
+def _running_names(running: Sequence[str], wedged: Mapping[str, int]) -> str:
+    # An epic has attempts of its own, which are paid agent runs, so the number
+    # says which kind it is.
+    return ", ".join(
+        f"{spec_dir} (WEDGED: workflow task retry {wedged[spec_dir]}, not an agent "
+        "attempt; the usual cause is a worker running other code than this checkout)"
+        if spec_dir in wedged
+        else spec_dir
+        for spec_dir in running
+    )
+
+
+def _render_disposition(
+    location: RoadmapLocation, working_on: Sequence[str] = ()
+) -> str:
     """The lines that say what owns dispatch, above the status document.
+
+    `working_on` is what an open run said it has in flight, which is what tells a
+    schedule held by a busy run from one that has stopped.
 
     A bare workflow renders none of them: it *is* the roadmap, there is no
     schedule to name, and its output stays byte-identical to the pre-046 verb.
@@ -550,7 +673,9 @@ def _render_disposition(location: RoadmapLocation) -> str:
         # written in this file *and* in `factory/cli/status.py`, out of the same
         # boolean, so `running` meant `not paused` in both and a schedule that
         # had skipped every tick for six hours said `(running)` in both (FR-009).
-        lines.append(location.schedule_line)
+        lines.append(
+            location.schedule_line_at(datetime.now(timezone.utc), working_on=working_on)
+        )
     if location.owner is RoadmapOwner.RUN:
         lines.append(
             f"schedule: none found (no schedule starts "
@@ -563,7 +688,136 @@ def _render_disposition(location: RoadmapLocation) -> str:
     return "".join(f"{line}\n" for line in lines)
 
 
-def _render_status(status: RoadmapStatus) -> str:
+@dataclass(frozen=True)
+class _TreeReading:
+    """What the files say that the run's board does not."""
+
+    #: A clause for each spec whose file has another state than the run read.
+    changed: Mapping[str, str] = field(default_factory=dict)
+    #: The lines under the board.
+    closing: tuple[str, ...] = ()
+
+
+def _tree_reading(
+    specs_root: str,
+    status: RoadmapStatus,
+    location: RoadmapLocation,
+    run_status: str | None,
+) -> _TreeReading:
+    """Compare the board with the specs tree the operator typed.
+
+    A run reads the corpus once a pass, and a pass lasts as long as its epics, so
+    the board can be hours old. It is right about what the roadmap does next, and
+    said nothing about why, which sent operators to edit a correct file again.
+    """
+    try:
+        entries = read_roadmap(specs_root).entries
+    except (RoadmapError, OSError, UnicodeError) as error:
+        reason = str(error).splitlines()[0]
+        return _TreeReading(
+            closing=(f"{specs_root} was not compared with this run: {reason}",)
+        )
+    declared = {entry.spec_dir: entry.state for entry in entries}
+    if not declared or not status.specs:
+        return _TreeReading()
+
+    read = {spec.spec_dir: spec for spec in status.specs}
+    if declared.keys().isdisjoint(read):
+        # Every `specs/` folder gives its roadmap the same id, whichever
+        # repository it is in, so the run found may be another one's.
+        return _TreeReading(
+            closing=(f"this run reads another specs tree than {specs_root}",)
+        )
+
+    changed = {
+        name: f" — the file says {declared[name].value}, this run read {spec.state.value}"
+        for name, spec in read.items()
+        if name in declared
+        and declared[name] is not spec.state
+        # A promotion is the run's own word for a file that still says draft.
+        and not (spec.promoted and declared[name] is SpecState.DRAFT)
+    }
+    closing: list[str] = []
+    unread = [name for name in declared if name not in read]
+    if unread:
+        ready = [name for name in unread if declared[name] is SpecState.READY]
+        named = ", ".join(ready)
+        if others := len(unread) - len(ready):
+            named += f"{', and ' if ready else ''}{others} that are not ready"
+        closing.append(f"not yet read by this run: {named}")
+    if changed or unread:
+        closing.append(
+            f"{_reads_again(status, location, run_status)}; an edit in another "
+            "checkout has to land first"
+        )
+    return _TreeReading(changed=changed, closing=tuple(closing))
+
+
+def _reads_again(
+    status: RoadmapStatus, location: RoadmapLocation, run_status: str | None
+) -> str:
+    if run_status in CLOSED_STATUSES:
+        return f"{_next_run(location)} reads the specs tree afresh"
+    if status.paused:
+        # A rescan does not wake a paused run. Nor does the verb reach one under a
+        # schedule, which is what it releases there.
+        resumed = (
+            "it is resumed"
+            if location.owner is RoadmapOwner.SCHEDULE
+            else "`ergane roadmap resume`"
+        )
+        if status.running:
+            return (
+                "this run is paused, and reads its specs tree again when one of its "
+                f"epics ends, or after {resumed} if a slot is free"
+            )
+        return f"this run is paused, and reads its specs tree again only after {resumed}"
+    if status.running:
+        return (
+            "this run reads its specs tree again when one of its epics ends, or "
+            "on `ergane roadmap rescan` if a slot is free"
+        )
+    return "this run reads its specs tree again on `ergane roadmap rescan`"
+
+
+def _spec_line(
+    spec: RoadmapSpecStatus, *, parked: bool, run_status: str | None
+) -> str:
+    """One spec on the board. `[*]` is a spec this roadmap would take.
+
+    Readiness alone does not say that: it is the spec's state and its edges, and
+    the scheduler also passes over what it parked and what it saw end unlanded.
+    A spec stranded that way kept its `[*]`, and an operator waited for it. One
+    whose file has said `landed`, `deferred` or `draft` since is waiting for nothing.
+    """
+    flag, note = "*" if spec.dispatchable else " ", ""
+    if parked:
+        flag, note = " ", " — parked"
+    elif (
+        spec.state is SpecState.READY
+        and not spec.landed
+        and spec.landed_kind is LandedKind.OBSERVED
+    ):
+        flag = "!"
+        note = " — its epic ended without landing; " + (
+            "the next run may dispatch it again"
+            if run_status in CLOSED_STATUSES
+            else "this run will not dispatch it again"
+        )
+    return (
+        f"  [{flag}] {spec.spec_dir}: {spec.rendered_state or spec.state.value} "
+        f"(landed={spec.landed}, promoted={spec.promoted}){note}"
+    )
+
+
+def _render_status(
+    status: RoadmapStatus,
+    *,
+    run_status: str | None = None,
+    tree: _TreeReading = _TreeReading(),
+    dials: str | None = None,
+    wedged: Mapping[str, int] = {},
+) -> str:
     """The status document, under headings that each name one subject.
 
     The first line used to read `roadmap: running`, which was the second line of
@@ -579,7 +833,8 @@ def _render_status(status: RoadmapStatus) -> str:
         f"dispatch: {'paused' if status.paused else 'running'}",
         f"concurrency: {status.max_concurrent_epics} epic(s), "
         f"{status.max_concurrent_nodes} node(s)",
-        f"running: {', '.join(status.running) or '-'}",
+        *([dials] if dials else []),
+        f"running: {_running_names(status.running, wedged) or '-'}",
         *held_slots_lines(status.held_by),
         f"parked: {len(status.parked)}",
     ]
@@ -588,10 +843,13 @@ def _render_status(status: RoadmapStatus) -> str:
         lines.append(f"    {finding.detail}")
     if status.specs:
         lines.append("specs:")
+        parked = {finding.spec_dir for finding in status.parked}
         for spec in status.specs:
-            flag = "*" if spec.dispatchable else " "
             lines.append(
-                f"  [{flag}] {spec.spec_dir}: {spec.rendered_state or spec.state.value} "
-                f"(landed={spec.landed}, promoted={spec.promoted})"
+                _spec_line(
+                    spec, parked=spec.spec_dir in parked, run_status=run_status
+                )
+                + tree.changed.get(spec.spec_dir, "")
             )
+    lines.extend(tree.closing)
     return "\n".join(lines)

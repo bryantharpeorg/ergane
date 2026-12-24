@@ -338,6 +338,113 @@ def test_an_epic_that_becomes_paused_needs_judgment_unless_one_of_its_questions_
     assert [e["kind"] for e in classify(running, theirs, {}, targets, TAKEN).events] == ["question_new", "epic_paused"]
 
 
+#: What the temporal CLI prints when an epic's workflow task keeps failing.
+WEDGED = RuntimeError("Error: querying workflow failed\n"
+                      "Unable to query workflow due to Workflow Task in failed state.")
+
+
+def test_a_wedged_epic_is_one_event_and_does_not_hide_the_rest_of_the_floor(stage):
+    """One epic that could answer nothing made every wake unavailable, so no epic was watched."""
+    db, store = stage[3], rig_store(stage)
+    healthy = {"us1": node()}
+    merged = {"us1": node("MERGED", 1, "MERGED", 7)}
+
+    def at(first, second=healthy):
+        return floor(epics={"epic-1-a": ("run-1", first), "epic-2-b": ("run-2", answer(nodes=second))},
+                     origins=ERGANE_ONLY)
+
+    later = TAKEN + timedelta(minutes=2)
+    play(stage, db, [at(answer()), at(WEDGED, merged), at(WEDGED, merged), at(answer(), merged)], store,
+         times=(TAKEN, later, later + timedelta(minutes=2), later + timedelta(minutes=4)))
+
+    assert [outcome for outcome, _, _ in counters(db)] == ["ok"] * 4
+    # It is still Ergane's epic, though it could not say so, and it neither ended nor started.
+    assert recorded(db) == [
+        ("needs_judgment", "epic_wedged", "epic-1-a/run-1/2026-12-08T01:04:03Z", "ergane",
+         WOULD["needs_judgment"]),
+        ("milestone", "node_merged", "epic-2-b/run-2/us1", "ergane", WOULD["milestone"]),
+    ]
+
+
+def test_an_epic_that_recovers_is_compared_with_what_was_known_before_it_wedged(stage):
+    """Its pause and its killed node were recorded again, and each could start a turn."""
+    db, wedged = stage[3], floor(epics={"epic-1-a": ("run-1", WEDGED)}, origins=ERGANE_ONLY)
+    old = {"us1": node("MERGED", 1, "MERGED", 7), "us2": node("KILLED"), "us3": node()}
+
+    def paused(nodes):
+        return floor(epics={"epic-1-a": ("run-1", answer("PAUSED", nodes=nodes))}, origins=ERGANE_ONLY)
+
+    play(stage, db, [paused(old), wedged, wedged, paused(old), paused({**old, "us3": node("KILLED")})],
+         rig_store(stage))
+
+    assert [row[1:4] for row in recorded(db)] == [
+        ("epic_wedged", f"epic-1-a/run-1/{TAKEN_AT}", "ergane"),
+        ("node_killed", "epic-1-a/run-1/us3", "ergane"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("repo", "target"), [(ERGANE, "ergane"), (PLATE, None)], ids=["ergane", "another repository"])
+def test_an_epic_that_ends_wedged_still_belongs_to_its_repository(stage, repo, target):
+    """Terminating it is the usual remedy, and its end was then nobody's."""
+    db = stage[3]
+    origins = (*ERGANE_ONLY, (f"git -C {PLATE} ", PLATE_ORIGIN))
+    wedged = floor(epics={"epic-1-a": ("run-1", WEDGED)}, origins=origins)
+
+    play(stage, db, [
+        floor(epics={"epic-1-a": ("run-1", answer(repo=repo))}, origins=origins), wedged, wedged,
+        floor(origins=origins, ended=gone("epic-1-a", "run-1", TERMINATED, WEDGED)),
+    ], rig_store(stage))
+
+    assert [row[1:4] for row in recorded(db)] == ([
+        ("epic_wedged", f"epic-1-a/run-1/{TAKEN_AT}", target),
+        ("epic_ended_unreadable", "epic-1-a/run-1", target),
+    ] if target else [])
+    assert [skipped for _, _, skipped in counters(db)] == ([0] * 4 if target else [0, 1, 0, 1])
+
+
+def test_a_new_run_that_wedges_at_once_keeps_its_epics_repository_and_nothing_else(stage):
+    """A re-dispatch onto the wrong worker code never answers, and it is the same spec."""
+    db = stage[3]
+    wedged = floor(epics={"epic-1-a": ("run-2", WEDGED)}, origins=ERGANE_ONLY,
+                   ended=gone("epic-1-a", "run-1", TERMINATED, None))
+
+    play(stage, db, [
+        floor(epics={"epic-1-a": ("run-1", answer(nodes={"us1": node("KILLED")}))}, origins=ERGANE_ONLY),
+        wedged, wedged,
+        floor(epics={"epic-1-a": ("run-2", answer(nodes={"us1": node("KILLED")}))}, origins=ERGANE_ONLY),
+    ], rig_store(stage))
+
+    assert sorted(row[1:4] for row in recorded(db)) == [
+        ("epic_ended_unreadable", "epic-1-a/run-1", "ergane"),
+        ("epic_started", "epic-1-a/run-2", "ergane"),
+        ("epic_wedged", f"epic-1-a/run-2/{TAKEN_AT}", "ergane"),
+        ("node_killed", "epic-1-a/run-2/us1", "ergane"),
+    ]
+
+
+def test_an_epic_already_wedged_at_the_first_wake_is_an_event(stage):
+    """No later wake would see it change, and nothing else waits on it."""
+    db = stage[3]
+
+    play(stage, db, [floor(epics={"epic-1-a": ("run-1", WEDGED)})] * 2, rig_store(stage))
+
+    assert [row[1:4] for row in recorded(db)] == [("epic_wedged", f"epic-1-a/run-1/{TAKEN_AT}", "unknown")]
+
+
+def test_a_second_wedge_of_one_run_is_a_new_event(rig):
+    classify = rig[0].classify
+    running = snapshot(epics={"epic-1-a": ("run-1", answer())})
+    wedged = snapshot()
+    wedged["epics"]["epic-1-a"] = {"run_id": "run-1", "epic_state": None, "target_repo": None,
+                                   "worker_revision": None, "nodes": {}, "wedged": True}
+
+    subjects = [classify(running, wedged, {}, {}, at).events[0]["subject"]
+                for at in (TAKEN, TAKEN + timedelta(hours=1))]
+
+    assert subjects == ["epic-1-a/run-1/2026-12-08T01:02:03Z", "epic-1-a/run-1/2026-12-08T02:02:03Z"]
+
+
 def test_a_moved_landing_tip_is_a_milestone(rig):
     found = rig[0].classify(snapshot(), snapshot(tip=OTHER_TIP), {}, {}, TAKEN)
 

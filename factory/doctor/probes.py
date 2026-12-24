@@ -142,6 +142,13 @@ class StoreIntegritySnapshot:
 
 
 @dataclass(frozen=True)
+class EpicWedgeSnapshot:
+    """The epic-wedge probe's snapshot: the open epics whose workflow task fails."""
+
+    workflow_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class RoadmapWedgeSnapshot:
     """The roadmap-wedge probe's snapshot."""
 
@@ -729,7 +736,7 @@ class RoadmapWedgeProbe:
         from temporalio.service import RPCError, RPCStatusCode
 
         from factory.controlplane.resolve import resolve_temporal_target
-        from factory.roadmap.discovery import resolve_roadmap
+        from factory.roadmap.discovery import resolve_roadmap, workflow_task_is_failing
 
         specs_root = os.environ.get("ERGANE_SPECS_ROOT", DEFAULT_SPECS_ROOT)
         target = resolve_temporal_target()
@@ -761,7 +768,7 @@ class RoadmapWedgeProbe:
         try:
             await handle.query("roadmap_status")
         except RPCError as exc:
-            if "Workflow Task in failed state" in str(exc):
+            if workflow_task_is_failing(exc):
                 return RoadmapWedgeSnapshot(
                     specs_root=specs_root,
                     workflow_id=location.workflow_id,
@@ -813,6 +820,84 @@ class RoadmapWedgeProbe:
                     "to terminate the run."
                 ),
             )
+        ]
+
+
+class EpicWedgeProbe:
+    """An epic whose workflow task is failing: open, listed, and doing nothing."""
+
+    name = "epic-wedge"
+
+    async def _gather_async(self) -> EpicWedgeSnapshot:
+        from temporalio.client import (
+            Client,
+            WorkflowQueryFailedError,
+            WorkflowQueryRejectedError,
+        )
+        from temporalio.service import RPCError, RPCStatusCode
+
+        from factory.controlplane.resolve import resolve_temporal_target
+        from factory.roadmap.discovery import workflow_task_is_failing
+
+        target = resolve_temporal_target()
+        try:
+            client = await Client.connect(target.address, namespace=target.namespace)
+        except (RPCError, RuntimeError, OSError) as exc:
+            raise ServiceNotAnswering(
+                "temporal", reason=f"cannot connect to {target.address}: {exc}"
+            ) from exc
+
+        prefix = workflow_id("")
+        try:
+            listed = [
+                str(execution.id)
+                async for execution in client.list_workflows('ExecutionStatus = "Running"')
+                if str(execution.id).startswith(prefix)
+            ]
+        except RPCError as exc:
+            raise ServiceNotAnswering(
+                "temporal", reason=f"list running epics failed: {exc}"
+            ) from exc
+
+        wedged: list[str] = []
+        unread: str | None = None
+        for epic in sorted(listed):
+            try:
+                await client.get_workflow_handle(epic).query("epic_status")
+            except RPCError as exc:
+                if workflow_task_is_failing(exc):
+                    wedged.append(epic)
+                elif exc.status is not RPCStatusCode.NOT_FOUND:
+                    unread = f"query {epic} failed: {exc}"
+            except (WorkflowQueryFailedError, WorkflowQueryRejectedError):
+                # The workflow answered, and a wedged one cannot.
+                continue
+        if unread is not None and not wedged:
+            raise ServiceNotAnswering("temporal", reason=unread)
+        return EpicWedgeSnapshot(workflow_ids=tuple(wedged))
+
+    def gather(self) -> EpicWedgeSnapshot:
+        return asyncio.run(self._gather_async())
+
+    def evaluate(self, snapshot: EpicWedgeSnapshot) -> list[FindingReport]:
+        return [
+            FindingReport(
+                key=f"ops/epic-wedged/{epic}",
+                category="ops",
+                severity=Severity.CRITICAL,
+                summary=(
+                    f"epic workflow `{epic}` has a failing workflow task, so it is "
+                    "listed as running and does nothing"
+                ),
+                refs=[f"workflow:{epic}"],
+                notes=(
+                    "The server retries the task without end and records only the "
+                    "first failure, so the history looks idle. The usual cause is a "
+                    "worker running other code than the epic needs; the epic goes on "
+                    "by itself once a worker can run the task."
+                ),
+            )
+            for epic in snapshot.workflow_ids
         ]
 
 
@@ -879,4 +964,5 @@ REGISTRY: list[Probe] = [
     StaleWorktreeProbe(),
     StoreIntegrityProbe(),
     RoadmapWedgeProbe(),
+    EpicWedgeProbe(),
 ]
