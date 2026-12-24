@@ -620,6 +620,57 @@ def test_a_passed_node_says_it_has_no_failure_to_explain(
     assert "CONFLICT" not in out
 
 
+# --- a landing that ended unmerged says how to land the branch by hand --------
+
+
+def _landing_document(landing_state: str) -> dict[str, Any]:
+    return status_document(
+        terminal_reason=None,
+        nodes={
+            DEAD_NODE: {
+                "state": landing_state,
+                "attempt": 1,
+                "branch": f"factory/{EPIC_ID}/{DEAD_NODE}",
+                "verified": True,
+                "landing_state": landing_state,
+                "landing_history": [
+                    {"at": "2026-09-06T10:05:00Z", "outcome": "CHECKS_FAILED"}
+                ],
+                "recovery_cycles": 1,
+                "terminal_reason": None,
+                "rejection_cause": None,
+                "housekeeping_report": None,
+            }
+        },
+    )
+
+
+@pytest.mark.parametrize("verb", ["why", "status"])
+@pytest.mark.parametrize(("landing_state", "told"), [("KILLED", True), ("MERGED", False)])
+def test_a_killed_landing_tells_the_operator_what_a_hand_landing_must_carry(
+    seeded_store: Path,
+    factory_root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    verb: str,
+    landing_state: str,
+    told: bool,
+) -> None:
+    """The recipe has to be where the operator is before they land the branch.
+
+    `spec landed` printed it only after a landing had already been missed.
+    """
+    patch_client(
+        monkeypatch,
+        _FakeWhyClient(workflows={f"epic-{EPIC_ID}": _landing_document(landing_state)}),
+    )
+
+    run = invoke("build", verb, EPIC_ID)
+
+    assert run.code == 0, run.stderr
+    assert (f"title:   {EPIC_ID}/us1: US1\n" in run.stdout) is told
+    assert (f"trailer: Rescue: {EPIC_ID}/us1: US1\n" in run.stdout) is told
+
+
 # --- the seam the verb dials, and what it refuses -----------------------------
 
 
