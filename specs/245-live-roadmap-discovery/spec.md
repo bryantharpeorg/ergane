@@ -1,10 +1,13 @@
 ---
-state: ready
+state: deferred
 fixes:
 - cli/completed-bare-roadmap-workflow-shadows-the-owning-schedule
 ---
 
 # Resolve the live owner when the bare roadmap has completed
+
+> **Retired 2026-12-24, never built.** Pull request #1073 (`c510debb`) fixed this spec's
+> only finding, so there is nothing left to build.
 
 ## Scope and authority
 

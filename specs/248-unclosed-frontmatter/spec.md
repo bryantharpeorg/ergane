@@ -1,10 +1,13 @@
 ---
-state: ready
+state: deferred
 fixes:
 - spec/an-unclosed-frontmatter-fence-reads-as-no-frontmatter-while-validate-reports-frontmatter-passes
 ---
 
 # Diagnose an unclosed frontmatter fence
+
+> **Retired 2026-12-24, never built.** Pull request #1068 (`6971e7ba`) fixed this spec's
+> only finding, so there is nothing left to build.
 
 ## Scope and authority
 
