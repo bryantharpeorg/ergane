@@ -3238,3 +3238,62 @@ drafts already claim D-102 (spec 290) and D-102 to D-123 (the brownfield
 specs), so this entry takes D-124 and leaves those numbers to them. The
 number was re-checked against the landed log at `8953a413` when this spec
 was flipped.
+
+## D-125 · Four decision numbers name two entries each; this says which one a citation means (decided)
+
+Decided 2026-12-23, during the bug bash of that date, under the operator's
+general instruction to fix open bugs. The operator has not ruled on this entry
+individually. It is bookkeeping: it supersedes nothing, and no older entry is
+edited or renumbered.
+
+1. **What each repeated number means where it is already cited.**
+   - D-036 is both "Landing attribution: declare the branch and read history
+     honestly" and "A scheduler that dies says so: roadmap failure reporting is
+     evidence-first and throttled". No code, test or standard cites the number.
+   - D-037 is both "The `ergane` CLI supersedes the four legacy console scripts
+     and their divergent exit-code tables" and "The judge sees the diff and
+     nothing else: acceptance criteria must be provable from it". Every citation
+     in the tests, the docs and the constitution means the second.
+   - D-045 is both "The sanctioned exception to "no human-written production
+     code": explicit, visible, and counted" and "Test-time isolation from the
+     live evidence store is enforced, not conventional". Every citation in the
+     code, the tests and the docs means the second.
+   - D-046 is both "Loop composition is declared data; environment-constraints
+     wording amended" and "The forge is an adapter, and GitHub is the reference
+     implementation". The constitution's 2.4.0 history note means the first. The
+     code and the tests mean the second.
+2. **A new citation of one of these four numbers adds the entry's title.** So
+   does an entry that supersedes one of them.
+3. **New entries go at the end of the file.** The descending block at the top,
+   from D-049 down to D-036, is history and stays where it is. The numbers at the
+   end are not in order either, so the last entry does not show the highest one.
+4. **A new entry takes the number above the highest one in the file**, skipping
+   any that an open draft already claims. `tests/test_decision_log.py` fails when
+   a number is used twice. The merge queue tests the merged tree, so it also
+   catches two pull requests that took the same number.
+
+**Why**: "Take the next free number" could not be done by reading the end of the
+file, and four numbers were taken twice before anything checked. A number that
+names two entries can be neither superseded nor cited without guessing.
+
+## D-126 · A compiled work graph is a local build output and is not committed (decided)
+
+Decided 2026-12-23, during the bug bash of that date, under the operator's
+general instruction to fix open bugs. The operator has not ruled on this entry
+individually. It narrows one sentence of D-025 and leaves the rest of that entry
+standing.
+
+- `specs/<spec>/workgraph.json` is ignored by git in this repository. The 100
+  copies that were committed are removed; git history keeps them, and
+  `ergane spec derive <spec-dir>` writes a current one.
+- D-025 said the compiled artifact stays "inspectable and diffable next to the
+  spec it came from". It still sits there on the machine that derived it. What
+  is reviewed and compared in git is the spec's `## Work Graph` section.
+- `workgraph-remainder.json` files, which record how some early epics were
+  dispatched by hand, and the graphs under `tests/fixtures/` stay committed.
+
+**Why**: 100 of about 260 specs had a committed copy, and none had been added or
+refreshed since September. At least twelve no longer matched their spec, and
+none named a target repository path that belongs to this host. `ergane build
+reset <epic-id>` acts on the path that file names when it is there, and compiles
+the spec itself when it is not.

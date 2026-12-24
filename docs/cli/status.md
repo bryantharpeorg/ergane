@@ -41,20 +41,31 @@ pace
 
 **roadmap** — the scheduler's disposition: whether it is running, which run is
 current, when the next tick fires, whether dispatch is paused, and how many
-specs are parked.
+specs are parked. Two lines appear only when there is something to say:
+`last run: closed FAILED` when the run being quoted is dead, and
+`no free slot: held by …` when a spec was ready to go and open epics had taken
+every slot. The second names epics the roadmap did not start, which `running`
+does not.
 
-**epics** — every running epic with its stories and their states.
+**epics** — every running epic with its stories and their states. An epic whose
+spec has landed, and in which no story is still being worked, says so and names
+the command that ends it. Such an epic does nothing but occupy a slot; it is
+usually one that was paused while its last story landed some other way.
 
 **queue** — the ready specs and, for each, whether it is dispatchable or what
 blocks it. Read the parenthetical: it names the branch and the exact commit
 readiness was computed against, and it says **read without fetching**. If you
-have not fetched, the queue is answering about the tree you have.
+have not fetched, the queue is answering about the tree you have. When the
+checkout is behind that commit, it adds `this checkout is N commit(s) behind it`:
+the landings are current and the states beside them are not, until you pull.
 
 **drafts** — everything at `draft`, which is the refinement backlog.
 
 **pace** — each epic's measured attempt wall-times. This is the only place the
 factory tells you how long things are actually taking, rather than how long they
-usually take.
+usually take. When the verification store cannot be read, a note names its path
+and the section says `attempts not read`; `--json` then carries
+`"attempts_read": false` beside the empty list.
 
 ## What it does not carry
 
@@ -78,3 +89,4 @@ speculative merge rather than the branch.
 - [`ergane build status`](build.md) — one epic in full detail
 - [`ergane roadmap status`](roadmap.md) — the scheduler alone
 - [`ergane escalations list`](escalations.md) — what is waiting on you
+- [`ergane questions list`](questions.md) — what agents have asked

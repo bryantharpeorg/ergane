@@ -87,6 +87,7 @@ from temporalio.client import (
     ScheduleActionStartWorkflow,
     ScheduleIntervalSpec,
     ScheduleSpec,
+    WorkflowExecutionStatus,
 )
 from temporalio.service import RPCError, RPCStatusCode
 
@@ -205,13 +206,26 @@ class _FakeWorkflowHandle:
         self._client.described.append(self.id)
         if self.id not in self._client.workflows:
             raise RPCError("workflow not found", RPCStatusCode.NOT_FOUND, b"")
-        return SimpleNamespace(id=self.id, workflow_type="RoadmapWorkflow")
+        return SimpleNamespace(
+            id=self.id,
+            workflow_type="RoadmapWorkflow",
+            status=self._client.workflows[self.id].close_status,
+        )
 
     async def query(self, name: str, *args: Any, **kwargs: Any) -> Any:
         self._client.queried.append((self.id, name))
         return self._client.workflows[self.id].status
 
     async def signal(self, name: str, *args: Any, **kwargs: Any) -> None:
+        workflow = self._client.workflows.get(self.id)
+        if (
+            workflow is not None
+            and workflow.close_status is not WorkflowExecutionStatus.RUNNING
+        ):
+            # What the server answers for a signal to a closed run.
+            raise RPCError(
+                "workflow execution already completed", RPCStatusCode.NOT_FOUND, b""
+            )
         self._client.signals.append((self.id, name))
 
 
@@ -219,6 +233,7 @@ class _FakeWorkflowHandle:
 class FakeWorkflow:
     status: RoadmapStatus
     start_time: datetime
+    close_status: WorkflowExecutionStatus = WorkflowExecutionStatus.RUNNING
 
 
 class _AsyncIter:
@@ -419,6 +434,58 @@ def test_status_reports_the_newest_run_and_names_both(
     assert client.schedule_lists == 1
 
 
+@pytest.mark.parametrize(
+    "close_status",
+    [
+        WorkflowExecutionStatus.FAILED,
+        WorkflowExecutionStatus.TERMINATED,
+        WorkflowExecutionStatus.TIMED_OUT,
+        WorkflowExecutionStatus.CANCELED,
+    ],
+)
+def test_status_says_when_the_run_it_quotes_is_dead(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    close_status: WorkflowExecutionStatus,
+) -> None:
+    """A closed run still answers its query, with the last thing it knew.
+
+    Printed alone, `dispatch: running` told an operator that a roadmap which had
+    failed four hours earlier was healthy.
+    """
+    client = scheduled_floor(fake_temporal)
+    client.workflows[NEWEST_RUN].close_status = close_status
+
+    result = invoke("roadmap", "status", SPECS_ROOT)
+
+    assert result.code == 0, result.stderr
+    lines = result.stdout.splitlines()
+    assert lines[lines.index("dispatch: running") - 1] == (
+        f"last run: closed {close_status.name}"
+    )
+
+
+@pytest.mark.parametrize(
+    "close_status",
+    [
+        WorkflowExecutionStatus.RUNNING,
+        WorkflowExecutionStatus.COMPLETED,
+        WorkflowExecutionStatus.CONTINUED_AS_NEW,
+    ],
+)
+def test_status_adds_nothing_about_a_run_that_is_open_or_finished(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    close_status: WorkflowExecutionStatus,
+) -> None:
+    """Finished is the ordinary state of a scheduled run between two ticks."""
+    client = scheduled_floor(fake_temporal)
+    client.workflows[NEWEST_RUN].close_status = close_status
+
+    result = invoke("roadmap", "status", SPECS_ROOT)
+
+    assert result.code == 0, result.stderr
+    assert "last run" not in result.stdout
+
+
 def test_status_names_the_schedules_paused_state_and_next_tick(
     fake_temporal: Callable[..., FakeTemporalClient],
 ) -> None:
@@ -605,6 +672,68 @@ def test_bare_workflow_promote_signals_the_workflow(
 # ============================================================================
 # T005 / US2-S5 — the refusal names every rung, in the order tried
 # ============================================================================
+
+
+@pytest.mark.parametrize(
+    ("floor", "run_id"), [(scheduled_floor, NEWEST_RUN), (bare_floor, BARE_ID)]
+)
+def test_rescan_signals_the_open_run_and_says_nothing(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    floor: Callable[..., FakeTemporalClient],
+    run_id: str,
+) -> None:
+    client = floor(fake_temporal)
+
+    result = invoke("roadmap", "rescan", SPECS_ROOT)
+
+    assert result.code == 0, result.stderr
+    assert client.signals == [(run_id, "rescan")]
+    assert result.stdout == result.stderr == ""
+
+
+@pytest.mark.parametrize("paused", [False, True])
+def test_rescan_with_no_open_run_says_the_schedule_will_read_the_corpus(
+    fake_temporal: Callable[..., FakeTemporalClient], paused: bool
+) -> None:
+    """Between two ticks there is no run to wake, and none is needed."""
+    client = scheduled_floor(fake_temporal)
+    client.workflows[NEWEST_RUN].close_status = WorkflowExecutionStatus.COMPLETED
+    client.schedules[0].paused = paused
+
+    result = invoke("roadmap", "rescan", SPECS_ROOT)
+
+    assert result.code == 0, result.stderr
+    assert result.stderr == ""
+    assert SCHEDULE_ID in result.stdout
+    assert ("ergane roadmap resume" in result.stdout) is paused
+    assert client.signals == []
+
+
+def test_rescan_before_the_first_tick_gives_the_same_answer(
+    fake_temporal: Callable[..., FakeTemporalClient],
+) -> None:
+    fake_temporal(
+        schedules=[FakeSchedule(id=SCHEDULE_ID, action_workflow_id=BARE_ID)]
+    )
+
+    result = invoke("roadmap", "rescan", SPECS_ROOT)
+
+    assert result.code == 0, result.stderr
+    assert SCHEDULE_ID in result.stdout
+
+
+def test_rescan_of_a_finished_bare_roadmap_names_the_verb_that_starts_one(
+    fake_temporal: Callable[..., FakeTemporalClient],
+) -> None:
+    client = bare_floor(fake_temporal)
+    client.workflows[BARE_ID].close_status = WorkflowExecutionStatus.COMPLETED
+
+    result = invoke("roadmap", "rescan", SPECS_ROOT)
+
+    assert result.code != 0
+    assert result.stdout == ""
+    assert "ergane roadmap start" in result.stderr
+    assert "unexpected error" not in result.stderr
 
 
 def test_nothing_found_names_the_bare_id_the_schedule_and_the_run_prefix(

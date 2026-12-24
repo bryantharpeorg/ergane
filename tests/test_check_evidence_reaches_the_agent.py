@@ -139,10 +139,15 @@ def test_gather_evidence_through_strict_fake_returns_name_url_and_log() -> None:
             )
         ),
     )
+    fake.expect_json(
+        "api", "repos/{owner}/{repo}/actions/runs/101/jobs?per_page=100",
+        payload={"jobs": [{"id": 202, "name": "test", "conclusion": "failure"}]},
+    )
     fake.expect(
         "run",
         "view",
-        "101",
+        "--job",
+        "202",
         "--log-failed",
         stdout="FAILED tests/test_calc.py::test_add\nmore\n",
     )
@@ -262,10 +267,15 @@ def test_per_check_degradation_is_isolated() -> None:
             ),
         ),
     )
+    fake.expect_json(
+        "api", "repos/{owner}/{repo}/actions/runs/101/jobs?per_page=100",
+        payload={"jobs": [{"id": 202, "name": "test", "conclusion": "failure"}]},
+    )
     fake.expect(
         "run",
         "view",
-        "101",
+        "--job",
+        "202",
         "--log-failed",
         stdout="FAILED tests/test_lint.py::test_lint\n",
     )

@@ -13,11 +13,11 @@ code, and "the model now passes the gate that guards every epic start" is a
 claim about the world — only the second one can fail when the wiring is wrong.
 
 Neither model here is `tests/fake_gh.py`, and that is a requirement rather than
-a preference (FR-004, plan trap 3): its match loop consumes nothing, so the
-first matching expectation answers a command forever, a second identical command
-is unreachable, and **an idempotence claim tested through it cannot fail**
-(`ci/the-scripted-gh-fake-never-consumes-an-expectation`). The two models used
-instead are `FakeGitHub` (`tests/test_ergane_init_wiring.py`, GitHub as mutable
+a preference (FR-004, plan trap 3): it scripts calls and holds no repository, so
+it cannot say what a second run found already done. (When this was written its
+match loop consumed nothing either, so **an idempotence claim tested through it
+could not fail** — `ci/the-scripted-gh-fake-never-consumes-an-expectation`,
+since fixed.) The two models used instead are `FakeGitHub` (`tests/test_ergane_init_wiring.py`, GitHub as mutable
 state behind the real `gh` argv surface) and `RepositoryModel`
 (`tests/fake_forge.py`, a repository behind the seam itself).
 
@@ -142,14 +142,10 @@ def test_a_second_wiring_run_reports_every_act_satisfied_and_changes_nothing(
 ) -> None:
     """US4-S2, asserted against the *repository model's* mutation list.
 
-    It could not be asserted through `tests/fake_gh.py`, and the reason is the
-    story: that fake scans its expectations from index 0 on every call and
-    consumes none, so the first match answers a command forever, a second
-    identical command is unreachable, and an idempotence claim made through it
-    is unfalsifiable by construction
-    (`ci/the-scripted-gh-fake-never-consumes-an-expectation`). `FakeGitHub` is a
-    repository as state, so a second write is reachable — and would show up here
-    three ways: a mutating call, a changed snapshot, an `applied` step.
+    It is not asserted through `tests/fake_gh.py`, which scripts calls and holds
+    no state for the second run to read back. `FakeGitHub` is a repository as
+    state, so a second write is reachable — and would show up here three ways: a
+    mutating call, a changed snapshot, an `applied` step.
 
     What edit would make this fail: drop `_ruleset_satisfies`'s comparison, or
     PATCH the squash title without reading it first — either re-writes a setting

@@ -144,3 +144,39 @@ def gate_order(worktree: Path) -> list[str]:
     if not log.exists():
         return []
     return log.read_text(encoding="utf-8").split()
+
+
+def _git_agrees(repo: Path, *args: str) -> bool:
+    """Whether git answers yes, by exit status, to a question asked of `repo`."""
+    completed = subprocess.run(
+        ["git", "-C", str(repo), *args],
+        capture_output=True,
+        text=True,
+        env=git_env(),
+    )
+    return completed.returncode == 0
+
+
+def ref_exists(repo: Path, ref: str) -> bool:
+    """Does the full ref name `ref` exist in `repo`?
+
+    A bare sha is refused rather than answered. `rev-parse --verify` echoes any
+    40-hex string back whether or not the object is there, so an assertion that a
+    commit survived, asked that way, could never fail; and "no such ref" would
+    make the opposite assertion unfailable instead. Ask `object_exists` that.
+    """
+    assert ref.startswith("refs/"), (
+        f"{ref!r} is not a full ref name; to ask whether an object is still in the "
+        "repository, use object_exists"
+    )
+    return _git_agrees(repo, "show-ref", "--verify", "--quiet", ref)
+
+
+def object_exists(repo: Path, sha: str) -> bool:
+    """Does `sha` still name an object in `repo`'s database?
+
+    `git cat-file -e` reads the object database, which `rev-parse --verify` does
+    not: that one answers about the name (`tests/test_worktree.py` has the
+    transcript, from a commit that had been collected).
+    """
+    return _git_agrees(repo, "cat-file", "-e", sha)

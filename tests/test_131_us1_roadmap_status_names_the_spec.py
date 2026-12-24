@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 from factory.cli import roadmap as roadmap_cli
 from factory.roadmap.workflow import ParkedFinding, RoadmapStatus
@@ -54,3 +54,17 @@ def test_status_json_payload_still_contains_the_query_answer_verbatim() -> None:
             "detail": "delta is empty: all stories are satisfied",
         },
     ]
+
+
+def test_render_status_names_the_epics_holding_every_slot() -> None:
+    status = _status()
+    idle = roadmap_cli._render_status(status).splitlines()
+
+    held = roadmap_cli._render_status(
+        replace(status, held_by=["epic-042-old", "epic-043-older"])
+    ).splitlines()
+
+    line = "no free slot: held by epic-042-old, epic-043-older"
+    assert held[idle.index("running: -") + 1] == line
+    # The line is the only difference, so an unblocked roadmap reads as before.
+    assert [entry for entry in held if entry != line] == idle

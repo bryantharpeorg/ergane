@@ -13,7 +13,7 @@ state: landed
 
 **Created**: 2026-07-24
 
-**Status**: Draft
+**Status**: Landed (the frontmatter `state` is the record)
 
 **Input**: Component 2 of the Ergane factory (D-001, D-008, D-009, D-011, D-019,
 D-023): verifier node type, mechanical Spec Kit criteria parser, two-tier verification

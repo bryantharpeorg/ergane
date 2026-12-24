@@ -82,7 +82,7 @@ from factory.workgraph.worktree import (
     sync_with_target,
     trees_identical,
 )
-from tests.target_repo import git, git_env
+from tests.target_repo import git, git_env, object_exists, ref_exists
 
 EPIC = "003-merge-queue"
 NODE = "us1"
@@ -158,16 +158,6 @@ def changed_files(path: Path, ref: str = "HEAD") -> list[str]:
     """Paths one commit touched; empty for the `--allow-empty` marker commits."""
     out = git(path, "diff-tree", "--no-commit-id", "--name-only", "-r", ref)
     return out.split()
-
-
-def ref_exists(repo: Path, ref: str) -> bool:
-    completed = subprocess.run(
-        ["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", ref],
-        capture_output=True,
-        text=True,
-        env=git_env(),
-    )
-    return completed.returncode == 0
 
 
 def registered_worktrees(repo: Path) -> list[str]:
@@ -412,29 +402,23 @@ def test_capture_base_ref_pins_origin_declared_branch_not_checked_out_branch(
 
 
 def test_push_branch_refuses_declared_landing_branch_even_when_checked_out_elsewhere(
-    target_repo: Callable[..., Path],
-    factory_root: Path,
-    tmp_path: Path,
+    origin_repo: tuple[Path, Path], factory_root: Path
 ) -> None:
     """A node branch named after the declared landing branch is refused (FR-001).
 
     The guard reads the declared branch, not the clone's checked-out branch, so a
     clone checked out on an unrelated branch still protects the landing branch.
+
+    `push_branch` composes `factory/<epic>/<node>`, so the collision is staged by
+    declaring that name. Everything else about the push would succeed: only the
+    guard stands between the node's commit and the remote's landing branch.
     """
-    repo = target_repo("landing-branch")
-    bare = tmp_path / "origin.git"
-    git(repo, "init", "--bare", str(bare))
-    git(repo, "remote", "add", "origin", str(bare))
-    git(repo, "push", "--quiet", "-u", "origin", "main")
-    git(repo, "checkout", "--quiet", "-b", "ergane-buildout")
-    git(repo, "push", "--quiet", "-u", "origin", "ergane-buildout")
-    git(repo, "checkout", "--quiet", "main")
+    repo, bare = origin_repo
+    before = _node_work_the_landing_branch_would_accept(repo, bare, factory_root)
+    _declare_landing_branch(repo, BRANCH)
     git(repo, "checkout", "--quiet", "-b", "unrelated-local-work")
 
-    with pytest.raises(WorktreeError) as raised:
-        push_branch(repo, EPIC, "ergane-buildout", factory_root=factory_root)
-
-    assert "ergane-buildout" in str(raised.value)
+    _assert_the_trunk_guard_refuses(repo, bare, factory_root, before)
 
 
 def test_prepared_worktree_default_branch_still_reports_checked_out_branch(
@@ -814,6 +798,36 @@ def origin_repo(repo: Path, tmp_path: Path) -> tuple[Path, Path]:
     return repo, bare
 
 
+def _node_work_the_landing_branch_would_accept(
+    repo: Path, bare: Path, factory_root: Path
+) -> str:
+    """Put a commit on the node branch that origin's copy would fast-forward to.
+
+    Returns where origin's `BRANCH` stands. With the push possible in every other
+    respect, a missing guard moves that ref instead of failing for some reason of
+    its own, which is how these tests once passed with the guard deleted.
+    """
+    prepared = ensure(repo, EPIC, NODE, factory_root=factory_root)
+    git(repo, "push", "--quiet", "origin", BRANCH)
+    (Path(prepared.path) / "landed.txt").write_text("work\n", encoding="utf-8")
+    git(prepared.path, "add", "-A")
+    git(prepared.path, "commit", "--quiet", "-m", "node work")
+    return head(bare, f"refs/heads/{BRANCH}")
+
+
+def _assert_the_trunk_guard_refuses(
+    repo: Path, bare: Path, factory_root: Path, before: str
+) -> None:
+    """The refusal is the landing-branch guard's own, and origin did not move."""
+    with pytest.raises(WorktreeError) as raised:
+        push_branch(repo, EPIC, NODE, factory_root=factory_root)
+
+    message = str(raised.value)
+    assert f"refusing to push branch '{BRANCH}'" in message
+    assert f"landing branch '{BRANCH}'" in message
+    assert head(bare, f"refs/heads/{BRANCH}") == before
+
+
 def test_push_branch_pushes_the_node_branch_to_origin(
     origin_repo: tuple[Path, Path], factory_root: Path
 ) -> None:
@@ -855,16 +869,17 @@ def test_push_branch_refuses_the_default_branch(
 ) -> None:
     """Pushing a branch named the target's default branch is refused (FR-001).
 
-    The node branch is always `factory/<epic>/<node>`; if a node id collided with
-    the default branch's name, pushing it would clobber the repo's trunk. The
-    helper refuses with an error naming the default branch.
+    The default branch decides only in a repo that declares nothing: a valid
+    manifest answers `main` by schema default, whatever is checked out. So the
+    manifest goes first, and then the clone sits on the node's own branch name.
     """
-    repo, _ = origin_repo
-    default = git(repo, "symbolic-ref", "--short", "HEAD").strip()
-    with pytest.raises(WorktreeError) as raised:
-        push_branch(repo, EPIC, default, factory_root=factory_root)
+    repo, bare = origin_repo
+    git(repo, "rm", "--quiet", MANIFEST_NAME)
+    git(repo, "commit", "--quiet", "-m", "declare nothing")
+    before = _node_work_the_landing_branch_would_accept(repo, bare, factory_root)
+    git(repo, "symbolic-ref", "HEAD", f"refs/heads/{BRANCH}")
 
-    assert default in str(raised.value)
+    _assert_the_trunk_guard_refuses(repo, bare, factory_root, before)
 
 
 def test_repush_after_new_commits_succeeds(
@@ -1312,25 +1327,32 @@ def test_the_mirror_never_forces_over_what_the_remote_already_holds(
 #        rev-parse --verify   -> 00812eafb8528999198a91daab81a0c043931d65
 #        rev-parse ^{commit}  ->
 #
-#      The file's own `ref_exists` helper is `rev-parse --verify --quiet`, so
-#      reaching for it here would have written a check that passes on a pruned
-#      object. It is right for "does this ref exist" and wrong for "does this
-#      object still exist".
+#      `tests/target_repo.py` holds both probes. `object_exists` is the one for
+#      "does this object still exist"; `ref_exists` takes a full ref name and
+#      refuses a sha, because it once was `rev-parse --verify` and would have
+#      passed here on a pruned object.
 
 
-def object_exists(repo: Path, sha: str) -> bool:
-    """Does `sha` still name an object in `repo`'s database?
+def test_ref_exists_refuses_an_object_name_instead_of_vouching_for_it(repo: Path) -> None:
+    """The two probes answer two questions, and neither answers the other's.
 
-    `git cat-file -e`, which reads the object database — see mechanic 2 above
-    for why `rev-parse --verify` cannot answer this question.
+    `ref_exists` used to be `rev-parse --verify`, which echoes any 40-hex string
+    back and exits 0 whether or not the object is there. An object-survival
+    assertion written with it could never fail. It refuses a bare sha outright,
+    because answering "no" would make `assert not ref_exists(repo, sha)` the
+    same unfailable assertion the other way up.
     """
-    completed = subprocess.run(
-        ["git", "-C", str(repo), "cat-file", "-e", sha],
-        capture_output=True,
-        text=True,
-        env=git_env(),
-    )
-    return completed.returncode == 0
+    present = head(repo)
+    absent = "deadbeef" * 5
+    assert object_exists(repo, present)
+    assert not object_exists(repo, absent)
+
+    for sha in (present, absent):
+        with pytest.raises(AssertionError, match="object_exists"):
+            ref_exists(repo, sha)
+
+    assert ref_exists(repo, "refs/heads/main")
+    assert not ref_exists(repo, "refs/heads/never-created")
 
 
 def salvage_refs(repo: Path) -> dict[str, str]:

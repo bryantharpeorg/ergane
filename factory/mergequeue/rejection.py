@@ -30,8 +30,9 @@ The two facts, and what each is:
   already translated at the boundary from whatever the forge spells it. There is
   no reading of that fact under which the node's tree is what changed.
 - **A base that advanced under an enqueued tree.** `Landing.enqueued_base` is
-  the target head the tree was built and offered against; the base the forge
-  reports at the poll is the target head now. Different heads mean something
+  the target head the tree was built and offered against; the base the poll
+  reports is the target branch's head now, and *not* the base the forge stored
+  with the proposal, which stays put while a landing waits. Different heads mean something
   landed in between, and the checks that failed ran against a world the node was
   never shown. Equal heads mean the tree was tested against exactly the base it
   was built on — and then a failing required check is about the tree.

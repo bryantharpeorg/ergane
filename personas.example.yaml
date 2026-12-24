@@ -59,6 +59,13 @@ judge:
   needs_worktree: false
   timeout: 3600
 
+# The promotion rung: a persona that retries a story once its ordinary attempts
+# are spent. Nothing reaches it by default. Turn it on in the target's
+# ergane.yaml, which must say `version: 2`, by naming this persona (or another
+# builder in this file) as `ladder.promotion_persona`; `ladder.promotion_cycles` is
+# how many such attempts a story gets, 0 to 3. For one run, pass
+# `--promotion-persona` to `ergane build start`, `ergane build ship` or
+# `ergane roadmap start` instead.
 closer:
   agent: claude-code
   model: example/your-closer-model

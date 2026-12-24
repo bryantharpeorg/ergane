@@ -94,6 +94,8 @@ def attempt_rows() -> list[dict[str, Any]]:
             "attempt": 1,
             "form": "NODE",
             "verdict": "FAIL",
+            "criteria_sha256": "5b0c7d1e5b0c7d1e5b0c7d1e5b0c7d1e5b0c7d1e5b0c7d1e5b0c7d1e5b0c7d1e",
+            "criteria_drift": True,
             "persona": "debugger",
             "model_alias": "claude-opus-5",
             "route": "gateway",
@@ -107,6 +109,8 @@ def attempt_rows() -> list[dict[str, Any]]:
             "attempt": 1,
             "form": "NODE",
             "verdict": "PASS",
+            "criteria_sha256": "e94f2a63e94f2a63e94f2a63e94f2a63e94f2a63e94f2a63e94f2a63e94f2a63",
+            "criteria_drift": False,
             "persona": "debugger",
             "model_alias": "claude-opus-5",
             "route": "subscription",
@@ -120,6 +124,8 @@ def attempt_rows() -> list[dict[str, Any]]:
             "attempt": 1,
             "form": "NODE",
             "verdict": "PASS",
+            "criteria_sha256": "e94f2a63e94f2a63e94f2a63e94f2a63e94f2a63e94f2a63e94f2a63e94f2a63",
+            "criteria_drift": False,
             "persona": "promotion-debugger",
             "model_alias": "claude-sonnet-5",
             "route": "gateway",
@@ -183,6 +189,68 @@ def test_floor_status_renders_recorded_history_without_registry(
     assert "dispatch 1 of 2" in rendered
     assert "evidence verification-store" in rendered
     assert "today-changed-model" not in rendered
+
+
+def _row(node_id: str, dispatch: str, attempt: int, **fields: Any) -> dict[str, Any]:
+    return {"node_id": node_id, "dispatch": dispatch, "attempt": attempt, **fields}
+
+
+def _render_through_the_command(
+    fixture_dir: Path, status: dict[str, Any], attempts: dict[str, Any]
+) -> list[str]:
+    """Run the helper the way the skill does: three files in, one report out."""
+    paths = []
+    for name, document in (("status", status), ("attempts", attempts), ("services", {})):
+        path = fixture_dir / f"{name}.json"
+        path.write_text(json.dumps(document), encoding="utf-8")
+        paths.append(str(path))
+    return subprocess.run(
+        ["python3", str(FLOOR_SKILL / "floor_render.py"), *paths],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+
+
+def test_floor_status_labels_every_story_and_keeps_dispatches_apart(
+    fixture_dir: Path,
+) -> None:
+    """A story with one row is named, and a re-dispatch starts its own group."""
+    failed = {"verdict": "FAIL", "criteria_sha256": "a05d45f4" * 8, "criteria_drift": True}
+    passed = {"verdict": "PASS", "criteria_sha256": "a3c3b9c8" * 8, "criteria_drift": False}
+    lines = _render_through_the_command(
+        fixture_dir,
+        # `ergane build status --json` carries no epic id; the attempts document does.
+        {"execution_status": "RUNNING", "nodes": {}},
+        {
+            "epic_id": "014-goto",
+            "attempts": [
+                _row("us1", "run-a", 1, **passed),
+                _row("us2", "run-a", 5, **failed),
+                _row("us2", "run-a", 6, **failed),
+                _row("us2", "run-b", 1, **passed),
+                _row("us3", "run-a", 1),
+            ],
+        },
+    )
+
+    assert lines[0].startswith("floor report: 014-goto ")
+    report = [line.split("  runner ")[0] for line in lines]
+    start = report.index("node us1: 1 recorded dispatch, 1 attempt")
+    assert report[start:] == [
+        "node us1: 1 recorded dispatch, 1 attempt",
+        "  dispatch 1 of 1: run-a",
+        "    attempt 1  verdict PASS  criteria a3c3b9c8  criteria drift no",
+        "node us2: 2 recorded dispatches, 3 attempts",
+        "  dispatch 1 of 2: run-a",
+        "    attempt 5  verdict FAIL  criteria a05d45f4  criteria drift yes",
+        "    attempt 6  verdict FAIL  criteria a05d45f4  criteria drift yes",
+        "  dispatch 2 of 2: run-b",
+        "    attempt 1  verdict PASS  criteria a3c3b9c8  criteria drift no",
+        "node us3: 1 recorded dispatch, 1 attempt",
+        "  dispatch 1 of 1: run-a",
+        "    attempt 1  verdict <unknown>  criteria <unknown>  criteria drift <unknown>",
+    ]
 
 
 def test_floor_status_reports_unavailable_without_reading_live_services(

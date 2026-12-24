@@ -88,6 +88,10 @@ to read carefully — it means a layer had no input, not that it passed. A
 document nobody opened has no findings, and treating that as a clean bill of
 health is how a check comes to be trusted for something it never did.
 
+A `**Status**:` line in the body that opens with a state word other than the
+frontmatter's `state` is an advisory on the `frontmatter` layer. The roadmap
+reads only the frontmatter, so delete the line or make it agree.
+
 A clean run ends with the all-pass sentence and, beneath it, a report of exactly
 what the judge will be shown for each node: the diff, the criteria (each story's
 own scenarios), and the declared gates.

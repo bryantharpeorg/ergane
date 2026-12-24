@@ -44,10 +44,11 @@ from factory.doctor.triage import _declaration
 from factory.roadmap.models import (
     _KNOWN_KEYS,
     RoadmapError,
+    SpecState,
     _split_frontmatter,
     read_roadmap,
 )
-from factory.verify.criteria import hidden_scenarios, parse_spec
+from factory.verify.criteria import hidden_scenarios, mask_fences, parse_spec
 from factory.verify.models import RequirementKind
 from factory.workgraph.cli import SPEC_NAME
 from factory.workgraph.models import (
@@ -66,6 +67,12 @@ _SCENARIO_ID_RE = re.compile(r"US\d+-S\d+")
 
 #: A line of a spec's frontmatter: a key the roadmap reads.
 _FRONTMATTER_KEY_RE = re.compile(rf"^(?:{'|'.join(_KNOWN_KEYS)})\s*:", re.MULTILINE)
+
+#: A body status line that opens with a bare state word. `Drafted the night …` is
+#: a sentence about the spec, not a claim about its state, and does not match.
+_STATUS_LINE_RE = re.compile(
+    rf"^\*\*Status\*\*:\s*\**({'|'.join(SpecState)})\b", re.IGNORECASE
+)
 
 #: A registry that answers for every persona the graph names, so
 # `validate_workgraph` checks only structural rules, not persona resolution.
@@ -143,13 +150,52 @@ def _check_frontmatter(spec_dir: Path, epic_id: str, findings: list[_ValidateFin
     except OSError as error:
         findings.append(_ValidateFinding("frontmatter", f"cannot read specs root {specs_root}: {error}"))
 
-    # The roadmap reads an unclosed fence as no frontmatter at all, on purpose
-    # (FR-002): `draft` is the safe answer for a dispatcher. It is not an answer
-    # an author can see, and a `state: ready` nobody reads never dispatches.
     try:
         spec_text = (spec_dir / SPEC_NAME).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
+        # `read_roadmap` already named what it could not read.
         return
+    _check_status_line(spec_text, findings)
+    _check_fence(spec_text, findings)
+
+
+def _check_status_line(spec_text: str, findings: list[_ValidateFinding]) -> None:
+    """Advise when the body's `**Status**:` line contradicts the declared state.
+
+    The roadmap reads only the frontmatter, so the line decides nothing and is
+    never a refusal. It is still the first state a person reading the page meets,
+    and one that disagrees sends them the wrong way.
+    """
+    block, body = _split_frontmatter(spec_text)
+    state, _fixes = _declaration(block)
+    if state not in set(SpecState):
+        # Nothing declared, or a value the grammar already refuses.
+        return
+    lines = body.splitlines()
+    for line, fenced in zip(lines, mask_fences(lines)):
+        claimed = None if fenced else _STATUS_LINE_RE.match(line)
+        if claimed is None:
+            continue
+        if claimed.group(1).lower() != state:
+            findings.append(
+                _ValidateFinding(
+                    "frontmatter",
+                    f"the body says `{claimed.group(0)}` but the frontmatter says "
+                    f"`state: {state}`; the roadmap reads only the frontmatter, so "
+                    "delete the body line or make it agree",
+                    severity="advisory",
+                )
+            )
+        return
+
+
+def _check_fence(spec_text: str, findings: list[_ValidateFinding]) -> None:
+    """Refuse a frontmatter fence the roadmap does not read as one.
+
+    The roadmap reads an unclosed fence as no frontmatter at all, on purpose
+    (FR-002): `draft` is the safe answer for a dispatcher. It is not an answer an
+    author can see, and a `state: ready` nobody reads never dispatches.
+    """
     if _split_frontmatter(spec_text)[0] is not None:
         return
     opened = spec_text.lstrip("\ufeff \t\r\n")

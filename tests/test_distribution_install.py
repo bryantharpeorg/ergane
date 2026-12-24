@@ -15,6 +15,7 @@ rather than on its metadata alone.
 
 from __future__ import annotations
 
+import ast
 import os
 import shutil
 import subprocess
@@ -163,6 +164,27 @@ def _install_wheel(venv_bin: Path, wheel: Path, *, cwd: Path) -> None:
     )
 
 
+def test_no_test_builds_a_venv_through_the_stdlib_module() -> None:
+    """`python -m venv` needs `ensurepip`, which Debian and Ubuntu package apart.
+
+    A host or node sandbox whose system Python lacks it failed every such test
+    while the code under test was fine. `uv venv` builds the same environment
+    without it, and uv is already what installs into these venvs.
+    """
+    tests_root = REPO_ROOT / "tests"
+    offences = []
+    for path in sorted(tests_root.rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, (ast.List, ast.Tuple)):
+                continue
+            words = " ".join(
+                str(item.value) for item in node.elts if isinstance(item, ast.Constant)
+            )
+            if "-m venv" in words:
+                offences.append(f"{path.relative_to(REPO_ROOT)}:{node.lineno}")
+    assert offences == [], "build the venv with `uv venv --python <python>` instead"
+
+
 class _InstallFixture:
     """Shared setup for US2 install tests: build wheel + create clean venv."""
 
@@ -181,8 +203,13 @@ class _InstallFixture:
         self.wheel = _build_wheel(tmp_path, version=version)
 
         # Create a venv in the isolated temp directory.
+        uv = shutil.which("uv")
+        assert uv, "uv must be on PATH"
         subprocess.run(
-            [sys.executable, "-m", "venv", str(self.install_root / "venv")],
+            [
+                uv, "venv", "--python", sys.executable, "--no-python-downloads",
+                str(self.install_root / "venv"),
+            ],
             check=True,
             capture_output=True,
             text=True,

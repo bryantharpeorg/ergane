@@ -45,7 +45,7 @@ depends_on_landed: [008-operator-channel, 015-factory-doctor, 019-operator-cli, 
 
 **Created**: 2026-08-11
 
-**Status**: Draft (split 2026-08-13)
+**Status**: Landed (the frontmatter `state` is the record); split 2026-08-13
 
 **Input**: Operator direction: "ergane install walks the user through
 provisioning the background services required — LLM connectivity (gateway or

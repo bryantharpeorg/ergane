@@ -57,6 +57,31 @@ behavior. Preserve quality and the applicable selector, renderer, lifecycle,
 timeout, credential-exclusion, and no-residue checks. If a gate timed out,
 preserve both the earlier failed assertions and the timeout fact.
 
+When a story proves a test by breaking the code and watching the test go red, its
+tasks say what counts as a result. With pytest:
+
+1. Run the exact test ids on the unbroken code first. They must pass, and the
+   count must not be zero.
+2. Only exit status 1, with the named test reported FAILED, shows the test caught
+   the break. These prove nothing: 2 (a collection error, such as a break that
+   stops the module importing), 4 (test id not found), 5 (nothing collected), and
+   an ERROR in a fixture.
+3. Clear `__pycache__`, then run each break with `PYTHONDONTWRITEBYTECODE=1`.
+   Otherwise Python can run the old bytecode and the break never happens.
+4. Restore the code, including files git does not track, and see the same tests
+   pass again.
+
+When two stories of one spec print to, or assert on, the same output (one
+command's stdout, one report, one file), each assertion reads only its own section
+or marker, never the whole stream. Otherwise one story can print the phrase the
+other asserts, and that test then passes whatever its own code does. Name this as
+a trap in both stories' plan text; each can satisfy it alone. The worked example,
+in the Ergane repository, is `tests/test_ergane_init_wiring.py:wiring_report`. Do
+not add an ordering edge for it. After both have landed, the operator breaks the
+first story's production line in a scratch checkout of the landing branch and
+watches its test go red. Neither parallel story can do that, so do not assign it
+to one.
+
 ## Separate checks by boundary
 
 The record separates development, handoff, independent verification, and
@@ -94,6 +119,12 @@ parallel; order them only when one consumes what the other lands.
 For append-only decision logs, name one integration writer, preserve landed entries byte-for-byte, and compare candidate
 epics in the release DAG: an intra-epic graph says nothing about another epic's
 writers. Cross-spec concurrency is advisory only.
+
+Never write a concrete decision number or constitution version for an entry that
+does not exist yet. Other work takes it before the builder starts, and the
+builder then follows a stale plan into a collision. Write "the next free id, read
+from the decision log at build time" instead, and "the next version" for the
+constitution.
 
 ## Use capability evidence honestly
 

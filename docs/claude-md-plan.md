@@ -148,3 +148,6 @@ evidence of what was decided. Three of its factual premises have since moved:
   `CLAUDE.md` look cheap by comparison is therefore weaker than it was, and the
   last bullet above asks for exactly this to be reconsidered. It has not been.
   That is a live question, not a settled one.
+
+One correction, added 2026-12-23: `ergane build landed` was never a verb. Decision 3
+and Sections item 4 both name it; the command is `ergane spec landed <spec-dir>`.

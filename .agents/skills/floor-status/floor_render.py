@@ -23,6 +23,54 @@ def _value(value: Any) -> str:
     return str(value)
 
 
+def _count(number: int, singular: str, plural: str) -> str:
+    return f"{number} {singular if number == 1 else plural}"
+
+
+def _attempt_line(row: Mapping[str, Any]) -> str:
+    """One recorded attempt: what it was graded against, then who ran it."""
+    criteria = _value(row.get("criteria_sha256"))
+    if criteria != UNKNOWN:
+        criteria = criteria[:8]
+    drift = row.get("criteria_drift")
+    drifted = UNKNOWN if drift is None else "yes" if drift else "no"
+    return (
+        f"    attempt {_value(row.get('attempt'))}  "
+        f"verdict {_value(row.get('verdict'))}  "
+        f"criteria {criteria}  criteria drift {drifted}  "
+        f"runner {_value(row.get('persona'))}  "
+        f"model {_value(row.get('model_alias'))}  "
+        f"route {_value(row.get('route'))}  "
+        f"evidence {_value(row.get('evidence_source', 'verification-store'))}"
+    )
+
+
+def _attempt_lines(attempts: Sequence[Mapping[str, Any]]) -> list[str]:
+    """Every row under its story, and within it under the dispatch that ran it.
+
+    Attempt numbers start again at 1 on a re-dispatch, so rows of one story from
+    two dispatches are two groups even when their numbers coincide. Rows with no
+    recorded dispatch share one `<unknown>` group.
+    """
+    stories: dict[str, dict[str, list[Mapping[str, Any]]]] = {}
+    for row in attempts:
+        story = stories.setdefault(_value(row.get("node_id")), {})
+        story.setdefault(_value(row.get("dispatch")), []).append(row)
+
+    lines: list[str] = []
+    for node_id, dispatches in stories.items():
+        recorded = sum(len(rows) for rows in dispatches.values())
+        lines.append(
+            f"node {node_id}: "
+            f"{_count(len(dispatches), 'recorded dispatch', 'recorded dispatches')}, "
+            f"{_count(recorded, 'attempt', 'attempts')}"
+        )
+        for index, (dispatch, rows) in enumerate(dispatches.items(), start=1):
+            lines.append(f"  dispatch {index} of {len(dispatches)}: {dispatch}")
+            lines.extend(_attempt_line(row) for row in rows)
+    return lines
+
+
 def _service_lines(services: Mapping[str, Any]) -> list[str]:
     lines: list[str] = []
     for name, fact in services.items():
@@ -45,21 +93,25 @@ def render_floor(
     status: Mapping[str, Any],
     attempts: Sequence[Mapping[str, Any]],
     services: Mapping[str, Any],
+    epic_id: str | None = None,
     registry: Mapping[str, Any] | None = None,
     mutations: Any | None = None,
 ) -> str:
     """Render only the recorded facts in the supplied typed documents.
+
+    ``epic_id`` is the one the attempts document carries. The status document
+    has none of its own today; one that does is the fallback.
 
     ``registry`` is accepted for callers that want to prove a renderer does not
     consult it. It is deliberately read by no code path. ``mutations`` exists
     for denied-seam tests and is likewise never called.
     """
     del registry, mutations
-    epic_id = _value(status.get("epic_id"))
+    epic = _value(epic_id or status.get("epic_id"))
     execution = _value(status.get("execution_status"))
     worker_revision = _value(status.get("worker_revision"))
     lines = [
-        f"floor report: {epic_id} ({execution}; worker {worker_revision})",
+        f"floor report: {epic} ({execution}; worker {worker_revision})",
         "evidence source: recorded status and verification-store rows",
     ]
 
@@ -73,35 +125,10 @@ def render_floor(
         attempt = _value(node.get("attempt"))
         lines.append(f"node {node_id}: state {state}  attempt {attempt}")
 
-    dispatches_by_node: dict[str, list[Mapping[str, Any]]] = {}
-    for row in attempts:
-        node_id = _value(row.get("node_id"))
-        dispatches_by_node.setdefault(node_id, []).append(row)
-
     if not attempts:
         lines.append("no recorded dispatches")
         lines.append("no recorded attempts")
-    else:
-        for node_id, rows in dispatches_by_node.items():
-            if len(rows) > 1:
-                lines.append(f"node {node_id}: {len(rows)} recorded dispatches")
-            for index, row in enumerate(rows, start=1):
-                prefix = (
-                    f"dispatch {index} of {len(rows)}: {row.get('dispatch')}"
-                    if len(rows) > 1
-                    else f"dispatch {row.get('dispatch')}"
-                )
-                dispatch = _value(row.get("dispatch"))
-                attempt = _value(row.get("attempt"))
-                runner = _value(row.get("persona"))
-                model = _value(row.get("model_alias"))
-                route = _value(row.get("route"))
-                evidence = _value(row.get("evidence_source", "verification-store"))
-                lines.append(
-                    f"  {prefix}  attempt {attempt}  "
-                    f"runner {runner}  model {model}  route {route}  "
-                    f"evidence {evidence}"
-                )
+    lines.extend(_attempt_lines(attempts))
 
     lines.extend(_service_lines(services))
     return "\n".join(lines)
@@ -125,6 +152,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             status=status_document,
             attempts=attempts_document.get("attempts", ()),
             services=services_document,
+            epic_id=attempts_document.get("epic_id"),
         )
     )
     return 0

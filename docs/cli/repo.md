@@ -73,6 +73,12 @@ history.
 escalations are engine-side; forgetting a repository discards its history unless
 it is exported. `DIR` must lie outside the runtime root, for the obvious reason.
 
+**It is also how a schedule follows a repository that moved**, to another path or
+another host. The schedule records the path it was made for, and
+[`ergane init`](init.md) refuses one recorded for a different path. Without
+`--clean-runtime`, forget the repository and run `ergane init` in its current
+checkout: the schedule is deleted and made again.
+
 ---
 
 ## `ergane repo migrate-runtime-root`

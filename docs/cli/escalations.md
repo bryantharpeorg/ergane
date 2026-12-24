@@ -16,7 +16,13 @@ $ ergane escalations list
 no open escalations
 ```
 
-`--json` prints them as a document instead of the human view.
+Each open escalation prints its deadline with the time that is left of it:
+`expires 2026-08-30T22:51:10Z (in 59m)`, or `(passed 4m ago)` once the window
+has closed.
+
+`--json` prints them as a document instead of the human view. Each item carries
+`seconds_left`: whole seconds, negative once the deadline has passed, `null` when
+the deadline is not a readable instant.
 
 ## What an escalation is
 
@@ -50,12 +56,13 @@ workflow telling you what it still has budget for. A retry that is *not* offered
 is a retry the ladder cannot afford, and choosing to end a node is a different
 decision when there was a retry available than when there was not.
 
-Read the real clock before pressing anything with a deadline on it. An
-escalation's remaining window is measured from when it opened, not from when you
-started looking at it.
+Read the time left before pressing anything with a deadline on it, and read it
+again if you have been away from the listing. An escalation's remaining window
+is measured from when it opened, not from when you started looking at it.
 
 ## See also
 
+- [`ergane questions list`](questions.md) — the same reading of the free-text channel
 - [`ergane build resolve`](build.md) — record the choice
 - [`ergane build answer`](build.md) — the free-text channel, for questions rather than escalations
 - [`ergane answer`](answer.md) — answer by correlation id, over any transport

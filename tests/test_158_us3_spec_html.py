@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import importlib.util
+import re
 import shutil
 import sys
-import pytest
 import pytest
 from pathlib import Path
 
@@ -167,6 +167,84 @@ def test_default_render_writes_one_unique_scratch_path(tmp_path, monkeypatch: py
     assert returned.name.startswith("001-local-only-")
     assert returned.suffix == ".html"
     assert after - before == {returned.name}
+
+
+_NOTHING_CLAIMED = "implements: []"
+_CITES_NOTHING = "- [ ] T001 draw the page\n"
+
+
+def _requirements_chip(tmp_path: Path, *, graph: str, tasks: str, prose: str = "") -> str:
+    """The page's one requirements chip, for a spec declaring FR-001 and FR-002."""
+    renderer = load_renderer()
+    spec_dir = tmp_path / "001-coverage"
+    spec_dir.mkdir()
+    (spec_dir / "spec.md").write_text(
+        "---\nstate: draft\n---\n\n# Feature Specification: Coverage\n\n"
+        "- **FR-001**: The system MUST draw the page.\n"
+        "- **FR-002**: The system MUST label the page.\n\n"
+        "### User Story 1 - The page is drawn (Priority: P1)\n\n"
+        f"## Work Graph\n\n{prose}```yaml\nUS1:\n  depends_on: []\n  {graph}\n```\n",
+        encoding="utf-8",
+    )
+    (spec_dir / "tasks.md").write_text(tasks, encoding="utf-8")
+    spec = renderer.load(spec_dir, FIXTURE_REPO, None, specs_root=tmp_path)
+    page = renderer.build(spec, str(FIXTURE_REPO))
+    chip = re.search(r'<span>requirements</span><span class="chip \w+">([^<]+)</span>', page)
+    assert chip is not None
+    return chip.group(1)
+
+
+@pytest.mark.parametrize(
+    "graph,tasks",
+    [
+        (
+            _NOTHING_CLAIMED,
+            "# Tasks\n\n- [ ] T001 draw the page and\n      label it (FR-001,\n      FR-002)\n",
+        ),
+        (_NOTHING_CLAIMED, "- [x] T001 draw the page\n\n  - FR-001\n  - FR-002\n- [ ] T002 next\n"),
+        ("implements: [FR-001, FR-002]", _CITES_NOTHING),
+        ("implements:\n    - FR-001\n    - FR-002", _CITES_NOTHING),
+        ("implements: [FR-001]", "- [ ] T001 draw the page\n      and label it (FR-002)\n"),
+    ],
+    ids=["wrapped-line", "nested-bullet", "inline-implements", "block-implements", "one-each"],
+)
+def test_a_requirement_a_task_or_story_names_is_covered(
+    tmp_path: Path, graph: str, tasks: str
+) -> None:
+    assert _requirements_chip(tmp_path, graph=graph, tasks=tasks) == "2/2 FR"
+
+
+def test_a_graph_under_a_paragraph_of_prose_is_still_read(tmp_path: Path) -> None:
+    chip = _requirements_chip(
+        tmp_path,
+        graph="implements: [FR-001, FR-002]",
+        tasks=_CITES_NOTHING,
+        prose="One story, no edges.\n\n",
+    )
+    assert chip == "2/2 FR"
+
+
+@pytest.mark.parametrize(
+    "tasks",
+    [
+        _CITES_NOTHING,
+        "# FR-002 is in this heading only\n\nAnd FR-002 in this prose.\n\n" + _CITES_NOTHING,
+        _CITES_NOTHING + "\n**Checkpoint**: FR-002 is done here.\n",
+    ],
+    ids=["nowhere", "prose-before", "prose-after"],
+)
+def test_a_requirement_nobody_claims_is_still_reported(tmp_path: Path, tasks: str) -> None:
+    """The gap count must survive the wider reading: prose is not a task."""
+    assert (
+        _requirements_chip(tmp_path, graph="implements: [FR-001]", tasks=tasks)
+        == "1 FR uncovered"
+    )
+
+
+@pytest.mark.parametrize("block", ["US1: [unclosed", "- just\n- a list"])
+def test_a_graph_block_that_is_not_a_mapping_reads_as_no_graph(block: str) -> None:
+    renderer = load_renderer()
+    assert renderer.parse_graph(f"## Work Graph\n\n```yaml\n{block}\n```\n") == {}
 
 
 def test_renderer_uses_the_library_report_instead_of_anchor_validation() -> None:
