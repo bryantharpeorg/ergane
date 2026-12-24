@@ -70,6 +70,22 @@ verdict.
 The gate command is read out of `factory.yaml` rather than hardcoded, so it
 cannot drift from what dispatched nodes are held to.
 
+## What the gate sees of your environment
+
+A shell that has eval'd `scripts/ergane-env.sh` holds the proxy key, the Telegram
+token and the factory's Temporal namespace, which is what the suite's `live_*`
+tests look for. `gate-commit` therefore passes the gate only the names the
+factory's own gate gets, `SCRUBBED_ENV_ALLOWLIST` in `factory/verify/gates.py`,
+plus `UV_CACHE_DIR`, `UV_PYTHON` and `UV_PYTHON_INSTALL_DIR`. When it holds back
+any live-tier variable it prints the names, never the values.
+
+```bash
+ERGANE_GATE_LIVE_TIERS=1 scripts/gate-commit
+```
+
+passes your whole environment on. It warns first, because the live tests may then
+reach the real proxy, chat and namespace.
+
 ## Override
 
 ```bash
