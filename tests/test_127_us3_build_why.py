@@ -353,6 +353,22 @@ def test_a_failed_node_gets_its_whole_chain(
     assert str(factory_root / "transcripts" / EPIC_ID / DEAD_NODE) in out
 
 
+def test_an_attempt_the_judge_never_saw_says_so(
+    seeded_store: Path,
+    factory_root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Silence reads the same as a judge line the renderer forgot."""
+    patch_client(
+        monkeypatch, _FakeWhyClient(workflows={f"epic-{EPIC_ID}": why_document()})
+    )
+
+    run = invoke("build", "why", EPIC_ID, DEAD_NODE)
+
+    assert run.code == 0, run.stderr
+    assert "judge not run" in run.stdout
+
+
 def test_the_judge_feedback_prints_where_one_exists(
     seeded_store: Path,
     factory_root: Path,
@@ -388,6 +404,7 @@ def test_the_judge_feedback_prints_where_one_exists(
     assert run.code == 0, run.stderr
     assert "the diff deletes the check" in run.stdout
     assert JudgeOutcome.RETRY.value in run.stdout
+    assert "judge not run" not in run.stdout
 
 
 def test_the_gate_output_is_clipped_not_printed_whole(

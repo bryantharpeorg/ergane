@@ -254,6 +254,39 @@ def test_scaled_command_through_real_declared_backend(tmp_path):
     assert len(report["outcomes"]) == 4
 
 
+def test_a_passing_gate_names_the_tests_that_did_not_run(tmp_path):
+    root = fixture_repo(tmp_path / 'repo')
+    (root / 'tests/test_0.py').write_text(
+        'import pytest\n'
+        '@pytest.mark.skipif(True, reason="never here")\n'
+        'def test_guarded(): raise AssertionError\n'
+        '@pytest.mark.xfail(reason="known")\n'
+        'def test_expected_failure(): raise AssertionError\n'
+        '@pytest.mark.xfail\n'
+        'def test_bare_expected_failure(): raise AssertionError\n'
+        'def test_imperative_expected_failure(): pytest.xfail()\n')
+    process = subprocess.run([sys.executable, '-m', 'scripts.ci_evidence.parallel_gate',
+        '--repo', str(root), '--timeout', '30', '--scaled'], capture_output=True, text=True)
+    assert process.returncode == 0, process.stdout + process.stderr
+    lines = process.stdout.splitlines()
+    assert [line for line in lines if line.startswith('SKIPPED ')] == ['SKIPPED tests/test_0.py::test_guarded']
+    assert '1 skipped: these tests did not run' in lines
+    # An expected failure ran, with or without a reason, and the machine-read
+    # verdict stays the last line.
+    assert 'expected_failure' not in process.stdout
+    assert json.loads(lines[-1]) == {'status': 'PASS', 'errors': []}
+
+
+def test_the_skip_report_is_bounded_and_counts_what_it_drops():
+    skipped = {'setup': {'outcome': 'skipped'}}
+    outcomes = {f'tests/test_{index:04}.py::test_live': skipped for index in range(gate.SKIPS_NAMED + 7)}
+    lines = gate.skip_report(outcomes | {'tests/test_ran.py::test_ok': {'call': {'outcome': 'passed'}}})
+    assert lines[0] == f'{gate.SKIPS_NAMED + 7} skipped: these tests did not run'
+    assert len([line for line in lines if line.startswith('SKIPPED ')]) == gate.SKIPS_NAMED
+    assert lines[-1] == '7 skipped tests are not named here'
+    assert gate.skip_report({'tests/test_ran.py::test_ok': {'call': {'outcome': 'passed'}}}) == []
+
+
 def test_exact_checkout_and_independent_receipt(completed):
     root, output, result = completed
     assert gate.receipt(root, output / 'aggregate.json', result['source']['head'])['status'] == 'PASS'

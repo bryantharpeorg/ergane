@@ -97,6 +97,15 @@ _RUNTIME_MARKERS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
     )
 )
 
+#: A figure written as an aim or an estimate rather than as a bound. A judge
+#: reads "toward the ~2m40s target" as a limit and fails work that moved the way
+#: the clause asked (027 US2), so the author is told, and never refused. The
+#: lookbehind keeps a git revision (`HEAD~1`) out of it.
+_APPROXIMATE_FIGURE_RE = re.compile(
+    r"(?:(?<![\w^~)/])~\s?|\b(?:about|around|roughly|approximately|towards?)\s+)\d[\w.]*",
+    re.IGNORECASE,
+)
+
 #: What a scenario can point at that the diff itself carries. Scanned over the
 #: whole scenario, not just the clause: evidence named in a neighbouring step is
 #: still evidence, and this layer's job is to catch the criterion that has none.
@@ -132,6 +141,11 @@ def _then_clauses(scenario: Scenario) -> list[str]:
 def _runtime_markers(clause: str) -> list[str]:
     """The phrases in `clause` that name an outcome only a running system shows."""
     return [phrase for phrase, pattern in _RUNTIME_MARKERS if pattern.search(clause)]
+
+
+def _approximate_figures(clause: str) -> list[str]:
+    """The figures in `clause` given as approximate, as the author wrote them."""
+    return [match.group(0).rstrip(".") for match in _APPROXIMATE_FIGURE_RE.finditer(clause)]
 
 
 def _names_a_declared_gate(clause: str, gates: frozenset[str]) -> bool:
@@ -277,7 +291,11 @@ class _StoryCriteria:
 
 @dataclass(frozen=True)
 class _BorderlineClause:
-    """A clause named rather than refused (FR-007)."""
+    """A clause named rather than refused (FR-007).
+
+    `phrases` is what the checker read in it: the runtime outcomes it asserts, or
+    the approximate figures it gives.
+    """
 
     scenario_id: str
     clause: str
@@ -388,6 +406,18 @@ def _borderline_warning(
     )
 
 
+def _approximate_warning(scenario_id: str, clause: str, figures: list[str]) -> str:
+    """Name a clause whose figure a judge may read as a limit it does not state."""
+    phrases = ", ".join(f'"{figure}"' for figure in figures)
+    return (
+        f'{scenario_id}: "{clause}" gives an approximate figure ({phrases}). It is '
+        "not refused, but a judge can read an aim as a limit and fail work that "
+        'met the intent. If the figure decides the scenario, write a bound ("at '
+        'most 3 minutes", "no test at 15 s or more"); if it is an aim, move it to '
+        "the Success Criteria prose."
+    )
+
+
 def _story_criteria(requirements: Sequence[Requirement]) -> list[_StoryCriteria]:
     """The scenarios each story's node will be judged against."""
     return [
@@ -441,6 +471,7 @@ def _check_evidence(
 
     gates = declared.gates
     warnings: list[_BorderlineClause] = []
+    borderline = 0
     refused = 0
 
     for requirement in requirements:
@@ -449,6 +480,21 @@ def _check_evidence(
         for scenario in requirement.scenarios:
             carries_evidence = _DIFF_EVIDENCE_RE.search(scenario.raw_text) is not None
             for clause in _then_clauses(scenario):
+                figures = _approximate_figures(clause)
+                if figures:
+                    # Advice about how the clause reads, not about whether
+                    # anything can evidence it, so it is given whatever the
+                    # checks below decide and counts towards neither answer.
+                    warnings.append(
+                        _BorderlineClause(
+                            scenario_id=scenario.scenario_id,
+                            clause=clause,
+                            phrases=figures,
+                            message=_approximate_warning(
+                                scenario.scenario_id, clause, figures
+                            ),
+                        )
+                    )
                 markers = _runtime_markers(clause)
                 if not markers:
                     continue
@@ -457,6 +503,7 @@ def _check_evidence(
                     # reaches the judge with the diff. Nothing to say (trap 1).
                     continue
                 if carries_evidence:
+                    borderline += 1
                     warnings.append(
                         _BorderlineClause(
                             scenario_id=scenario.scenario_id,
@@ -484,5 +531,5 @@ def _check_evidence(
 
     checked.append("evidence")
     return _JudgeEvidenceReport(
-        criteria, declared, warnings, refused, not warnings and not refused
+        criteria, declared, warnings, refused, not borderline and not refused
     )

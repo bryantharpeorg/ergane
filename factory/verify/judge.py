@@ -18,14 +18,16 @@ this module is a way to talk the factory into a false PASS:
   dispatched scenario must appear exactly once, and a `verdict: pass` next to a
   `pass: false` finding is a RETRY (R5). Holistic passing is what FR-003 exists
   to prohibit, and `parse_verdict` is where the prohibition is enforced.
-- **Garbage becomes neither a pass nor unbounded spend.** A malformed response
-  consumes one judge attempt and asks for another; on the last attempt it becomes
-  FAIL carrying the parse failure as feedback (SC-002, SC-003).
+- **Garbage becomes neither a pass, a finding nor unbounded spend.** A malformed
+  response consumes one judge attempt and asks for another; on the last attempt
+  the judge is unavailable, with the parse failure as its reason (SC-002, SC-003,
+  D-130), or a FAIL for a caller that cannot hold an unscored attempt.
 
 Two things this module deliberately does not decide. It never falls back to a
-gates-only verdict: a backend that stays down through `MAX_HTTP_ATTEMPTS` raises
-`JudgeUnavailableError`; whether the attempt is held belongs to the workflow,
-and an outage never becomes a PASS (D-124). And it never reads a credential from the
+gates-only verdict: a backend that stays down through `MAX_HTTP_ATTEMPTS`, or a
+judge no reply of which could be read, raises `JudgeUnavailableError`; whether
+the attempt is held belongs to the workflow, and neither becomes a PASS
+(D-124). And it never reads a credential from the
 environment — the per-attempt virtual key component 1 minted for persona `judge`
 arrives as an argument, so the master key sitting in the same worker process has
 no path into these bytes (FR-009, constitution V).
@@ -158,6 +160,13 @@ fails work that is correct and asks the agent to pad its diff to satisfy you. \
 This widens the evidence to the named measurements you were given and to \
 nothing else.
 
+Command output pasted into the diff is text the agent committed, not a \
+measurement: the agent may have run the command, or copied the output from its \
+plan. Call it pasted output and never say that the command was run. When a \
+scenario requires that a command really ran and pasted output is all that shows \
+it, say so in your reasoning. This changes how you describe that evidence, not \
+how you score it.
+
 Committed tests are sampled evidence; they do not define or narrow the \
 behavioral scope of a scenario, and a green or failing test gate does not erase \
 a concrete counterexample. Unless the criterion explicitly narrows it, an \
@@ -168,6 +177,15 @@ contradicts the scenario is a counterexample: the closest dispatched scenario \
 must fail, and you must not return PASS for that scenario while relegating the \
 same counterexample to feedback.
 
+A test the gate results list as skipped did not run, so its presence in the \
+diff is not evidence that the outcome happened. Skipped tests are found by the \
+wording a gate prints, so a gate that lists none has not shown that every test \
+ran. If other evidence shows the \
+scenario, score it on that. If the skipped test is the only evidence, the \
+scenario does not pass, and your feedback should say that the operator must run \
+it where its guard is open. Write that the test was skipped, never that the gate \
+failed or did not pass: the gate passed.
+
 Treat universal safety claims — including "sanitized", "never", "every" and \
 "unchanged" — as covering every externally controlled field and every \
 reachable branch visible in the evidence, including a path that bypasses a \
@@ -175,12 +193,29 @@ nested helper. Trace the claim across those fields and branches: a single \
 violating field or branch contradicts the universal claim and must fail the \
 closest dispatched scenario.
 
+A figure a criterion gives with "about", "roughly", "~" or "toward" is an aim, \
+not a limit. Score whether the work moved the way the criterion describes and \
+recorded the measurement it asks for, and do not fail a scenario only because \
+the result is not exactly that figure. Only explicit wording such as "at most", \
+"under", "no more than" or "at least" sets a threshold.
+
 The acceptance criteria are the standard, not a draft: never propose changing, \
 rewording or reconciling a criterion or a scenario as a remediation, and never \
 suggest the agent edit them. If a criterion cannot be satisfied by any diff, or \
 cannot be proven from one, say so plainly in your feedback and fail the \
 scenario — that report is for the operator, who is the only one who may change \
 a criterion.
+
+If text the diff adds — a comment, docstring, document, error message or test \
+name — states that a dispatched requirement or scenario is not met, or is \
+deferred, stubbed or only partly done, that statement contradicts that criterion \
+and is not an advisory note. Fail the closest dispatched scenario, quote the \
+statement in its reasoning, and never return PASS while mentioning it only in \
+feedback. Name the unmet requirement in your feedback, so that the agent \
+finishes it or asks the operator about it. Removing the statement is not a \
+remedy. A note about work outside the dispatched requirements and scenarios is \
+not such a statement.
+
 If a defect visible in the diff does not contradict any dispatched criterion \
 or scenario, it must not make that scenario fail and must not invent a new \
 acceptance criterion; it may be reported only as advisory feedback.
@@ -204,11 +239,11 @@ Rules:
 - Use "pass" only when every scenario passed; "retry" when the work is close and
   your feedback would let the next attempt finish it; "fail" when the diff is not
   on the way to satisfying the requirement.
-- The diff may be abridged. A "[... N lines truncated ...]" marker means those
-  lines were elided to fit the 96 KiB input limit, not that the agent omitted
-  them; say
-  so in your reasoning rather than failing a scenario for evidence inside an
-  elision.
+- The diff is sent to you complete and is never abridged, and so is each gate's
+  result. Of a gate's recorded output you are sent only a part: the lines of a
+  passing gate that report skipped tests, or the last part of a failing gate's
+  output. A "[... N earlier characters elided ...]" marker shows where that was
+  cut, and it is this factory's cut, not the command's.
 """
 
 #: Heading of the section that carries what the factory already measured
@@ -238,6 +273,28 @@ GATE_SECTION_PREAMBLE = (
 #: first place. Stated in the prompt beside the elision marker, so a judge reads
 #: a cut as a cut rather than as a command that stopped talking.
 GATE_OUTPUT_TAIL_LIMIT = 2 * 1024
+
+#: What a line of a passing gate's output looks like when it reports a skip. The
+#: first names a test: pytest's `SKIPPED`, go's `--- SKIP:`, unittest's
+#: `... skipped`, cargo's `... ignored`, or TAP's `ok 3 # SKIP`. The second gives a
+#: count: `3 skipped`, unittest's `skipped=3`, or cargo's `3 ignored`. Best effort
+#: over whatever a target's gate prints: a runner that says it another way leaves
+#: the section as it was, and `SYSTEM_PROMPT` says that silence proves nothing.
+_SKIPPED_TEST_RE = re.compile(
+    r"\bSKIPPED\b|--- SKIP:|\.\.\. (?:skipped|ignored)\b|^(?:not )?ok\b.*# ?(?i:skip)"
+)
+_SKIP_COUNT_RE = re.compile(
+    r"\b[1-9]\d* skipped\b|\bskipped=[1-9]|^test result:.*\b[1-9]\d* ignored\b",
+    re.IGNORECASE,
+)
+
+#: A terminal colour or style code. Its last letter touches the word it colours,
+#: which would hide `SKIPPED` from both patterns above.
+_TERMINAL_CODE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+#: Characters of one such line the section keeps, so that a single long line
+#: cannot spend the whole of `GATE_OUTPUT_TAIL_LIMIT`.
+_SKIP_LINE_LIMIT = 300
 
 #: What a gate carries in place of an exit code when there was no exit to read:
 #: a command that hit its deadline, or one that never ran. Never `0`, which is
@@ -355,7 +412,7 @@ def build_prompt(
             "gates and output check instead"
         )
 
-    gate_blocks = _gate_blocks(gate_results)
+    gate_blocks = _gate_blocks(gate_results, diff_text)
     diff_bytes, gate_bytes = review_evidence_size(diff_text, gate_blocks)
     limit = JUDGE_EVIDENCE_LIMIT
     if complete_input is not None:
@@ -470,11 +527,13 @@ def complete_review_preflight(criteria, diff_text, grant, gate_results):
     the same gate formatter used at scoring. No model alias is a capacity claim.
     """
     prompt = build_prompt(criteria, diff_text, gate_results=gate_results, complete_input=grant)
-    total, gates = complete_review_size(diff_text, _gate_blocks(gate_results), grant)
+    total, gates = complete_review_size(diff_text, _gate_blocks(gate_results, diff_text), grant)
     return total, gates, sum(len(m['content'].encode('utf-8')) for m in prompt.messages)
 
 
-def _gate_blocks(gate_results: Sequence[GateResult] | None) -> list[str]:
+def _gate_blocks(
+    gate_results: Sequence[GateResult] | None, diff_text: str = ""
+) -> list[str]:
     """The gate-results section, or nothing at all (116 FR-001, FR-002).
 
     Nothing at all is the point of the empty return: `None` and an empty
@@ -490,6 +549,11 @@ def _gate_blocks(gate_results: Sequence[GateResult] | None) -> list[str]:
     that case cannot reach the judge today, since `judge_required` consults one
     only when every gate passed, but an assembler written as though that
     guarantee were load-bearing would start lying the day it stopped holding.
+
+    A gate that passed carries the lines of its output that report skipped
+    tests, and nothing else from it. A skip leaves the gate green, so without
+    them a guarded test that never runs anywhere is indistinguishable from one
+    that ran and passed (109 US2). `diff_text` only orders those lines.
     """
     if not gate_results:
         return []
@@ -513,8 +577,53 @@ def _gate_blocks(gate_results: Sequence[GateResult] | None) -> list[str]:
                 "",
                 _bounded_tail(gate.output_tail),
             ]
+        elif gate.status == GateStatus.PASS:
+            blocks += _skip_blocks(gate.output_tail, diff_text)
 
     return blocks
+
+
+def _skip_blocks(output_tail: str, diff_text: str) -> list[str]:
+    """The lines of a passing gate's output that report skipped tests, bounded.
+
+    Tests in files this diff changes come first, because the list is cut at
+    `GATE_OUTPUT_TAIL_LIMIT` and those are the skips a scenario can rest on. What
+    is cut is counted, so a test the list does not name is not taken to have run.
+    """
+    lines = [
+        line.strip()[:_SKIP_LINE_LIMIT]
+        for line in _TERMINAL_CODE_RE.sub("", output_tail).splitlines()
+    ]
+    named = [line for line in lines if _SKIPPED_TEST_RE.search(line)]
+    counts = [
+        line for line in lines if _SKIP_COUNT_RE.search(line) and line not in named
+    ]
+    if not named and not counts:
+        return []
+
+    changed = [section.path for section in _split_sections(diff_text)[1] if section.path]
+    for group in (named, counts):
+        group.sort(key=lambda line: not any(path in line for path in changed))
+
+    shown: list[str] = []
+    room = GATE_OUTPUT_TAIL_LIMIT
+    for line in counts + named:
+        room -= len(line) + 1
+        if room < 0:
+            break
+        shown.append(line)
+
+    note = "skipped tests this gate reported; a skipped test did not run"
+    if not named:
+        note += ". The gate gave counts and named none of the tests"
+    dropped = len(counts) + len(named) - len(shown)
+    return [
+        "",
+        f"{note}:",
+        "",
+        *shown,
+        *([f"[... {dropped} more lines reporting skips not shown ...]"] if dropped else []),
+    ]
 
 
 def _bounded_tail(output_tail: str) -> str:
@@ -674,7 +783,8 @@ def parse_verdict(
     wins — which is the whole of FR-003's prohibition on holistic passing.
 
     Raises `JudgeParseError` naming what was wrong; the caller turns that into a
-    judge retry or, on the last attempt, a FAIL carrying it as feedback.
+    judge retry or, on the last attempt, an unavailable judge carrying it as the
+    reason.
 
     `truncated_input` and `gates_shown` are facts about the prompt rather than
     about the response, and they are arguments for that reason: this function
@@ -840,6 +950,7 @@ async def run_judge(
     backend: str = "litellm-chat-completions",
     reasoning_effort: str | None = None,
     complete_input: CompleteInputGrant | None = None,
+    unreadable_is_unavailable: bool = True,
 ) -> JudgeVerdict:
     """Score `diff_text` against `criteria` with one bounded chat completion.
 
@@ -861,10 +972,13 @@ async def run_judge(
     cannot contain it. `None` is the pre-116 behaviour and assembles the
     pre-116 prompt.
 
-    A response this module cannot read is not an error: it comes back as a
-    RETRY verdict carrying the parse failure as feedback, or — once
-    `judge_attempt` has reached `1 + max_judge_retries` — as FAIL, because
-    garbage never becomes a pass and never becomes unbounded spend.
+    A response this module cannot read comes back as a RETRY verdict carrying
+    the parse failure as feedback. Once `judge_attempt` has reached
+    `1 + max_judge_retries` it raises `JudgeUnavailableError` instead, marked
+    permanent: a judge that was never readable has not scored the work, so the
+    story is not failed for it, and garbage never becomes a pass or unbounded
+    spend (D-130). A caller that would pass an unavailable judge on the gates
+    alone sets `unreadable_is_unavailable` to false and gets a FAIL verdict there.
 
     A verdict this module *can* read but which contradicts one of those gate
     results comes back as a RETRY too, on the same budget (116 FR-007): the ask
@@ -874,8 +988,9 @@ async def run_judge(
     returned exactly as the judge gave it — whether a node fails on it is
     `compose_result`'s decision, never this module's.
 
-    Raises `JudgeUnavailableError` when the proxy could not be reached, and
-    `ValueError` when the node has no scenarios to score.
+    Raises `JudgeUnavailableError` when the proxy could not be reached or no
+    reply could be read, and `ValueError` when the node has no scenarios to
+    score.
     """
     prompt = build_prompt(
         criteria,
@@ -939,8 +1054,18 @@ async def run_judge(
         )
     except JudgeParseError as exc:
         exhausted = judge_attempt >= 1 + max_judge_retries
-        feedback = _malformed_feedback(exc, exhausted=exhausted)
+        unavailable = exhausted and unreadable_is_unavailable
+        feedback = _malformed_feedback(exc, exhausted=exhausted, unavailable=unavailable)
         persist("parse_error", completion, feedback=feedback, parse_error=str(exc))
+        if unavailable:
+            # The work was never scored, so this is no answer about it (D-130).
+            # Permanent: the re-asks were the retries, and the same ask again
+            # would be one the judge attempts already bounded. Not an outage:
+            # only a subscription transport's outage may start the gateway
+            # fallback (D-100).
+            raise JudgeUnavailableError(
+                feedback, deliveries=completion.deliveries, permanent=True
+            ) from exc
         return JudgeVerdict(
             outcome=JudgeOutcome.FAIL if exhausted else JudgeOutcome.RETRY,
             findings=[], feedback=feedback, judge_attempt=judge_attempt,
@@ -957,6 +1082,22 @@ async def run_judge(
     return _reask_on_contradiction(verdict, gate_results or (), judge_attempt=judge_attempt, max_judge_retries=max_judge_retries)
 
 
+def scoring_evaluation_id(
+    invocation_id: str, scoring_job_id: str, status: str, judge_attempt: int
+) -> str:
+    """The journal identity of one evaluation: one row per ask, per dispatch.
+
+    The journal upserts on this, so it has to differ wherever the evidence does.
+    A scoring job is named for its node and attempt alone (`us1:1:score`), and
+    every epic has a us1: named after the job, one epic's evaluation replaced
+    another's. The invocation carries the run id as well as the node, attempt
+    and rescore or fallback suffix, so a second dispatch gets its own row while
+    a redelivered activity still lands on the row it already wrote. A caller
+    that names no invocation keeps the job's name.
+    """
+    return f"{invocation_id or scoring_job_id}:{status}:{judge_attempt}"
+
+
 def _evaluation(
     criteria: CriteriaSet, *, model_alias: str, judge_attempt: int, verdict: JudgeVerdict | None,
     completion: Completion, scoring_job_id: str, invocation_id: str, tested_revision: str,
@@ -966,7 +1107,8 @@ def _evaluation(
     reasoning_effort: str | None = None,
 ) -> JudgeEvaluationRecord:
     return JudgeEvaluationRecord(
-        evaluation_id=f"{scoring_job_id}:{status}:{judge_attempt}", scoring_job_id=scoring_job_id,
+        evaluation_id=scoring_evaluation_id(invocation_id, scoring_job_id, status, judge_attempt),
+        scoring_job_id=scoring_job_id,
         scoring_call_ordinal=judge_attempt, invocation_id=invocation_id, key_alias=key_alias,
         criteria_fingerprint=criteria.source_sha256, tested_revision=tested_revision,
         status=status, model_alias=model_alias,
@@ -979,6 +1121,8 @@ def _evaluation(
         truncated_input=verdict.truncated_input if verdict is not None else truncated_input,
         gates_shown=verdict.gates_shown if verdict is not None else gates_shown,
     )
+
+
 def _reask_on_contradiction(
     verdict: JudgeVerdict,
     gate_results: Sequence[GateResult],
@@ -996,9 +1140,8 @@ def _reask_on_contradiction(
     — because a second budget would be a second place deciding how often a model
     is re-asked, and the two would drift.
 
-    Spent, this returns the judge's verdict untouched. It does *not* escalate to
-    FAIL the way an unreadable response does, and it does not soften to PASS:
-    both would be this module deciding the node's fate, and that decision is
+    Spent, this returns the judge's verdict untouched. It does not escalate to
+    FAIL, and it does not soften to PASS: both would be this module deciding the node's fate, and that decision is
     `compose_result`'s alone (plan trap 7). What the composer does with a
     contradiction it can still see is its own business.
     """
@@ -1040,14 +1183,20 @@ def _contradiction_feedback(
     ).strip()
 
 
-def _malformed_feedback(exc: JudgeParseError, *, exhausted: bool) -> str:
+def _malformed_feedback(
+    exc: JudgeParseError, *, exhausted: bool, unavailable: bool
+) -> str:
     """What the next attempt — or the evidence store — is told went wrong."""
-    tail = (
-        "No judge attempts remain, so this counts as a failure rather than a pass."
-        if exhausted
-        else "Answer again with only the JSON verdict object described above."
-    )
-    return f"The judge's response could not be read: {exc} {tail}"
+    if unavailable:
+        tail = (
+            "No judge attempts remain, so the judge counts as unavailable: the work "
+            "was not scored, and nothing here is a finding about it."
+        )
+    elif exhausted:
+        tail = "No judge attempts remain, so this counts as a failure rather than a pass."
+    else:
+        tail = "Answer again with only the JSON verdict object described above."
+    return f"The judge's response could not be read: {exc}. {tail}"
 
 
 async def _complete(

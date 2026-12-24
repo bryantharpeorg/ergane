@@ -43,6 +43,29 @@ SOURCE_RECHECK_S = 10.0
 OPEN_FILES = 65536
 
 
+#: How many skipped tests a passing run names. The gate's recorded output keeps
+#: its last 32 KiB, and this list has to fit there beside the verdict.
+SKIPS_NAMED = 200
+
+
+def skip_report(outcomes: dict) -> list[str]:
+    """Which tests a passing run did not execute, for whoever reads the green.
+
+    A skip is not a failure, so without this a test that is always skipped looks
+    exactly like one that passed. An expected failure is recorded as skipped too,
+    but it ran, so it is left out.
+    """
+    skipped = sorted(nodeid for nodeid, phases in outcomes.items()
+                     if any(phase["outcome"] == "skipped" and "wasxfail" not in phase
+                            for phase in phases.values()))
+    if not skipped:
+        return []
+    dropped = len(skipped) - SKIPS_NAMED
+    return [f"{len(skipped)} skipped: these tests did not run",
+            *(f"SKIPPED {nodeid}" for nodeid in skipped[:SKIPS_NAMED]),
+            *([f"{dropped} skipped tests are not named here"] if dropped > 0 else [])]
+
+
 def changed_paths(before: dict, after: dict) -> list[str]:
     """Which files differ between two source identities, HEAD included."""
     names = set(before["files"]) | set(after["files"])
@@ -626,6 +649,8 @@ def main() -> int:
             print('parallel gate records: ' + str(output), flush=True)
             report = run(args.repo, output, timeout=args.timeout, scaled=args.scaled,
                          history_paths=tuple(args.timing_history))
+        if report["status"] == "PASS":
+            print("".join(line + "\n" for line in skip_report(report["outcomes"])), end="")
         print(json.dumps({key: report[key] for key in ("status", "errors")}))
         return 0 if report["status"] == "PASS" else 1
     except (Refusal, partition.PartitionError) as error:

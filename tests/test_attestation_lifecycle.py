@@ -34,6 +34,7 @@ from factory.verify.models import (UNKNOWN_DISPATCH, ArtifactType, GateArtifact,
 from factory.verify.store import connect as connect_verification, upsert_result
 from tests.test_interpreter import KILL_SIGNAL, ScriptedWorld, make_graph, make_node, passing, failing, run_epic, start_epic, states, wait_for_status
 from factory.workgraph.models import EpicState, NodeState
+from factory.workgraph import workflow as workflow_module
 from factory.workgraph.workflow import EpicWorkflow
 from factory.attestation.archive import export_epic_packet, PacketError, export_packet, read_manifest, verify_packet
 from factory.attestation.journal import journal_path, mark_packet_failed, read_packet, read_packets, record_launch, record_packet_evidence, record_packet_intent
@@ -524,11 +525,59 @@ async def test_kill_landing_packet_survives_workflow_replay_without_new_work(
         status = await handle.result()
         history = await handle.fetch_history()
 
-    packet = read_packet(evidence_root / "attestation.db", "demo-loans:us1:1:passed-without-landing")
-    assert status.epic_state == EpicState.KILLED and packet and packet.status == "completed"
+    packets = [packet for packet in read_packets(evidence_root / "attestation.db")
+        if packet.packet_id.startswith("demo-loans:us1:1:passed-without-landing")]
+    assert status.epic_state == EpicState.KILLED and [packet.status for packet in packets] == ["completed"]
     before = len(script.calls)
     await Replayer(workflows=[EpicWorkflow], workflow_runner=UnsandboxedWorkflowRunner()).replay_workflow(history)
     assert len(script.calls) == before
+
+
+async def test_a_second_dispatch_of_one_epic_records_its_own_packets(
+    env: WorkflowEnvironment,
+    evidence_root: Path,
+) -> None:
+    """A completed packet row is never rewritten, so a name both dispatches share
+    left the second one's packets with no record at all."""
+    run_ids = []
+    for workflow_id in ("first-dispatch", "second-dispatch"):
+        script = ScriptedWorld({"us1": [passing()]}, client=env.client)
+        lifecycle_activities(script)
+        async with start_epic(env, script, graph=make_graph([make_node("us1", "US1")]),
+            workflow_id=workflow_id, halt_after_pass=True,
+            packet_policy=PacketPolicy(enabled=True, max_evidence_bytes=4096)) as handle:
+            assert states(await handle.result()) == {"us1": NodeState.PASSED}
+            run_ids.append((await handle.describe()).run_id)
+
+    packets = read_packets(evidence_root / "attestation.db")
+    for node_id in ("us1", "_epic"):
+        recorded = [packet for packet in packets if packet.node_id == node_id]
+        assert [packet.status for packet in recorded] == ["completed", "completed"]
+        assert {run_id for run_id in run_ids for packet in recorded if run_id in packet.packet_id} == set(run_ids)
+        # The epic's own packet still finds each node's published revision.
+        assert all((evidence_root / packet.archive_path).is_file() for packet in recorded)
+
+
+async def test_a_history_from_before_packets_named_their_run_still_replays(
+    env: WorkflowEnvironment,
+    evidence_root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real_patched = workflow_module.workflow.patched
+    script = ScriptedWorld({"us1": [passing()]}, client=env.client)
+    lifecycle_activities(script)
+    with monkeypatch.context() as patch:
+        patch.setattr(workflow_module.workflow, "patched",
+            lambda patch_id: patch_id != workflow_module.PACKET_NAMES_ITS_RUN and real_patched(patch_id))
+        async with start_epic(env, script, graph=make_graph([make_node("us1", "US1")]), halt_after_pass=True,
+            packet_policy=PacketPolicy(enabled=True, max_evidence_bytes=4096)) as handle:
+            await handle.result()
+            history = await handle.fetch_history()
+
+    assert {packet.packet_id for packet in read_packets(evidence_root / "attestation.db")} == {
+        "demo-loans:us1:1:passed-without-landing", "demo-loans:_epic"}
+    assert workflow_module.PACKET_NAMES_ITS_RUN not in history.to_json()
+    await Replayer(workflows=[EpicWorkflow], workflow_runner=UnsandboxedWorkflowRunner()).replay_workflow(history)
 
 
 @pytest.mark.parametrize(

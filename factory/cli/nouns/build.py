@@ -126,6 +126,7 @@ from factory.verify.models import (
     EscalationChoice,
     EscalationRecord,
     GateStatus,
+    JudgeOutcome,
     OutputCheck,
     PacketPolicy,
     QuestionRecord,
@@ -964,8 +965,10 @@ def _routing_token(node: Mapping[str, Any]) -> str:
     return f"  persona {persona}  model {node.get('model_alias', '')}"
 
 
-#: What both renderers say of an attempt no judge scored: its gates failed
-#: first, it paused on a question, or its agent never started.
+#: What every renderer says of an attempt no judge scored: its gates or its output
+#: check failed first, its story has no scenarios, its loop excludes the judge, it
+#: paused on a question, or its agent never started. The store's `judge_status`
+#: calls the ones with a row NOT_REACHED.
 _JUDGE_NOT_RUN = "judge not run"
 
 
@@ -1895,12 +1898,14 @@ def render_attempts(epic_id: str, results: Sequence[VerificationResult]) -> str:
                 if result.judge is None
                 else f"judge {result.judge.outcome.value}"
             )
-            lines.append(
+            line = (
                 f"{result.node_id.ljust(id_width)}  attempt {result.attempt}  "
                 f"{str(result.form.value).ljust(form_width)}  "
-                f"{result.verdict.value}  {answer}  "
-                f"{_judge_input_token(result.output_check)}"
+                f"{result.verdict.value}  {answer}"
             )
+            if result.judge is not None and result.judge.outcome is not JudgeOutcome.UNAVAILABLE:
+                line += f"  {_judge_input_token(result.output_check)}"
+            lines.append(line)
             lines += _contradiction_lines(result)
     return "\n".join(lines)
 
@@ -1934,17 +1939,20 @@ def _contradiction_lines(result: VerificationResult) -> list[str]:
     ]
 
 
-def _judge_input_token(check: OutputCheck) -> str:
+def _judge_input_token(output_check: OutputCheck) -> str:
     """How much of this attempt's diff the judge was shown (092 FR-007).
 
-    Three readings, never two. *Abridged* carries the numbers, because "part of
-    it" is not actionable and "100206 bytes against a 65536-byte limit" is: an
-    operator deciding whether to trust the PASS is deciding whether a third of
-    a diff could have hidden the criterion. *Whole* is a
-    claim the row makes, not an inference from a missing field. And a row that
-    recorded neither says so, because reading it as "whole" would certify every
-    verdict taken before this story existed on the authority of code that could
-    not tell.
+    Only for an attempt the judge scored. The size decision belongs to the output
+    check, which runs on a gate failure too, and printing it for an attempt the
+    judge never answered claimed it had read a diff nobody may have sent.
+
+    Three readings, never two. *Abridged* carries the numbers, because
+    "part of it" is not actionable and "100206 bytes against a 65536-byte limit"
+    is: an operator deciding whether to trust the PASS is deciding whether a
+    third of a diff could have hidden the criterion. *Whole* is a claim the row
+    makes, not an inference from a missing field. And a row that recorded neither
+    says so, because reading it as "whole" would certify every verdict taken
+    before this story existed on the authority of code that could not tell.
 
     The numbers come out of the record, never out of this module's constants:
     an attempt judged under an attention budget that has since moved has to be
@@ -1953,7 +1961,7 @@ def _judge_input_token(check: OutputCheck) -> str:
     the reason `tests/test_final_sweep.py` enforces on this whole component —
     it may not spell enforcement vocabulary in code (D-021).
     """
-    record = check.abridgement
+    record = output_check.abridgement
     if record is None:
         return _JUDGE_INPUT_UNRECORDED
     measured = f"{record.total_bytes} bytes against a {record.limit_bytes}-byte limit"
@@ -2151,7 +2159,9 @@ def _why_attempt_lines(result: VerificationResult) -> list[str]:
         f"({result.form.value}, verified at {result.finished_at})"
     ]
     lines += [f"    {line}" for line in _why_failing_gate(result)]
-    if result.judge is not None:
+    if result.judge is None:
+        lines.append(f"    {_JUDGE_NOT_RUN}")
+    else:
         lines.append(f"    judge: {result.judge.outcome.value}")
         if result.judge.feedback:
             lines.append("    judge feedback:")

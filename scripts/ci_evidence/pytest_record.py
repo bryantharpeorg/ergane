@@ -122,9 +122,10 @@ def pytest_runtest_makereport(item, call):
         "outcome": report.outcome,
         "duration_ms": report.duration * 1000.0,
     }
-    wasxfail = getattr(report, "wasxfail", False)
-    if wasxfail:
-        event["wasxfail"] = str(wasxfail)
+    # pytest sets this to the xfail's reason, which is empty when none was given:
+    # whether it is set is the fact, and its text is not.
+    if hasattr(report, "wasxfail"):
+        event["wasxfail"] = str(report.wasxfail)
         marker = item.get_closest_marker("xfail")
         event["xfail_strict"] = bool(marker and marker.kwargs.get("strict", False))
     _ACTIVE.append(event)
