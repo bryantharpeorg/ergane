@@ -187,8 +187,8 @@ def _copy_repository(destination: Path) -> None:
         symlinks=True,
         ignore=lambda _directory, names: {name for name in names if name in ignored},
     )
-    # Ignored *tracked* history still belongs to the exact source; in particular
-    # the old tracked .cache/us1_evidence.py must not become a silent deletion.
+    # Ignored *tracked* history still belongs to the exact source; a file
+    # committed under an ignored name must not become a silent deletion.
     for name in _git(REPO_ROOT, 'ls-files', '-z').stdout.split('\0'):
         source = REPO_ROOT / name
         if name and any(part in ignored for part in Path(name).parts) and source.is_file():

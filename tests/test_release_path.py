@@ -829,6 +829,8 @@ def test_release_graph_denylist_has_no_container_release_paths() -> None:
 
 def test_publish_to_pypi_step_runs_only_when_the_repository_switch_is_on() -> None:
     workflow = _load_release_workflow()
+    # The environment's required reviewer is what holds a pushed tag back.
+    assert workflow["jobs"]["build-and-publish"]["environment"] == "release"
     steps = workflow["jobs"]["build-and-publish"]["steps"]
     publish_step = next(step for step in steps if step.get("name") == "Publish to PyPI")
 

@@ -92,7 +92,7 @@ the complete nine-trio pass was rerun:
   recovery while preserving Temporal as the factory scheduler.
 
 The audit's F1–F9 and A–H mapping is recorded in section 10 of
-`docs/codex-primary-audit-plan-2026-09-09.md`. The complete skill inventory and
+`docs/archive/codex-primary-audit-plan-2026-09-09.md`. The complete skill inventory and
 dispositions are in
 `docs/codex-primary-operator-migration-runbook-2026-09-09.md`.
 

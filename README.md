@@ -184,6 +184,8 @@ end-to-end test against a scratch repository, including its prerequisites and ef
 | Upgrade an installation from 0.7 | [Upgrading from 0.7](docs/upgrading.md) |
 | Inspect outcomes and failures | [Build records](docs/cli/build.md), [findings](docs/cli/findings.md), and [usage](docs/cli/usage.md) |
 | Understand the decisions behind the implementation | [Decision log](docs/decisions.md) |
+| Report a security problem | [Security policy](SECURITY.md) |
+| Propose a change | [Contributing](CONTRIBUTING.md) |
 | Work on Ergane itself | [Contributor orientation](CLAUDE.md) and [repository standards](.specify/memory/constitution.md) |
 
 Implementation lives in [`factory/`](factory/); tests live in [`tests/`](tests/).

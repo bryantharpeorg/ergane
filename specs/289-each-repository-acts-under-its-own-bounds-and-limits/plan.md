@@ -226,7 +226,7 @@ Measured on tharpebox on 2026-12-12, read-only:
   still runs code as the account (The premises this rests on).
 - **plate-solver's checkout has two remotes**, measured by this spec's first
   draft: `origin` `https://github.com/bryantharpeorg/plate-solver.git` and
-  `slalom` `https://github.com/tharpeslalom/plate-solver`.
+  a copy of the repository under another GitHub account.
 - **The cgroup.** `/proc/self/cgroup` on this host is cgroup v2, one line
   `0::/user.slice/user-1000.slice/user@1000.service/app.slice/<unit>`. A
   `systemd-run --user --unit <name>` service runs its processes in

@@ -16,12 +16,19 @@ specific language governing permissions and limitations under the License.
 
 --------------------------------------------------------------------------------
 
-This distribution bundles third-party material licensed under the MIT License.
-That material is not covered by the Apache License above; it remains under its
-own terms, and those terms are reproduced in full in THIRD_PARTY_NOTICES.md.
+This distribution bundles third-party material. That material remains under its
+own terms, which are set out in THIRD_PARTY_NOTICES.md in the source repository:
+https://github.com/bryantharpeorg/ergane/blob/ergane-buildout/THIRD_PARTY_NOTICES.md
 
-  - .specify/ and .claude/skills/speckit-*/
+  - .specify/ (templates, shell scripts and workflow definitions)
       Spec Kit — Copyright GitHub, Inc. — MIT
 
-  - .agents/skills/ (and the symlinks to it under .claude/skills/)
-      Skills for Real Engineers — Copyright (c) 2026 Matt Pocock — MIT
+  - container/seccomp-ergane.json and container/ergane-engine.profile
+      Modified from the default seccomp and AppArmor profiles of Moby v28.3.3
+      (https://github.com/moby/moby) — Apache License, Version 2.0
+
+      Docker
+      Copyright 2012-2017 Docker, Inc.
+
+      This product includes software developed at Docker, Inc.
+      (https://www.docker.com).
