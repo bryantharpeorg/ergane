@@ -17,12 +17,12 @@ import importlib
 import importlib.util
 import os
 import pkgutil
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Sequence
 
 import factory.cli.nouns as _nouns_package
+from factory.build_identity import code_identity, installed_build
 from factory.cli.errors import (
     EXIT_OK,
     EXIT_USER,
@@ -129,19 +129,44 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _version_text() -> str:
-    """What `ergane --version` prints: version, revision, endpoints."""
-    pkg_version = cli_version()
+#: How many modified files `--version` names before it only counts them.
+_MODIFIED_NAMED = 5
 
+
+def _build_text(package_dir: Path) -> tuple[str, str]:
+    """What identifies the code beside its version, and a line on local edits.
+
+    A checkout is its commit. A package is the commit it was built from, where one
+    was recorded, and a hash of what was installed. Two installs of one version
+    can hold different code, and this is where that shows.
+    """
     try:
-        revision = subprocess.check_output(
-            ["git", "rev-parse", "--short", "HEAD"],
-            cwd=Path(__file__).resolve().parent,
-            stderr=subprocess.DEVNULL,
-            text=True,
-        ).strip()
+        installed = installed_build(package_dir)
+        if installed is None:
+            return code_identity(package_dir) or "unknown", ""
     except Exception:
-        revision = "unknown"
+        # The command someone runs to find out what they have must still answer.
+        return "unknown", ""
+
+    build = f"build {installed.build}"
+    if installed.revision is not None:
+        build = f"{installed.revision}, {build}"
+    if not installed.modified:
+        return build, ""
+    count = len(installed.modified)
+    named = ", ".join(installed.modified[:_MODIFIED_NAMED])
+    if count > _MODIFIED_NAMED:
+        named += f" and {count - _MODIFIED_NAMED} more"
+    return build, (
+        f"{count} installed file{'s' if count > 1 else ''} modified since, which a "
+        f"reinstall or an upgrade puts back: {named}\n"
+    )
+
+
+def _version_text() -> str:
+    """What `ergane --version` prints: version, build, endpoints."""
+    pkg_version = cli_version()
+    build, modified = _build_text(Path(__file__).resolve().parents[1])
 
     # 048-US4, plan trap 12b. All three lines read `os.environ`, so on a host
     # that had completed `ergane install` the banner named `localhost:7233` and
@@ -162,7 +187,7 @@ def _version_text() -> str:
         proxy_url = "not configured"
 
     return (
-        f"ergane {pkg_version} ({revision})\n"
+        f"ergane {pkg_version} ({build})\n{modified}"
         f"Temporal: {temporal_address} (namespace {temporal_namespace})\n"
         f"Proxy: {proxy_url}"
     )

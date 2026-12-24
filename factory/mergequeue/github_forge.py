@@ -26,6 +26,7 @@ visibility (FR-007) — as does `landing_title_remedy`.
 from __future__ import annotations
 
 import time
+from contextlib import suppress
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -47,6 +48,7 @@ from factory.mergequeue.gh import (
     GH_NOT_FOUND,
     GhClient,
     GhError,
+    HeldPr,
     PrCheckEntry,
     _FAILED_LOG_TOTAL_LIMIT,
     _parse_job_id,
@@ -84,6 +86,17 @@ EVIDENCE_WAITS_S = (5, 15, 25)
 #: No read of one evidence request starts later than this into it. A `gh` command
 #: may run for a minute, and the activity that asks is allowed two.
 EVIDENCE_LAST_READ_S = 55
+
+#: How long to wait before asking again for a landing that was refused for a named
+#: commit. A re-offer pushes to a pull request that is already open, and GitHub
+#: moves its head a moment after it accepts the push. Every such refusal is asked
+#: again, because reading the head afterwards cannot rule that cause out: it may
+#: have moved in between.
+HEAD_SYNC_WAITS_S = (2, 5)
+
+#: No `gh` command of one landing request starts later than this into it, for the
+#: reason `EVIDENCE_LAST_READ_S` gives: that activity is allowed two minutes too.
+REQUEST_LAST_CALL_S = 55
 
 #: The states that mean a check passed, so its run holds no failure to quote.
 _PASSED_STATES = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
@@ -300,10 +313,11 @@ class GithubForge:
     # One `GhClient` call each, plus a translation into a neutral record: this
     # class is all that stands between `gh.py` and the activities.
 
-    def find_proposal(self, head: str) -> Proposal | None:
-        """`gh pr list --head <head> --state open`, as a proposal or nothing."""
+    def find_proposal(self, head: str, *, base: str | None = None) -> Proposal | None:
+        """`gh pr list --head <head> --state open`, less any from a fork, as a
+        proposal or nothing."""
         try:
-            found = self.client.find_existing_pr(head)
+            found = self.client.find_existing_pr(head, base=base)
         except GhError as error:
             raise _refused(error) from error
         return None if found is None else Proposal(found.number, found.url)
@@ -320,17 +334,51 @@ class GithubForge:
             raise _refused(error) from error
         return Proposal(made.number, made.url)
 
-    def request_landing(self, proposal: int, *, declared_method: str = "") -> None:
+    def request_landing(
+        self, proposal: int, *, declared_method: str = "",
+        head_revision: str | None = None,
+    ) -> None:
         """`gh pr merge <n> --auto` — the factory's only merge invocation.
         `declared_method` crosses the seam and stops here, proved live
         2026-08-07: a branch governed by a merge-queue ruleset owns its merge
         method and `gh` refuses the flag outright ("The merge strategy for
         <branch> is set by the merge queue"), so the operator's declared intent
-        is something their configuration must agree with, not a flag sent."""
-        try:
-            self.client.enqueue_pr(proposal, merge_method=declared_method)
-        except GhError as error:
-            raise _refused(error) from error
+        is something their configuration must agree with, not a flag sent.
+        `head_revision` is one: `--match-head-commit`, asked again while GitHub may
+        still be catching up with the push. An outage is not asked again here: the
+        request may have arrived, and the next poll reads the pull request first."""
+        last_call = self._clock() + REQUEST_LAST_CALL_S
+        for wait in (*HEAD_SYNC_WAITS_S, None):
+            try:
+                self.client.enqueue_pr(
+                    proposal, merge_method=declared_method, head_sha=head_revision
+                )
+                return
+            except GhError as error:
+                refused = error
+            if head_revision is None or refused.unanswered:
+                raise _refused(refused) from refused
+            if wait is None or self._clock() + wait > last_call:
+                break
+            self._sleep(wait)
+        held: HeldPr | None = None
+        if self._clock() <= last_call:
+            with suppress(GhError):
+                held = self.client.held_pr(proposal)
+        if held is not None and (held.armed or held.queued):
+            # GitHub means to merge it already. Only somebody who can push here can
+            # ask for that, so where it holds another commit a person chose to land
+            # that one, and a refusal on every poll would page them about it.
+            return
+        if held is None or held.head_sha in ("", head_revision):
+            raise _refused(refused) from refused
+        said = (
+            f"PR #{proposal} holds commit {held.head_sha}, not {head_revision}, the "
+            "commit the factory pushed, so the factory did not ask for its merge. If "
+            "the other commit is meant to land, ask for the merge by hand, then answer "
+            f"RETRY if a page is open. gh said: {refused.stderr_tail}"
+        )
+        raise ForgeError(refused.kind, said, said) from refused
 
     def observe_proposal(self, proposal: int) -> PrSnapshot:
         """One `gh pr view`. `from_gh_json` is GitHub's own payload reader and the

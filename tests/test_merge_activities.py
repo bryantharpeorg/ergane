@@ -55,6 +55,16 @@ MERGE_METHOD = "squash"
 BASE = "main"
 TARGET = "/srv/target"
 
+#: The reuse lookup, and what it answers when the factory's own PR is open.
+LOOKUP = (
+    "pr", "list", "--head", BRANCH, "--state", "open", "--limit", "1000",
+    "--json", "number,url,isCrossRepository,baseRefName",
+)
+OWN_PR = {
+    "number": PR_NUMBER, "url": "https://x/pull/7", "isCrossRepository": False,
+    "baseRefName": BASE,
+}
+
 
 @pytest.fixture
 def env() -> ActivityEnvironment:
@@ -129,7 +139,7 @@ async def test_open_landing_pr_pushes_then_creates_a_ready_pr(
     fake = FakeGh()
     # Reuse lookup finds nothing, so the create happens.
     fake.expect_json(
-        "pr", "list", "--head", BRANCH, "--state", "open", "--json", "number,url",
+        *LOOKUP,
         payload=[],
     )
     fake.expect(
@@ -171,8 +181,8 @@ async def test_open_landing_pr_is_idempotent_reusing_an_existing_pr(
 
     fake = FakeGh()
     fake.expect_json(
-        "pr", "list", "--head", BRANCH, "--state", "open", "--json", "number,url",
-        payload=[{"number": PR_NUMBER, "url": "https://x/pull/7"}],
+        *LOOKUP,
+        payload=[OWN_PR],
     )
     monkeypatch.setattr(merge_activities, "_client_factory", _client_factory(fake, repo_with_origin))
 
@@ -245,7 +255,7 @@ def repo_landing_elsewhere(tmp_path: Path) -> Path:
 def _script_create(fake: FakeGh, base: str) -> None:
     """Script the reuse lookup (empty) and the `pr create` that must follow."""
     fake.expect_json(
-        "pr", "list", "--head", BRANCH, "--state", "open", "--json", "number,url",
+        *LOOKUP,
         payload=[],
     )
     fake.expect(
@@ -869,8 +879,8 @@ async def test_recovery_reenqueue_reuses_the_same_pr(
     fake = FakeGh()
     # The reuse lookup finds the existing open PR — no `pr create` follows.
     fake.expect_json(
-        "pr", "list", "--head", BRANCH, "--state", "open", "--json", "number,url",
-        payload=[{"number": PR_NUMBER, "url": "https://x/pull/7"}],
+        *LOOKUP,
+        payload=[OWN_PR],
     )
     fake.expect("pr", "merge", str(PR_NUMBER), "--auto")
     monkeypatch.setattr(merge_activities, "_client_factory", _client_factory(fake, repo_with_origin))

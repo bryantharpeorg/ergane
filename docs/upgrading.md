@@ -94,13 +94,7 @@ everything that changed. This page covers only what an installation has to do.
 0.9.0 is not on PyPI (D-096), so `uv tool upgrade ergane-cli` does not reach
 it. An installation pinned with `ergane-cli==0.7.0` does not move at all.
 
-The repository is private. The host needs `git` and read access to the
-repository. For example, with the GitHub CLI:
-
-```bash
-gh auth login
-gh auth setup-git
-```
+The repository is public, so the host needs only `git`.
 
 Check: this prints one line, for the tag.
 
@@ -159,10 +153,11 @@ Check the worker's environment for two things that matter more in 0.9.0:
   `ERGANE_CODEX_BOOTSTRAP_SOURCE`, it must set both, as absolute paths. With
   only one, an epic with a Codex subscription builder is refused at dispatch.
   Once the worker declares an owner, ordinary dispatch takes it from the
-  worker. A Codex subscription attempt with no launch allowance is then refused
-  unless its target is `bryantharpeorg/ergane` or `bryantharpeorg/plate-solver`
-  (D-077, D-080). On any other target, arm a launch allowance for those epics
-  (252).
+  worker. In 0.9.0 itself, a Codex subscription attempt with no launch allowance
+  is then refused unless its target is `bryantharpeorg/ergane`, while that
+  repository is private, or `bryantharpeorg/plate-solver`. On any other target,
+  arm a launch allowance for those epics (252). Commits after 0.9.0 drop that
+  limit (D-141).
 - **The gate width.** `ERGANE_LOCAL_PROFILE` now reaches the factory gate (259).
   If the environment sets it, make sure it names a width this host can carry.
 

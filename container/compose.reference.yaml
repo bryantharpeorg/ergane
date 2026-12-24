@@ -28,7 +28,6 @@ services:
       # identical so git worktree records resolve on both sides.
       - ${ERGANE_REPO_EXAMPLE:-/path/to/repo}:${ERGANE_REPO_EXAMPLE:-/path/to/repo}
     environment:
-      - PATH
       - LANG
       - TERM
       - HOME

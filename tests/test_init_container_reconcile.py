@@ -45,7 +45,10 @@ from factory.supervision.container_project import (
     SERVICE_NAME,
     resolve_project,
 )
+from factory.supervision.engine_identity import cli_version
+from factory.supervision import container_engine, units
 from factory.supervision.units import CommandResult
+from factory.versioning import OpenEpic
 
 from tests.test_ergane_init import ScriptedPrompter, _git, _invoke
 from tests.test_ergane_init_check import bind_offline_seams
@@ -208,8 +211,9 @@ def test_init_adds_the_new_repo_to_the_mount_list_and_reups_the_engine(
     ]
     assert len(writes) == 1
 
-    # Reconciled: `up -d` against the project just regenerated, and nothing else.
-    assert compose.argv == [
+    # Reconciled: `up -d` against the project just regenerated, and nothing else
+    # but the question whether an engine is running that it would replace.
+    assert [argv for argv in compose.argv if argv[4] != "ps"] == [
         ("docker", "compose", "-f", str(installed.compose_path), "up", "-d")
     ]
     assert not [v for v in compose.verbs if v in ("down", "stop", "rm", "kill")]
@@ -326,6 +330,101 @@ def test_the_declined_confinement_survives_a_reconcile(
     assert "apparmor=unconfined" in document["services"][SERVICE_NAME]["security_opt"]
     # And it really was regenerated, F and all.
     assert repo_mounts(installed.compose_path) == [(str(joining), str(joining))]
+
+
+def test_an_operators_own_image_survives_a_reconcile(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    floor: None,
+    compose: Compose,
+    writes: list[Any],
+) -> None:
+    """Joining a repository would otherwise swap the image under its gates."""
+    joining = make_repo(tmp_path, "widgets")
+    own = f"ergane-extended:{cli_version()}"
+    installed = plant_project(image=own)
+
+    run = run_init(monkeypatch, joining)
+
+    assert run.code == EXIT_OK, run.stdout + run.stderr
+    document = yaml.safe_load(installed.compose_path.read_text(encoding="utf-8"))
+    assert document["services"][SERVICE_NAME]["image"] == own
+    assert "build" not in document["services"][SERVICE_NAME]
+    assert repo_mounts(installed.compose_path) == [(str(joining), str(joining))]
+
+
+def _a_build_in_flight(compose: Compose, monkeypatch: pytest.MonkeyPatch) -> None:
+    compose.result = CommandResult(0, SERVICE_NAME)
+    monkeypatch.setattr(container_engine, "_probe_temporal", lambda *_args: True)
+    monkeypatch.setattr(
+        units, "_open_epics", lambda _target: (OpenEpic("epic-042-a-spec"),)
+    )
+
+
+def test_a_repository_already_joined_leaves_an_engine_that_is_building_alone(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    floor: None,
+    compose: Compose,
+    writes: list[Any],
+) -> None:
+    """The project does not change, and `up` can still replace the container."""
+    joined = make_repo(tmp_path, "widgets")
+    registry.register(SLUG, joined)
+    plant_project()
+    _a_build_in_flight(compose, monkeypatch)
+
+    run = run_init(monkeypatch, joined)
+
+    assert run.code == EXIT_OK, run.stdout + run.stderr
+    assert "up" not in compose.verbs
+    line = next(l for l in run.stdout.splitlines() if l.startswith("engine container:"))
+    assert "left as it is" in line and "epic-042-a-spec" in line
+
+
+def test_joining_a_repository_does_not_replace_an_engine_that_is_building(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    floor: None,
+    compose: Compose,
+    writes: list[Any],
+) -> None:
+    """A new mount recreates the container, and every attempt inside it dies."""
+    joining = make_repo(tmp_path, "widgets")
+    installed = plant_project()
+    before = installed.compose_path.read_bytes()
+    _a_build_in_flight(compose, monkeypatch)
+
+    run = run_init(monkeypatch, joining)
+
+    assert run.code == EXIT_OK, run.stdout + run.stderr
+    assert "up" not in compose.verbs
+    assert installed.compose_path.read_bytes() == before
+    line = next(l for l in run.stdout.splitlines() if l.startswith("engine container:"))
+    assert "epic-042-a-spec" in line and "ergane install" in line
+
+
+def test_a_docker_that_cannot_say_is_not_an_engine_that_is_idle(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    floor: None,
+    compose: Compose,
+    writes: list[Any],
+) -> None:
+    """One failed `ps` read as no engine, and the `up` after it replaced one that
+    was building."""
+    joining = make_repo(tmp_path, "widgets")
+    installed = plant_project()
+    before = installed.compose_path.read_bytes()
+    compose.result = CommandResult(1, "Cannot connect to the Docker daemon")
+
+    run = run_init(monkeypatch, joining)
+
+    assert run.code == EXIT_OK, run.stdout + run.stderr
+    assert compose.verbs == ["ps"]
+    assert installed.compose_path.read_bytes() == before
+    line = next(l for l in run.stdout.splitlines() if l.startswith("engine container:"))
+    assert "Cannot connect to the Docker daemon" in line
 
 
 # --- T047 (US6-S1): the systemd-tier host is untouched -------------------------

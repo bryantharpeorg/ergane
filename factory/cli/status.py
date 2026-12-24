@@ -74,6 +74,7 @@ from temporalio.client import WorkflowQueryFailedError, WorkflowQueryRejectedErr
 from temporalio.service import RPCError
 
 from factory.activities.roadmap_activities import _OPEN_EPIC_STATUS
+from factory.build_identity import engine_code_note
 from factory.cli.errors import EXIT_OK, EXIT_TRANSPORT, OperatorError
 from factory.cli.verification_store import (
     store_missing,
@@ -346,7 +347,8 @@ async def collect_floor(specs_root: Path) -> FloorStatus:
     epics: list[EpicView] = []
     degraded = False
 
-    sentence = engine_skew(read_identity(resolve_state_home()))
+    engine = read_identity(resolve_state_home())
+    sentence = engine_skew(engine) or engine_code_note(engine)
     if sentence is not None:
         notes.append(sentence)
 

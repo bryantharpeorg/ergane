@@ -1499,6 +1499,29 @@ class HostProbe:
         return Finding(check="host", passed=passed, detail=snapshot.detail)
 
 
+def _engine_forge_note() -> str:
+    """Whose CLI answered, on a host whose engine is a container; else nothing.
+
+    The engine polls with the one in its image, which a check run on the host
+    never touches. True inside the engine as well, where the record is mounted.
+    """
+    from factory.registry import resolve_state_home
+    from factory.supervision.container_project import (
+        COMPOSE_NAME,
+        SERVICE_NAME,
+        project_dir,
+    )
+    from factory.supervision.engine_identity import read_identity
+
+    if read_identity(resolve_state_home()) is None:
+        return ""
+    return (
+        "That is the one on the machine this command ran on. The engine runs in a "
+        "container and polls with its own, which this checks: `docker compose -f "
+        f"{project_dir() / COMPOSE_NAME} exec {SERVICE_NAME} ergane install --verify`"
+    )
+
+
 class ForgeCapabilityProbe:
     """Can the installed `gh` answer what the landing poller asks it? (078-US2)
 
@@ -1538,7 +1561,11 @@ class ForgeCapabilityProbe:
         probes that would have answered.
         """
         seam = self._capability_seam or _forge_capability_seam_factory
-        return await asyncio.to_thread(seam)
+        capability = await asyncio.to_thread(seam)
+        elsewhere = _engine_forge_note()
+        if elsewhere:
+            capability = replace(capability, detail=f"{capability.detail}. {elsewhere}")
+        return capability
 
     def evaluate(self, snapshot: ForgeCapability) -> Finding:
         """Pass only on `capable`; the detail is the snapshot's own sentence.
@@ -1597,6 +1624,7 @@ class EngineIdentityProbe:
 
     def evaluate(self, snapshot: tuple[EngineIdentity | None, str]) -> Finding:
         """Pass on match or absence; fail on mismatch with the shared sentence."""
+        from factory.build_identity import engine_code_note
         from factory.supervision.engine_identity import cli_version, engine_skew
 
         identity, state_home_str = snapshot
@@ -1616,7 +1644,8 @@ class EngineIdentityProbe:
             return Finding(
                 check=self.name,
                 passed=True,
-                detail=f"engine version matches this CLI ({cli})",
+                detail=engine_code_note(identity)
+                or f"engine version matches this CLI ({cli})",
             )
         return Finding(check=self.name, passed=False, detail=sentence)
 

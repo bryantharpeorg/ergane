@@ -66,7 +66,55 @@ preserves `engine.db` across container recreation; mounting only the supervision
 subdirectory does not. Check the actual generated database path and volume
 coverage when using non-default locations.
 
-The two engine tiers deliberately use different SQLite files. Switching tiers
+The engine's worktrees and the databases that record its attempts are on that
+mount too, in `<state root>/engine-runtime`: `verification.db`, `ledger.db` and
+`attestation.db`. That is not the folder a native worker uses, so one host can run
+both tiers without either overwriting the other's records. The host's `ergane`
+commands read whatever your own shell names, so `ergane install` ends by printing
+the four `export` lines that point them at the engine's.
+
+The generated `.env` names all four paths. What it names wins over the same
+variables in the shell you run Ergane from, except `HOME`, which the `docker`
+command needs. That includes `TEMPORAL_NAMESPACE`, when the config
+declares one. An engine first started from a shell that exported another namespace
+moves to the configured one at the next `ergane install`: a roadmap or schedule in
+the old namespace has no worker from then on, so start it again in the new one.
+Where your shell exports another Temporal than the engine's, `ergane install`
+prints those `export` lines as well.
+
+The engine's `PATH` is always its image's own, which leads to the interpreter the
+factory runs on. Neither your shell's nor one you put in `.env` reaches it. To
+change it, [extend the image](#extending-the-image-for-target-toolchains).
+
+If you changed `.env` or `compose.yaml` yourself, `ergane install` keeps your
+version. Should the engine then run without one of the four paths, the install
+says which lines are missing, in place of the exports.
+
+An engine installed before this was so kept those databases inside the container,
+under `/opt/ergane/.factory` and `/opt/ergane/.ergane`, and they are lost when the
+container is replaced. So `ergane install` and `ergane init` refuse to replace it
+while that container exists, running or stopped, unless you put a mount of your own
+over `/opt/ergane/.factory`. Once no build is in flight, copy
+both folders out if you want the old rows, from the generated project's directory.
+A folder the engine never made is reported as missing. Then remove the container
+and install again, which puts the new databases on the mount:
+
+```bash
+docker compose cp ergane:/opt/ergane/.factory ./old-engine-factory
+docker compose cp ergane:/opt/ergane/.ergane ./old-engine-ergane
+docker compose down
+ergane install
+```
+
+If you edited that `compose.yaml`, `ergane install` keeps your version. Before you
+run it, add `ERGANE_ROOT`, `ERGANE_VERIFICATION_DB_PATH`, `ERGANE_LEDGER_PATH` and
+`ERGANE_ATTESTATION_DB` to the file's `environment:` list. The install writes their
+values to `.env`.
+
+`ergane engine upgrade` does not regenerate the project, so it refuses such an
+engine in any case.
+
+The two engine tiers deliberately use different Temporal databases. Switching tiers
 does not migrate workflow history. Do not point two running Temporal servers at
 one file or copy a live SQLite database as an upgrade step. A history migration
 requires a separately planned, quiescent backup/restore and recovery check.
@@ -182,11 +230,13 @@ your interactive operator's writable Codex home into builders.
 
 ## Extending the image for target toolchains
 
-The base image ships the factory's own toolchain (Python, uv, Node.js, Git and
-agent CLIs). Check the actual image's pinned CLI versions and supported sandbox
+The base image ships the factory's own toolchain (Python, uv, Node.js, Git, the
+GitHub CLI and agent CLIs). `gh` comes from GitHub's own package repository, and
+the image build fails when the one it installed cannot answer the landing
+poller. Check the actual image's pinned CLI versions and supported sandbox
 layout; a working host CLI is not proof of the container's tools. Repositories
-that need system libraries or languages outside that set
-can extend the image with:
+that need system libraries or languages outside that set can extend the image
+with:
 
 ```dockerfile
 FROM ghcr.io/bryantharpeorg/ergane:X.Y.Z
@@ -199,6 +249,22 @@ USER 1000:1000
 
 Releases since 0.6.0 publish no engine image. For those, start from the one
 `ergane install` built from your checkout: `FROM ergane-local:X.Y.Z`.
+
+Give the result a name of your own and the version it was built from, then
+install the engine from it:
+
+```bash
+docker build -t my-team/ergane:X.Y.Z .
+ergane install --engine-image my-team/ergane:X.Y.Z
+```
+
+The name is yours to choose, except the published image's,
+`ghcr.io/bryantharpeorg/ergane`. The tag has to be the CLI's version. Later
+runs of `ergane install`, `ergane engine install` and `ergane init` keep the
+image; `--engine-image ergane-local:X.Y.Z` puts the ordinary one back. After you
+upgrade the CLI, rebuild your image from the engine image of the new version and
+name it again. `ergane engine upgrade` refuses to replace an image of your own,
+because the published one has none of what yours adds.
 
 **An add-on has to live under `/usr`.** The sandbox shows a gate or a builder the
 image's `/usr`, read-only, the worktree, the command-line tools the factory
@@ -240,15 +306,25 @@ not, the gate still runs, without the cache, and only the worker's log says so.
 And inside the container it lasts only as long as the container, unless you mount
 it.
 
-The tag `X.Y.Z` is always equal to the CLI version; the startup handshake
-refuses to run a mismatched engine and prints both remedies — the exact
-`docker pull ghcr.io/bryantharpeorg/ergane:<cli>` command to run, and
+The tag `X.Y.Z` is always equal to the CLI version. The engine reports the
+version of the code installed in its image, whatever the image is called, and
+the startup handshake refuses to run a mismatched one and prints both remedies —
+the exact `docker pull ghcr.io/bryantharpeorg/ergane:<cli>` command to run, and
 `ergane engine upgrade` — plus the absolute path of the stale identity record
 to remove if the engine is gone. Both remedies need a published image, and no
 release since 0.6.0 has one. Without it, wait until no build is in flight, then
 re-run `ergane install` from a source checkout of the CLI's version. That builds
-the image locally and replaces the running engine. It does not check for a build
-first, and any attempt running in the old engine is lost.
+the image locally and replaces the running engine.
+
+**Replacing the engine loses every attempt running in it.** So `ergane install`
+and `ergane init` first ask the running engine whether an epic is open. While one
+is, or while they cannot read the answer, they do not replace it. Where the
+project would change, they refuse and leave it as it was. Where it would not, they
+leave the engine running and say so, because Docker replaces a container for
+other reasons too: a rebuilt image, a file you edited, or another `TERM` or token
+in your shell. Run `ergane install` again once nothing is in flight. To
+replace the engine anyway, stop it first with the `docker compose … stop`
+command they print. Commands you give to Docker yourself have no such check.
 
 ## Verbs the container does not support
 
@@ -305,6 +381,21 @@ regressions, and those captures are synthetic: no Docker daemon ran. A real
 drained-image upgrade and rollback remains operator qualification before
 release. The native versioned-worker deployment path is separate and is not
 affected by these specific findings.
+
+**New source under the same version.** The image is built once for each version,
+and starting the engine again does not rebuild it. After you update the checkout,
+the engine keeps running the code its image was built from. `ergane status` and
+`ergane install --verify` say so when the two differ. Once no build is in flight,
+rebuild the image, stop the engine and start it again:
+
+```bash
+docker compose -f <generated compose.yaml> build
+docker compose -f <generated compose.yaml> stop
+ergane engine install
+```
+
+An image of your own is not built by that file. Rebuild it from a rebuilt engine
+image, then run the last two commands.
 
 Before a container upgrade, preserve the resolved configuration and persona
 registry, workflow history, verification/usage stores and required attempt

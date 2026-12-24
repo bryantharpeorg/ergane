@@ -584,9 +584,12 @@ The pipeline, cheapest signal first:
    on a skipped test does not pass. Bounded: the diff and the gate results are sent
    complete, apart from generated files (D-139), or scoring is refused as
    `INCOMPLETE_REVIEW_INPUT` when together they exceed 128 KiB (D-078); the response is
-   capped at 16,000 tokens, sized for a reasoning model; **max 2 judge retries**. On a
-   `retry` verdict the judge's feedback is handed **verbatim** to the retry attempt
-   (Bernstein's highest-value pattern). Skipped
+   capped at 16,000 tokens, sized for a reasoning model, unless the judge persona declares
+   `max_output_tokens`; one request waits as long as that persona's `timeout` says, held
+   between 120 and 290 seconds; a declared `fallback` scores the attempt when the first
+   call is an outage, and says so (D-132); **max 2 judge retries**. On a `retry` verdict
+   the judge's feedback is handed **verbatim** to the retry attempt (Bernstein's
+   highest-value pattern). Skipped
    entirely when a gate already failed — a two-second lint failure costs no completion. A
    loop that excludes `judge` mints no judge key at all (SC-005).
 6. **Composed verdict, recorded first** — any failing gate, a failed output check, or a
@@ -595,7 +598,8 @@ The pipeline, cheapest signal first:
    held on an operator escalation that names the judge's reason; RETRY re-scores the
    same diff, whether pressed or, up to three times, applied on silence; after the third
    re-score, silence pauses the epic with the attempt still held, and a resume re-scores
-   it (D-124). One judge finding is
+   it (D-124). A landing's recovery and a handed-back branch are held the same way
+   (D-138). One judge finding is
    not the node's to answer for (116-US2): one asserting that a gate would fail, about a
    gate this same attempt recorded PASS. It is neutralised where `judge_accepts` is
    derived and recorded on the row as a `GateContradiction`, so a PASS composed over a
@@ -683,7 +687,8 @@ Fallback is loud: the judge verdict names the gateway alias and `fallback_reason
 the evaluation and launch journals retain both jobs, `ergane build status` shows
 the attempt note, and the worker logs a WARNING. A refused fallback is also noted
 and warned. The gateway behavior above remains the legacy/default path.
-191's command and verdict choices are gated by a Temporal patch marker. The
+191's command and verdict choices are gated by a Temporal patch marker, and so is a
+gateway judge's fallback (D-132). A subscription judge's
 fallback commands are not: no history before 288 can contain a subscription judge
 with a fallback, because the registry and recorded snapshot validation refused it.
 See [subscription-judge.md](subscription-judge.md) for configuration and evidence.
@@ -746,13 +751,23 @@ enqueue, then poll-until-terminal:
 3. **`prepare_landing_pr`** — renders the PR body to a scratch file via the pure
    `messages.render_pr_body` (below). The renderer's secret inputs are read from the worker
    host environment *inside the activity*, so they never cross a workflow boundary (D-014).
-4. **`open_landing_pr`** — idempotent: an existing open PR for the branch is reused, never
-   duplicated (the queue holds one PR per head). Never `--draft` — a draft does not enter
-   the queue. The body is passed via `--body-file` so its quoting needs no shell care.
+4. **`open_landing_pr`** — idempotent: the factory's own open PR for the branch is reused,
+   never duplicated (the queue holds one PR per head). GitHub finds a PR by its branch's name
+   alone, and on a repository anyone can fork that includes a stranger's PR from a branch of
+   the same name, so one whose head is in another repository, or that is offered to another
+   base, is passed over. A re-offer that finds none asks what became of the PR it rode before.
+   If somebody closed it, the node ends KILLED and no second PR is opened; if it merged, the
+   node ends MERGED. If it is still open, the repository now lands on another branch: its merge
+   request is withdrawn and a new PR is opened. Never `--draft` — a draft does not enter the
+   queue. The body is passed via `--body-file` so its quoting needs no shell care.
 5. **`enqueue_landing`** — the factory's **only** merge invocation: `gh pr merge <n> --auto
-   --<merge_method>`, the method from `LandingConfig`. A refused enqueue (queue disabled
-   mid-flight, the spec edge case) is returned as rejection data, never raised — the
-   workflow routes it to escalation.
+   --match-head-commit <sha>`, where the commit is the one step 2 pushed. A refused enqueue
+   (queue disabled mid-flight, the spec edge case) is returned as rejection data, never raised.
+   The request is made again on each poll, and a page asks the operator once the outage window
+   has passed. A PR that holds any other commit is refused the same way, and the reason names
+   both commits. GitHub can take a moment to register a push, so a refused request is made
+   again after two and then five seconds. A PR that GitHub already means to merge counts as
+   asked for, whatever it holds: only somebody with write access can have asked.
 6. **`poll_landing`** — one `gh pr view --json …`, plus a GraphQL read when the arm is gone or
    a check has failed (below), → `PrSnapshot`, fed to the classifier. The
    poll loop runs as a workflow background task (`asyncio.ensure_future`), so two sibling
@@ -783,7 +798,8 @@ more expensive kind of idle. One cycle:
    so a missing one is asked for again for up to 45 seconds, and the prompt says so if it
    never comes.
 3. **Re-enqueue on PASS** — salvage, re-render the body, re-push, and re-enqueue the *same*
-   PR (`open_landing_pr` reuses it), starting a fresh poll; `recovery_cycles += 1`.
+   PR (`open_landing_pr` reuses it, with the exceptions above), starting a fresh poll;
+   `recovery_cycles += 1`.
 4. **Exhaustion** — a cycle that fails again, `recovery_cycles >= max_recovery_cycles`, a
    refused sync, or a refused re-enqueue → a landing escalation (§9) with the queue history
    rendered (FR-007). The offer is `[KILL | PAUSE_EPIC | KILL_EPIC]`, with `RETRY` in front
@@ -805,6 +821,12 @@ given back and a page says what stopped it. `RETRY` there starts the recovery
 again, nothing retries by itself, and silence (or a page nobody received) pauses the epic
 instead of ending the node, as the ladder does for the same causes (095-US2, 142-US2). A tree
 that passes with no agent has still passed.
+
+A recovery whose judge could not score it has not failed either. It waits on the judge's
+hold (§6), inside the cycle it was charged for: a re-score that passes sends the same pull
+request back to the queue, an ending answer ends the landing with no second page, and a
+merge meanwhile ends the hold, delivered page or not; while the epic is paused, a
+merge is seen at the resume (D-138).
 
 A recovery can also stop part way, when one of its steps fails past its retries: the sync, the
 attempt's key, the check log, the salvage before the push. An agent may have run by then, so
@@ -873,13 +895,18 @@ declare, and the landing's provenance line. No credential, proxy URL, or transcr
 appear (public repo — §10): the renderer takes the secrets as inputs to prove it drops them.
 
 **Landing knobs** — `LandingConfig` (an `EpicInput` field): `merge_method` (default
-`squash`, passed verbatim to `gh pr merge --auto --<method>` and must match a method the
-repo allows), `poll_interval_s` (default 60), `stall_after_s` (default 7200 — SC-002's bound),
-`max_recovery_cycles` (default 1, FR-006 — exercised by US2).
+`squash`, the operator's stated intent and never sent: a branch with a merge queue owns its
+method, and `gh` refuses the flag), `poll_interval_s` (default 60), `stall_after_s` (default
+7200 — SC-002's bound), `forge_unavailable_after_s` (default 1800), `max_recovery_cycles`
+(default 1, FR-006 — exercised by US2) and `max_free_rebases` (default 3). Each comes from
+the default, then the target manifest's `landing:` block, then a flag typed on `build start`
+or `roadmap start`. The manifest is read at every dispatch, so a scheduled roadmap's epics
+get its dials too; an epic keeps the ones it was dispatched with, and `ergane build status`
+marks each `set` or `default`.
 
 **Structural guards** — the merge surface never removes a branch (FR-008: the branch is the
 queue's to land, and the `--delete-branch` string must never appear in its command surface),
-and `gh pr merge` has exactly two forms: `--auto --<method>` (enqueue) and `--disable-auto`
+and `gh pr merge` has exactly two forms: `--auto` (enqueue) and `--disable-auto`
 (disarm) — never a direct merge (FR-002). Both are asserted against the module source
 by tests.
 
@@ -900,9 +927,10 @@ still merge it: someone merges it by hand, or the red check was not a required o
 request is read again before a recovery starts, after a recovery's attempt, before an answer
 ends the landing, and every minute (or every `poll_interval_s`, if longer) while a landing page
 is open. Only a merge counts; a closed or red pull request, or a read that fails, leaves things
-as they were. A merge closes the page and ends the node `MERGED`, whatever was pressed, and
-`KILL_EPIC` or `PAUSE_EPIC` still applies to the epic. Recovery work newer than the merged tree
-is committed to the node's branch first, and the housekeeping report names it.
+as they were, and a closed one ends the story when it is next offered. A merge closes the page
+and ends the node `MERGED`, whatever was pressed, and `KILL_EPIC` or `PAUSE_EPIC` still applies
+to the epic. Recovery work newer than the merged tree is committed to the node's branch first,
+and the housekeeping report names it.
 
 The interpreter's landing phase and the poll/classify loop are exercised end-to-end under
 time skipping (US1's interpreter tests); the four activities are proven against a `FakeGh`

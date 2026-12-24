@@ -34,8 +34,12 @@ identifies the roadmap — one roadmap per corpus.
 
 Plus the landing dials shared with [`build start`](build.md):
 `--promotion-persona`, `--merge-method`, `--landing-poll-interval-s`,
-`--stall-after-s`, `--max-recovery-cycles`, `--max-free-rebases`,
-`--halt-after-pass`.
+`--stall-after-s`, `--forge-unavailable-after-s`, `--max-recovery-cycles`,
+`--max-free-rebases`, `--halt-after-pass`.
+
+A roadmap that `ergane init` put on a schedule is started without flags. Its epics take
+the landing dials from the target's `landing:` block, which [`build`](build.md)
+describes. A dial typed here wins over that block.
 
 **`--idle-rescan-s` decides whether this is a drain or a daemon.** Omitted, the
 roadmap dispatches what is ready, waits for it, and exits. Given, it keeps
@@ -189,6 +193,12 @@ and the specs that depend on it wait. If the spec has landed, mark it `landed`
 before you kill its epic. An
 epic that fails the same way at every tick is reported at the first, third and
 ninth, and so on.
+
+**A `TypeError` from the roadmap is about the worker, not about a spec.** The
+report of a `TypeError`, an `AttributeError` or an `ImportError` in the roadmap's
+own code ends with a sentence that says so and names the worker's revision. The
+usual cause is a worker whose code was replaced while the run was open. Restart or
+redeploy the worker, and leave the specs as they are.
 
 **A ready spec is not inert just because it has not been promoted.** The roadmap
 dispatches ready specs on its own, with its own dials. Marking a spec `ready`

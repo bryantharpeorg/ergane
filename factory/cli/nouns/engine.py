@@ -21,10 +21,10 @@ from factory.cli.nouns import Noun
 from factory.supervision.engine_upgrade import UpgradeReport, upgrade
 
 
-def _install() -> int:
+def _install(args: argparse.Namespace) -> int:
     from factory.cli.install import engine_install_command
 
-    return engine_install_command()
+    return engine_install_command(args.engine_image)
 
 
 def _upgrade(args: argparse.Namespace) -> int:
@@ -38,7 +38,7 @@ def _upgrade(args: argparse.Namespace) -> int:
         from factory.controlplane.verify import render_findings
 
         print("")
-        print("verification through the new engine:")
+        print("verification of the new engine:")
         print(render_findings(list(report.findings)))
     return EXIT_USER if report.degraded else EXIT_OK
 
@@ -51,7 +51,7 @@ def add_parser(subparsers: Any) -> None:
             "Commands for the container-tier engine. "
             "`install` brings it up from the answers `ergane install` saved. "
             "`upgrade` drains the running engine, starts the pinned CLI image, "
-            "verifies through it, and reaps images older than the previous version."
+            "and verifies through it."
         ),
     )
     verbs = parser.add_subparsers(dest="verb", required=True)
@@ -68,17 +68,24 @@ def add_parser(subparsers: Any) -> None:
             "on this host, or when the engine is already running."
         ),
     )
-    installer.set_defaults(run=lambda _args: run_cli(_install))
+    installer.add_argument(
+        "--engine-image",
+        metavar="REF",
+        help=(
+            "run this image, one you built from the engine's own, instead of "
+            "building that; an image the project already names is kept without it"
+        ),
+    )
+    installer.set_defaults(run=lambda args: run_cli(lambda: _install(args)))
 
     upgrader = verbs.add_parser(
         "upgrade",
         help="upgrade the engine container to this CLI's pinned image version",
         description=(
             "Stop the running engine container, start the image that matches this "
-            "CLI version, run the install --verify battery through it, and remove "
-            "local images older than the previous version. Refused while any epic "
-            "is in flight unless `--force` is passed, because stopping the engine "
-            "mid-epic strands the attempt it is running."
+            "CLI version, and run the install --verify battery through it. Refused "
+            "while any epic is in flight unless `--force` is passed, because "
+            "stopping the engine mid-epic strands the attempt it is running."
         ),
     )
     upgrader.add_argument(

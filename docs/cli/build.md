@@ -106,7 +106,27 @@ on. An epic whose personas all use a subscription asks the gateway for no tokens
 | `--stall-after-s` | `7200` | how long a landing may sit queued and unanswered before it classifies as stalled |
 | `--max-recovery-cycles` | `1` | how many times a rejected landing may be recovered before the node escalates |
 | `--max-free-rebases` | `3` | how many times a landing rejected for a moved base may be rebased and requeued for free |
+| `--forge-unavailable-after-s` | `1800` | how long continuous failed forge reads may last before paging |
 | `--halt-after-pass` | | stop a passing node at `PASSED` and do not attempt to land — a supervised execution trial, not a dry run |
+
+**A repository can declare its own landing dials.** A version 2 `ergane.yaml` may carry a
+`landing:` block, and every epic built there starts from it, the ones a scheduled
+roadmap dispatches included. Name any of `merge_method`, `poll_interval_s`,
+`stall_after_s`, `forge_unavailable_after_s`, `max_recovery_cycles` and
+`max_free_rebases`:
+
+```yaml
+landing:
+  stall_after_s: 3600
+  max_recovery_cycles: 2
+```
+
+A flag wins over the block, and the block wins over the default. A dial it does not
+know, or a value the flag would refuse, refuses the manifest. The block is read at each
+dispatch, so a change reaches the next epic and never a running one.
+`ergane build status` marks a dial `set` when a flag or the block chose it. Every
+worker that reads the manifest has to know the key, so update the worker before you
+declare it.
 
 **`--max-concurrent-nodes` is not a free speedup.** It caps concurrent *agents*,
 and raising it interacts with every isolation layer beneath it. Before running
@@ -147,6 +167,13 @@ hung. It is not ended for that. To end only that attempt, end its process where
 the worker runs: the message sent to the operator after 30 minutes names the
 process id. `ergane build kill` ends the whole epic. In `--json` the node's `live_spend`
 entry carries `last_progress_at` and `inactive_s`.
+
+An epic reads the persona registry once, when it starts. The
+`personas frozen at dispatch` line names the model each persona keeps for the whole
+epic, the judge's too, before any story has started. When the registry this command
+reads has changed since, a `note` under the table names the file, the model it says
+now and the one the epic keeps: the edit reaches the next epic. In `--json` these are
+`persona_models` and `registry_differences`.
 
 Per-node status includes the current `persona` and `model_alias` when available.
 Use the epic's frozen workflow input and recorded dispatch for its runner and
@@ -372,12 +399,14 @@ nothing, names the state it found and exits 1. That is a node that
 - is `PENDING`: its ladder has not started;
 - is stopped by its escalation page, because its attempts are spent or its agent could not
   be started, whether the page is open or was answered `PAUSE_EPIC`;
+- is checking a branch that was already handed back, or waiting for the judge to score it:
+  that branch decides the node, and nothing reads a second one;
 - is `PASSED`, `MERGED`, `FAILED` or `KILLED`, or has a landing;
 - is not in the epic.
 
 Where an open page offers `RETRY`, that answer starts the ladder again: press it, then send
 the hand-back while the attempt it grants is running. An agent's question and a judge that
-could not score stop nothing for good, so a hand-back is sent then too.
+could not score an agent's attempt stop nothing for good, so a hand-back is sent then too.
 
 A node whose agent's question expired unanswered waits for its builder's lease before the
 next attempt, and looks until then like one parked by its page. The command says it may be

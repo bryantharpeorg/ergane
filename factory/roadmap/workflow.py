@@ -124,7 +124,12 @@ with workflow.unsafe.imports_passed_through():
         DEFAULT_VERIFICATION_DB_PATH,
         VERIFICATION_DB_PATH_ENV,
     )
-    from factory.mergequeue.models import LandingConfig, LandingState, TargetRepoProfile
+    from factory.mergequeue.models import (
+        LandingConfig,
+        LandingState,
+        TargetRepoProfile,
+        landing_dials,
+    )
     from factory.roadmap.models import (
         LandedKind,
         LandedStatus,
@@ -231,6 +236,21 @@ def _epic_id_for(spec_dir: str) -> str:
 #: worker has not already imported, and a workflow module may not reach into the
 #: CLI across the sandbox boundary. One vocabulary, two seams.
 _UNKNOWN_REVISION_DETAIL = "worker revision is unknown"
+
+
+#: What Python raises when two pieces of code disagree about a name or a
+#: signature. Raised here and not by an activity, whose failure arrives wrapped.
+_CODE_FAULTS = (TypeError, AttributeError, ImportError)
+
+
+def _code_fault_note(worker_revision: str | None) -> str:
+    """What to do about a `_CODE_FAULTS` failure, for the notice that carries it."""
+    revision = f" (revision {worker_revision})" if worker_revision else ""
+    return (
+        ". This fault is in the factory's code and not in a spec. The usual cause is "
+        f"that the code of the worker{revision} changed while this run was open: "
+        "restart or redeploy the worker, and leave the specs as they are."
+    )
 
 
 def _skew_park_detail(
@@ -1426,10 +1446,17 @@ class RoadmapWorkflow:
         )
 
     async def _report_run_failure(self, request: RoadmapInput, exc: Exception) -> None:
-        """Record and page for a run-level failure before the caller re-raises."""
-        await self._report_roadmap_failure(
-            request, self._roadmap_failure_message(exc)
-        )
+        """Record and page for a run-level failure before the caller re-raises.
+
+        The failure's own text comes first and whole. One fixed sentence follows
+        it for a fault in this code, whose text otherwise reads as something a spec
+        did. Nothing that changes from run to run may join it: repeats are counted
+        by exact text, and a count that never passes one pages at every tick.
+        """
+        failure_text = self._roadmap_failure_message(exc)
+        if isinstance(exc, _CODE_FAULTS):
+            failure_text += _code_fault_note(request.worker_revision)
+        await self._report_roadmap_failure(request, failure_text)
 
     async def _report_run_success(self, request: RoadmapInput) -> None:
         """Report recovery after prior failures.
@@ -1693,6 +1720,12 @@ class RoadmapWorkflow:
             self._park(spec_dir, "dispatch", refusal)
             return
 
+        # The dials the repository declares, under the ones typed at `roadmap
+        # start`. A schedule types none, so the manifest is its only way to say.
+        landing_config, landing_overrides = landing_dials(
+            loop_config.landing, request.landing_config, request.landing_overrides
+        )
+
         # 8. Start the child epic — ABANDON on parent close (SC-004: killing the
         # roadmap never kills the epic), default id reuse (a closed id is
         # reusable; a running collision parks, never adopts — T011).
@@ -1708,8 +1741,8 @@ class RoadmapWorkflow:
                     # declared diff ceiling, pinned by the same manifest read.
                     diff_refusal_bytes=loop_config.diff_refusal_bytes,
                     poll_interval_s=request.poll_interval_s,
-                    landing_config=request.landing_config,
-                    landing_overrides=request.landing_overrides,
+                    landing_config=landing_config,
+                    landing_overrides=landing_overrides,
                     max_concurrent_nodes=request.max_concurrent_nodes,
                     halt_after_pass=request.halt_after_pass,
                     packet_policy=loop_config.packet_policy,

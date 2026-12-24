@@ -18,6 +18,7 @@ from temporalio.service import RPCError
 
 from factory.controlplane.resolve import (
     ControlPlaneResolutionError,
+    TemporalTarget,
     connect_kwargs,
     resolve_temporal_target,
 )
@@ -43,8 +44,10 @@ def _cli_revision_for_tests() -> str | None:
     return None
 
 
-async def _open_client() -> Client:
+async def _open_client(target: TemporalTarget | None = None) -> Client:
     """Default Temporal client factory; tests patch this seam.
+
+    `target` is for a caller that means one server and not the shell's.
 
     `factory.cli.main` discovers noun modules by `exec_module`-ing each file
     into a fresh module object. A `monkeypatch` on the test file's imported
@@ -52,7 +55,7 @@ async def _open_client() -> Client:
     `set_defaults(run=...)` function references. Putting this seam on the
     package, which discovery never reloads, makes the patch stick.
     """
-    target = resolve_temporal_target()
+    target = target or resolve_temporal_target()
     address, namespace = target.address, target.namespace
     try:
         security = connect_kwargs(target)

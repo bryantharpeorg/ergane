@@ -725,6 +725,8 @@ class RunJudgeInput:
     review_binding: ReviewBinding | None = None
     complete_evidence: CompleteInputEvidence | None = None
     unreadable_is_unavailable: bool = False
+    #: The judge persona's own reply size; None is `judge.MAX_OUTPUT_TOKENS`.
+    max_output_tokens: int | None = None
 
 
 @activity.defn
@@ -742,8 +744,8 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
     outage is retryable; an empty gateway key and a judge that was never
     readable (D-130) are not: the first cannot change and the second has already
     been re-asked. After the workflow's retry budget is spent, it records
-    the attempt FAIL and holds it on the ladder for an operator to re-score;
-    elsewhere it fails, and an outage never becomes a PASS (D-124).
+    the attempt FAIL and holds it for an operator to re-score, and an outage
+    never becomes a PASS (D-124, D-138).
     """
     if request.complete_input is not None:
         from factory.verify.factory_yaml import check_complete_input
@@ -816,6 +818,7 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
             reasoning_effort=request.reasoning_effort,
             timeout=request.timeout_s,
             unreadable_is_unavailable=request.unreadable_is_unavailable,
+            max_output_tokens=request.max_output_tokens or judge.MAX_OUTPUT_TOKENS,
             **({'complete_input': request.complete_input.grant} if request.complete_input is not None else {}),
             evaluation_sink=lambda record: record_scoring_evaluation(default_journal_path(), record),
         )

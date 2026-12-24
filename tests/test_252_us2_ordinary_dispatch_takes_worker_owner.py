@@ -326,35 +326,27 @@ async def test_retained_worker_owner_kills_without_further_verification(
         await world.handle.fetch_history())
 
 
-@pytest.mark.parametrize('repo,visibility,organization,reason', [
-    ('other/repository', 'private', True, 'not approved'),
-    ('bryantharpeorg/ergane', 'public', True, 'not private'),
-    ('bryantharpeorg/ergane', 'private', False, 'not organization-owned'),
-    ('bryantharpeorg/plate-solver', 'public', False, 'not organization-owned'),
-    ('bryantharpeorg/ergane', 'private', None, 'ownership is unavailable'),
-    ('bryantharpeorg/plate-solver', 'public', None, 'ownership is unavailable'),
-    ('bryantharpeorg/ergane', 'PrIvAtE', True, None),
-    ('bryantharpeorg/plate-solver', 'public', True, None),
-    ('bryantharpeorg/plate-solver', '', True, None),
+@pytest.mark.parametrize('repo,visibility,organization', [
+    ('bryantharpeorg/ergane', 'public', True),
+    ('bryantharpeorg/ergane', 'private', True),
+    ('bryantharpeorg/plate-solver', 'public', True),
+    ('other/repository', 'internal', True),
+    ('someone/repository', 'public', False),
+    ('someone/repository', '', None),
 ])
-async def test_owner_target_is_observed_and_refused_before_admission(
-    env, tmp_path, monkeypatch, routing, declared, repo, visibility, organization, reason,
+async def test_a_codex_subscription_builder_may_build_any_target(
+    env, tmp_path, monkeypatch, routing, declared, repo, visibility, organization,
 ):
+    """D-141. Two named repositories used to be the only ones, one of them only while private."""
     world = scripted_world(env)
     world.onboard_profile = profile(repo, visibility, organization)
     status = await run_epic(env, world, graph=one_node(), halt_after_pass=True)
     node = status.nodes['us1']
     names = scheduled(await world.handle.fetch_history())
     assert names.count('resolve_worker_codex_owner') == 1
-    if reason:
-        assert node.state == NodeState.KILLED and node.attempt == 0
-        assert repo in node.terminal_reason and reason in node.terminal_reason
-        assert not set(names) & {'admit_codex_owner', 'issue_attempt_key', 'run_agent_attempt'}
-        assert not world.attempts and not world.key_requests
-    else:
-        assert node.state == NodeState.PASSED and node.attempt == 1
-        assert names.index('admit_codex_owner') < names.index('issue_attempt_key') < names.index('run_agent_attempt')
-        assert world.attempts[0].codex_owner.owner_directory == str(declared[0])
+    assert node.state == NodeState.PASSED and node.attempt == 1
+    assert names.index('admit_codex_owner') < names.index('issue_attempt_key') < names.index('run_agent_attempt')
+    assert world.attempts[0].codex_owner.owner_directory == str(declared[0])
     assert not (declared[0] / 'active-lease.json').exists()
 
 

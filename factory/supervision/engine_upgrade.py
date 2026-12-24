@@ -9,15 +9,31 @@ from __future__ import annotations
 import dataclasses
 import os
 import subprocess
+import time
 from pathlib import Path
 from typing import Any, Callable, Protocol, Sequence
+
+import yaml
 
 from factory.cli.errors import EXIT_USER, OperatorError
 from factory.controlplane.verify import verify_controlplane
 from factory.mergequeue.models import Finding
 from factory.registry import resolve_state_home
-from factory.supervision.container_manifest import retarget_project
-from factory.supervision.container_project import subscription_notices
+from factory.supervision import container_engine
+from factory.supervision.container_manifest import (
+    OLD_STORE_FOLDERS,
+    compose_was_edited,
+    keeps_stores_inside,
+    own_image,
+    pending_changes,
+    retarget_project,
+)
+from factory.supervision.container_project import (
+    STORE_FILES,
+    ContainerProject,
+    split_image_reference,
+    subscription_notices,
+)
 from factory.supervision.engine_identity import (
     IMAGE_REPOSITORY,
     cli_version,
@@ -34,6 +50,9 @@ CONTAINER_PROJECT_DIRNAME = "container"
 
 #: The compose file the project is required to contain.
 COMPOSE_NAME = "compose.yaml"
+
+#: The finding that carries what the battery said inside the new engine.
+INSIDE_CHECK = "engine container"
 
 
 class DockerSeam(Protocol):
@@ -79,14 +98,15 @@ class _ComposeDockerSeam:
     def _compose(
         self, *arguments: str, env: dict[str, str] | None = None
     ) -> CommandResult:
-        argv = ["docker", "compose", "-f", str(self._project_dir / COMPOSE_NAME), *arguments]
+        compose_path = self._project_dir / COMPOSE_NAME
+        argv = ["docker", "compose", "-f", str(compose_path), *arguments]
         finished = subprocess.run(
             argv,
             capture_output=True,
             text=True,
             check=False,
             cwd=str(self._project_dir),
-            env={**os.environ, **env} if env else None,
+            env={**container_engine.compose_environment(compose_path), **(env or {})},
         )
         return CommandResult(finished.returncode, finished.stdout + finished.stderr)
 
@@ -111,9 +131,51 @@ class _ComposeDockerSeam:
             )
 
     def verify(self) -> tuple[list[Finding], int]:
-        # Verify through the engine: run the host's install --verify battery
-        # inside the container and take its exit code as the verdict.
-        return verify_controlplane()
+        """Run the `install --verify` battery on this host and inside the engine.
+
+        On the host for its `engine` finding, which `degraded` reads. Inside the
+        engine for everything about the new image, its `gh` above all: the
+        host's answers say nothing of what the container ships.
+        """
+        inside = self._verify_inside()
+        findings, code = verify_controlplane()
+        return [*findings, inside], code if inside.passed else EXIT_USER
+
+    def _verify_inside(self) -> Finding:
+        """The battery's verdict in the engine, its output passed through."""
+        compose_path = self._project_dir / COMPOSE_NAME
+        address = _published_address(compose_path)
+        missing = None
+        if address is not None:
+            missing = container_engine.await_engine(
+                compose_path,
+                address,
+                run=container_engine._run_compose,
+                ready=container_engine._probe_temporal,
+                now=time.monotonic,
+                sleep=time.sleep,
+                wait_s=container_engine.DEFAULT_READINESS_WAIT_S,
+            )
+        if missing is not None:
+            return Finding(
+                check=INSIDE_CHECK,
+                passed=False,
+                detail=(
+                    f"{missing}, so nothing inside it was checked; it was left as it "
+                    f"is, and `docker compose -f {compose_path} logs` says what it did"
+                ),
+            )
+        code = container_engine.verify_through_engine(
+            compose_path, run=container_engine._run_compose
+        )
+        if code == 0:
+            detail = "`ergane install --verify` passed inside the new engine"
+        else:
+            detail = (
+                "`ergane install --verify` failed inside the new engine "
+                f"(exit {code}); what it found is printed above"
+            )
+        return Finding(check=INSIDE_CHECK, passed=code == 0, detail=detail)
 
     def list_images(self) -> list[str]:
         result = subprocess.run(
@@ -192,6 +254,150 @@ def _drain_refusal(open_epics: Sequence[OpenEpic]) -> str:
     )
 
 
+def epics_on_the_engine(
+    compose_path: Path,
+    *,
+    run: container_engine.Runner,
+    ready: container_engine.Probe,
+) -> tuple[OpenEpic, ...]:
+    """The epics open on the engine this project has running; none if none runs.
+
+    That engine is asked, at the port Docker publishes for it and in the namespace
+    it was started with. The Temporal this shell dials may be another tier's.
+    Raises where the answer cannot be had, because an unread list is not an empty
+    one: a Temporal that is silent may be starting, or overloaded by a build.
+    """
+    if not container_engine.service_running(compose_path, run=run):
+        return ()
+    address = container_engine.running_address(compose_path, run=run)
+    if address is None:
+        raise OperatorError("Docker names no port of the engine's Temporal here")
+    if not ready(address, container_engine.DEFAULT_PROBE_TIMEOUT_S):
+        raise OperatorError(f"the engine's Temporal does not answer on {address}")
+
+    from factory.controlplane.resolve import TemporalTarget
+    from factory.notify.service import DEFAULT_TEMPORAL_NAMESPACE, TEMPORAL_NAMESPACE_ENV
+    from factory.supervision import units
+
+    source = "the running engine container"
+    started = container_engine.engine_environment(
+        compose_path, (TEMPORAL_NAMESPACE_ENV,), run=run
+    )
+    namespace = started.get(TEMPORAL_NAMESPACE_ENV) or DEFAULT_TEMPORAL_NAMESPACE
+    return units._open_epics(TemporalTarget(address, source, namespace, source))
+
+
+def refuse_to_replace_a_busy_engine(
+    project: ContainerProject,
+    *,
+    run: container_engine.Runner,
+    ready: container_engine.Probe,
+) -> str | None:
+    """Raise when applying this project would end a build the engine is running, or
+    discard the only records of the builds it ran.
+
+    Asked before the project is written, so a refusal changes nothing.
+
+    With no project file to change there is nothing to refuse, but `docker compose
+    up -d` can still replace the container: it does so for a rebuilt image, an
+    edit by hand, a project an earlier install wrote and could not start, and any
+    other TERM or token in this shell, both of which the project passes on.
+    So the answer is then the sentence that says why the engine is left running,
+    and the caller must not run `up`. `None` means that `up` ends no build.
+    """
+    compose_path = project.directory / COMPOSE_NAME
+    if not compose_path.is_file():
+        return None
+    try:
+        building = sorted(
+            epic.epic_id
+            for epic in epics_on_the_engine(compose_path, run=run, ready=ready)
+        )
+    except Exception as error:  # noqa: BLE001 - whatever stopped it, it was not read
+        reason = (
+            f"what it is building could not be read ({type(error).__name__}: {error})"
+        )
+    else:
+        if not building:
+            _refuse_to_discard_records(project, run=run)
+            return None
+        reason = (
+            f"{', '.join(building)} is in flight, and replacing the engine "
+            "strands the attempt it is running"
+        )
+
+    anyway = _stop_it_first(compose_path)
+    if pending_changes(project):
+        raise OperatorError(
+            f"refusing to replace the running engine: {reason}. Its project at "
+            f"{project.directory} was not changed. Once no build is in flight, re-run "
+            f"`ergane install`. {anyway}"
+        )
+    return (
+        f"the running engine was left as it is: {reason}. If its image, its project "
+        "or this shell's settings changed since it started, re-run `ergane install` "
+        f"once no build is in flight. {anyway}"
+    )
+
+
+def _stop_it_first(compose_path: Path) -> str:
+    return (
+        f"To replace it anyway, stop it first with "
+        f"`docker compose -f {compose_path} stop`"
+    )
+
+
+def _refuse_to_discard_records(
+    project: ContainerProject, *, run: container_engine.Runner
+) -> None:
+    """Raise when a container that holds its own records is there to be replaced.
+
+    Whatever this project would change. A compose file edited by hand is kept, but
+    the container is still replaced for a new version in `.env`; and through 0.9.0 no
+    engine started unless somebody had taken `PATH` out of that file, so an edited
+    one is the likeliest to hold records at all.
+    """
+    compose_path = project.directory / COMPOSE_NAME
+    if keeps_stores_inside(project.directory) and container_engine.container_exists(
+        compose_path, run=run
+    ):
+        raise OperatorError(
+            f"refusing to replace the engine container of {project.directory}: it "
+            "keeps its verdicts and usage inside itself, as every project did that an "
+            "older Ergane generated, and they would be lost with it. Its project was "
+            f"not changed. {_keep_the_records(compose_path)}"
+        )
+
+
+def _keep_the_records(compose_path: Path) -> str:
+    """How to get past an engine that keeps its records in its container."""
+    compose = f"docker compose -f {compose_path}"
+    copied = (
+        f"Once no build is in flight, copy {' and '.join(OLD_STORE_FOLDERS)} out of "
+        "it if you want them, each with "
+        f"`{compose} cp {container_engine.SERVICE_NAME}:<folder> <where to>`, and "
+        f"remove the container with `{compose} down`. Then "
+    )
+    if compose_was_edited(compose_path.parent):
+        return (
+            f"{copied}add {', '.join(STORE_FILES)} to the `environment:` list in "
+            f"{compose_path}, which `ergane install` keeps as it is because it was "
+            "edited by hand, and run `ergane install`. That puts the new engine's "
+            "records on a mount"
+        )
+    return (
+        f"{copied}run `ergane install`, which generates the project again for this "
+        "CLI's version and puts the new engine's records on a mount"
+    )
+
+
+def _published_address(compose_path: Path) -> str | None:
+    """Where the engine of a project on disk answers, or `None` if nowhere."""
+    document = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
+    ports = document["services"][container_engine.SERVICE_NAME].get("ports") or ()
+    return container_engine.host_address(str(port) for port in ports)
+
+
 # ---------------------------------------------------------------------------
 # Retention decision (pure)
 # ---------------------------------------------------------------------------
@@ -219,15 +425,15 @@ def _retention_decision(
     """Which images to remove, purely (deploy.py:168-202 pattern).
 
     Never the target (newly-started) version.  Never the immediately previous
-    version.  Unknown is not zero: if the running version cannot be read from the
-    identity record, nothing is removed.
+    version.  Unknown is not zero: if the identity record does not name the image
+    that was running, nothing is removed.
     """
     if previous_image is None:
         return _RetentionDecision(
             remove=(),
             keep=tuple(images),
             notes=(
-                "could not read the running engine version from the identity record; "
+                "could not read which image was running from the identity record; "
                 "keeping every local image",
             ),
         )
@@ -293,23 +499,54 @@ def upgrade(
     version declarations, so a refusal or persistence failure leaves the prior
     project untouched (spec 174 US2).
     """
+    project_dir = _project_directory()
     if open_epics is None:
-        from factory.supervision.units import _open_epics
-
-        open_epics = _open_epics
-
-    epics = tuple(open_epics())
+        _require_project(project_dir)
+        compose_path = project_dir / COMPOSE_NAME
+        try:
+            epics = epics_on_the_engine(
+                compose_path,
+                run=container_engine._run_compose,
+                ready=container_engine._probe_temporal,
+            )
+        except OperatorError as error:
+            raise OperatorError(
+                "refusing to upgrade the engine: what it is building could not be "
+                f"read ({error}). {_stop_it_first(compose_path)}",
+                code=error.code,
+            ) from error
+    else:
+        epics = tuple(open_epics())
     if epics and not force:
         raise OperatorError(_drain_refusal(epics))
 
-    project_dir = _project_directory()
     _require_project(project_dir)
-
-    if docker is None:
-        docker = _ComposeDockerSeam(project_dir)
 
     target_version = cli_version()
     target_image = image_reference(target_version)
+
+    own = own_image(project_dir)
+    if own is not None:
+        theirs = f"{split_image_reference(own)[0]}:{target_version}"
+        raise OperatorError(
+            f"the engine at {project_dir} runs an image of your own, {own}, and this "
+            f"command would replace it with {target_image}, which has none of what "
+            f"yours adds. Rebuild yours from the engine image of {target_version} as "
+            f"{theirs}. Then, once no build is in flight, run "
+            f"`ergane install --engine-image {theirs}`"
+        )
+
+    if keeps_stores_inside(project_dir):
+        raise OperatorError(
+            f"the engine at {project_dir} keeps its verdicts and usage inside its "
+            "container, as every project did that an older Ergane generated. This "
+            "command replaces the container and changes only the image it runs, so "
+            "the old records would be lost and the new engine would lose its own the "
+            f"same way. {_keep_the_records(project_dir / COMPOSE_NAME)}"
+        )
+
+    if docker is None:
+        docker = _ComposeDockerSeam(project_dir)
 
     state_home = _state_home or resolve_state_home()
     identity = read_identity(state_home)

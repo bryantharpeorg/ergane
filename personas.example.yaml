@@ -11,12 +11,28 @@
 # Required fields per persona:
 #   agent          adapter name; "none" means deterministic, no key
 #   model          LiteLLM alias; required when agent != "none", null when "none"
-#   fallback       LiteLLM alias used on primary-model failure; optional (null)
+#                  An epic keeps the models it started with; an edit reaches the
+#                  next one, and `ergane build status` names both.
+#   fallback       LiteLLM alias used on primary-model failure; optional (null).
+#                  A judge's scores only an attempt the first model could not
+#                  score at all, and the attempt's status says that it did
 #   skills         backing skills; may be empty (reserved, currently unused)
 #   write_scope    worktree | docs | read
 #   needs_worktree whether the node runs against an isolated git worktree
-#   timeout        attempt wall-clock bound in seconds; null only when agent is "none"
+#   timeout        attempt wall-clock bound in seconds; null only when agent is "none".
+#                  For a gateway judge it is how long one scoring request may take,
+#                  held between 120 and 290 seconds whatever is written here
 #   context_window model context-window tokens; optional (omit for default behavior)
+#   max_output_tokens
+#                  the most tokens one reply may spend, thinking included; optional.
+#                  A Claude Code builder is given it as CLAUDE_CODE_MAX_OUTPUT_TOKENS,
+#                  and a gateway judge sends it as max_tokens (16000 when omitted).
+#                  No other runner takes one. On a subscription judge it sizes the
+#                  replies of its gateway fallback alone. Raise it when an attempt or a
+#                  verdict reports that a reply was cut off: `ergane install --verify`
+#                  asks each model for a short answer and does not measure this.
+#                  Update every worker and CLI that reads this file before you
+#                  declare it: an older one refuses the whole registry.
 #
 # The aliases in this example are placeholders the operator must replace.
 # Until they are replaced, `ergane install --verify` reports that the
@@ -57,7 +73,7 @@ judge:
   skills: [code-review]
   write_scope: read
   needs_worktree: false
-  timeout: 3600
+  timeout: 290
 
 # The promotion rung: a persona that retries a story once its ordinary attempts
 # are spent. Nothing reaches it by default. Turn it on in the target's

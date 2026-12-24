@@ -63,7 +63,7 @@ def test_d057_appends_after_d056_and_keeps_the_private_cell_closed() -> None:
 
     # D-061 is the explicit bounded successor; D-057's private PaperPelican
     # no-landing controls below remain unchanged.
-    assert "**Version**: 2.24.0 |" in constitution
+    assert "**Version**: 2.25.0 |" in constitution
     assert "### XI. Runner and route are separate; account execution is explicitly scoped" in constitution
     assert "unknown, not zero" in constitution
     assert "independent gateway judge" in constitution
@@ -160,7 +160,7 @@ def test_d078_appends_to_the_assignment_base_and_declares_independent_limits() -
         assert "Landing is not activation" in document
     original_constitution = subprocess.check_output(["git", "show", f"{base}:.specify/memory/constitution.md"], cwd=DECISIONS.parents[1]).decode()
     old = re.search(r"\*\*Version\*\*: (\d+)\.(\d+)\.0", original_constitution)
-    # D-078's bump is now a history note: D-139 (2.24.0) is the current version.
+    # D-078's bump is now a history note: D-141 (2.25.0) is the current version.
     assert f"{old[1]}.{int(old[2]) + 1}.0 — D-078:" in constitution
     # Historical amendment text is retained verbatim after the new version note.
     assert original_constitution.split("(2.17.0 —\n", 1)[1] in CONSTITUTION.read_text()
@@ -178,14 +178,9 @@ def test_d080_extends_the_subscription_route_to_plate_solver_and_nothing_else() 
                      "`bryantharpeorg/ergane` still requires observed private visibility",
                      "no other target, public or private", "FR-019"):
         assert required in successor
-    for required in ("D-080", "`bryantharpeorg/plate-solver`", "never inferred from the slug",
-                     "every pull request to it is the Operator's own", "agents read only merged content",
-                     "`bryantharpeorg/ergane` still requires observed private visibility",
-                     "No other target, public or private"):
-        assert required in constitution
-    # D-077's own text stays as it was: plate-solver is an extension, not a rewrite.
-    assert "for the exact organization-owned private `bryantharpeorg/ergane`" in constitution
-    # D-080's bump is now a history note: D-139 (2.24.0) is the current version.
+    # D-141 removed the list of targets. What D-080 says agents may read is kept.
+    assert "Agents read only merged content." in constitution
+    # D-080's bump is now a history note: D-141 (2.25.0) is the current version.
     assert "2.19.0 — D-080:" in constitution
 
 
@@ -209,7 +204,7 @@ def test_d081_moves_the_early_measurement_to_the_factory_and_gives_builders_no_c
         assert required in constitution
     # The implementer no longer runs the check itself.
     assert "The implementer runs the factory's exact output-size" not in constitution
-    # D-081's bump is now a history note: D-139 (2.24.0) is the current version.
+    # D-081's bump is now a history note: D-141 (2.25.0) is the current version.
     assert "2.20.0 — D-081:" in constitution
 
 
@@ -227,10 +222,9 @@ def test_d082_admits_internal_repositories_and_widens_nothing_else() -> None:
     for required in ("can host GitHub's native merge queue: public, internal, or private under GitHub Enterprise Cloud (D-082)",
                      "2.21.0 — D-082:", "Principle XI's targets are unchanged"):
         assert required in constitution
-    # The stale public-only constraint is gone; Principle XI's own text is not touched.
+    # The stale public-only constraint is gone.
     assert "target repos are public" not in constitution
-    assert "`bryantharpeorg/ergane` still requires observed private visibility. No other target, public or private" in constitution
-    # D-082's bump is now a history note: D-139 (2.24.0) is the current version.
+    # D-082's bump is now a history note: D-141 (2.25.0) is the current version.
     assert "2.21.0 — D-082:" in constitution
 
 
@@ -260,7 +254,7 @@ def test_d098_a_test_never_spells_out_a_third_party_tools_message() -> None:
     # D-054's paragraph is not rewritten by the amendment that follows it.
     assert ("A test that cannot pass on a host doing unrelated work is not measuring the code."
             in principle_ii)
-    # D-098's bump is now a history note: D-139 (2.24.0) is the current version.
+    # D-098's bump is now a history note: D-141 (2.25.0) is the current version.
     assert "2.22.0 — D-098:" in constitution
 
 
@@ -295,13 +289,11 @@ def test_d100_lets_a_claude_code_scorer_judge_any_target_and_fall_back_loudly() 
                      "the one exception to \"without provider keys or fallback\" above",
                      "Builder routes, targets and landing are unchanged."):
         assert required in principle_xi
-    assert principle_xi.index("no scorer or trust permission, expands.") < principle_xi.index(
+    assert principle_xi.index("Agents read only merged content.") < principle_xi.index(
         "D-100 widens the scoring-only exception")
-    # D-059's scorer sentence and D-080's paragraph stay as they were.
+    # D-059's scorer sentence stays as it was.
     assert "explicitly select a Codex/subscription **scorer** for an observed private target" in principle_xi
-    assert "`bryantharpeorg/ergane` still requires observed private visibility. No other target, public or private" \
-        in principle_xi
-    # D-100's bump is now a history note: D-139 (2.24.0) is the current version.
+    # D-100's bump is now a history note: D-141 (2.25.0) is the current version.
     assert "2.23.0 — D-100:" in constitution
 
 
@@ -328,7 +320,29 @@ def test_d139_leaves_generated_files_out_of_the_review_and_nothing_else() -> Non
     for kept in ("Every admitted diff and every formatted gate block must reach the judge whole",
                  "**65,536 bytes**", "**98,304 bytes**", "**131,072 bytes**"):
         assert kept in principle_viii
-    assert "**Version**: 2.24.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-12-24 (2.24.0 — D-139:" \
+    # D-139's bump is now a history note: D-141 (2.25.0) is the current version.
+    assert "2.24.0 — D-139:" in constitution
+
+
+def test_d141_lets_a_codex_subscription_builder_build_any_target() -> None:
+    decisions = DECISIONS.read_text(encoding="utf-8")
+    constitution = " ".join(CONSTITUTION.read_text(encoding="utf-8").split())
+    successor = " ".join(decisions.split("## D-141 ·", 1)[1].split("\n## ", 1)[0].split())
+    for required in ("**Source**: Bryan, 2026-12-24", "just remove the rule overall", "Principle XI", "2.25.0",
+                     "no longer checks the target's name, visibility or ownership",
+                     "the operator's interactive login is never reused", "the verification ladder is the budget",
+                     "the independent judge", "agents read only merged content", "D-057's PaperPelican cell"):
+        assert required in successor
+    principle_xi = constitution.split("### XI. Runner and route are separate", 1)[1].split(
+        "## Environment Constraints", 1)[0]
+    for required in ("It is open to every target Ergane builds", "no list of repositories limits it",
+                     "worker-declared dedicated factory credential owner", "never reuse the operator login",
+                     "do not expand any scorer or trust permission",
+                     "never from an open pull request, an issue or a fork"):
+        assert required in principle_xi
+    for gone in ("requires observed private visibility", "`bryantharpeorg/ergane`", "`bryantharpeorg/plate-solver`"):
+        assert gone not in principle_xi
+    assert "**Version**: 2.25.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-12-24 (2.25.0 — D-141:" \
         in constitution
 
 

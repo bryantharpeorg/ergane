@@ -357,6 +357,8 @@ class ResolvedPersona:
     context_window: int | None = None
     write_scope: str | None = None
     needs_worktree: bool | None = None
+    #: Absent in a snapshot recorded before the field, which declares none.
+    max_output_tokens: int | None = None
 
 
 @dataclass(frozen=True)
@@ -487,7 +489,8 @@ class NodeRecord:
     #: `None` while no escalation has ended it. It is what stops a second page
     #: for a node whose operator already answered (FR-005).
     ending_answer: str | None = None
-    #: The answer that ended a judge hold, consumed once by `_run_node`.
+    #: The answer that ended a judge hold, taken once by whoever asked for the
+    #: verification: the ladder, a landing's recovery, or a hand-back (D-138).
     judge_hold_answer: str | None = None
     #: 075-US3: the persona the node's *current* attempt was routed to, and the
     #: alias it runs under — the pair `ergane build status` reports for a node in
@@ -588,6 +591,9 @@ class AttemptContext:
     codex_owner: CredentialOwnerAdmissionResult | None = None
     #: Answered question carried by this launch, including its pre-start retries.
     resumes_question: str | None = None
+    #: The most one reply may spend, as the persona declares it. Only Claude Code
+    #: takes such a setting; None leaves the CLI on its own default.
+    max_output_tokens: int | None = None
 
 
 @dataclass(frozen=True)
@@ -619,8 +625,9 @@ class AdapterResult:
     #: adapter's output, never by the adapter (D-018/FR-012 keeps what the agent
     #: *says* out of the classification), and it is read by no decision anywhere:
     #: the termination beside it was already settled, structurally, before this
-    #: string was looked at. Empty on every path but the pre-agent one and a
-    #: spent usage window.
+    #: string was looked at. Empty on an ordinary ending. Beside the pre-agent
+    #: one, a spent usage window and a reply cut off by its size fill it with the
+    #: CLI's words, and an owner the factory had to retain with the factory's own.
     detail: str = ""
     #: US1: which credential source a subscription-routed attempt used, so the
     #: precedence (long-lived token vs. copied credential) is legible in the
@@ -731,6 +738,17 @@ def pre_agent_note(detail: str = "", *, refused: bool = False) -> str:
     else:
         parts.append(PRE_AGENT_GENERAL_REMEDY)
     return " ".join(parts)
+
+
+def ended_on_error_note(attempt: int, detail: str) -> str:
+    """What an operator is told about an attempt whose CLI said why it stopped.
+
+    The attempt is named because the note outlives it, and a later attempt that
+    ran well must not read as the one that stopped. Empty when it said nothing,
+    which is every ordinary ending.
+    """
+    quoted = " ".join(detail.split())
+    return f'attempt {attempt} ended on an error its CLI reported: "{quoted}"' if quoted else ""
 
 
 def usage_window_note(

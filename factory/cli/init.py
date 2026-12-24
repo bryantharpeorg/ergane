@@ -1820,8 +1820,13 @@ def _reconcile_engine(repo_root: Path) -> str | None:
     Regenerate first, then `up`.  `docker compose up -d` reconciles rather than
     duplicating, so it is the whole of "the engine picks the repo up" — and it
     reads the file that was just rewritten, which is why the order is not free.
+    It can also replace the container, so an engine that is building is left alone.
     """
-    from factory.supervision import container_engine, container_manifest
+    from factory.supervision import (
+        container_engine,
+        container_manifest,
+        engine_upgrade,
+    )
     from factory.supervision.container_project import resolve_project, subscription_notices
 
     installed = container_manifest.installed_project()
@@ -1835,17 +1840,30 @@ def _reconcile_engine(repo_root: Path) -> str | None:
         project = resolve_project(
             load_controlplane_config(),
             confinement=_installed_confinement(compose_path),
+            image=container_manifest.own_image(installed.directory),
+        )
+        left_running = engine_upgrade.refuse_to_replace_a_busy_engine(
+            project, run=_compose_runner, ready=container_engine._probe_temporal
         )
         # `up` takes the subscription token from this shell, as an install does.
         notes = "".join(f"; note: {notice}" for notice in subscription_notices())
         report = _project_writer(project)
-        container_engine.bring_up(compose_path, run=_compose_runner)
+        if left_running is None:
+            container_engine.bring_up(compose_path, run=_compose_runner)
     except Exception as error:  # noqa: BLE001 - a late step must never abort init
         return (
             f"engine container: not reconciled — {type(error).__name__}: {error}; "
             f"{repo_root.resolve()} is registered but the engine at "
             f"{installed.directory} may not mount it, and its supervisor refuses "
             "to start against a repo it cannot see — re-run `ergane install`"
+        )
+
+    if left_running is not None:
+        # The project on disk already mounts this repository, or is the operator's
+        # to change; which of the two the running engine has is not known here.
+        return (
+            f"engine container: {left_running}. Until then it may not mount "
+            f"{repo_root.resolve()}"
         )
 
     if report.kept:

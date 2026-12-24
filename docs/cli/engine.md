@@ -7,7 +7,7 @@ Commands for the container-tier engine — the alternative to the systemd units
 [`ergane install`](install.md) time via `--engine`.
 
 ```
-ergane engine install
+ergane engine install [--engine-image REF]
 ergane engine upgrade [--force]
 ```
 
@@ -24,6 +24,10 @@ It reads the control-plane config and the persona registry, generates the compos
 project, starts it, and runs the `install --verify` battery inside it. Loading
 the AppArmor profile is the one thing it asks about, as in `ergane install`.
 
+| flag | meaning |
+| --- | --- |
+| `--engine-image` | run an image you built from the engine's own, as for [`ergane install`](install.md). Without it, the image the project already names is kept |
+
 It refuses, and writes nothing, when:
 
 - the config is missing or does not parse;
@@ -31,10 +35,15 @@ It refuses, and writes nothing, when:
 - the persona registry is in a folder the engine does not mount, such as a source
   checkout's own `personas.yaml`. The message says where to copy it;
 - no Docker daemon answers, or this installation has no source checkout to build
-  the image from;
+  the image from and no image of your own was named;
 - the engine is already running. Starting a changed project would replace the
   container under any build in flight. Once none is, run `ergane install`, which
-  replaces it and asks its questions again.
+  replaces it and asks its questions again. That command does not replace the
+  engine either while an epic is open;
+- the container is one an older Ergane made, with [the only copy of its verdicts
+  and usage inside it](../container.md#preserve-the-state-and-supervision-mounts).
+  The message says how to copy them out and remove it. `ergane install` refuses
+  the same.
 
 ---
 
@@ -68,16 +77,35 @@ Five things in the intended design, not a claim of completed qualification:
    image are versioned together, so an upgrade is a single decision rather than
    two that can disagree — and the Compose child receives that version in its
    actual subprocess environment.
-4. **Verify through it** — the `install --verify` battery runs against the new
-   engine, so a broken image is discovered by the upgrade rather than by the next
-   epic.
-5. **Reap** local images older than the previous version. The previous one is
-   kept, deliberately, so a rollback has something to roll back to.
+4. **Verify it** — once the engine's Temporal answers, the `install --verify`
+   battery runs inside it, where the image's own `gh`, `git` and `bwrap` are the
+   ones tested, and its output is printed. The same battery then runs on this
+   host. A failure inside the engine is reported as an `engine container` finding,
+   and so is an engine that stops, or does not answer within three minutes. The
+   exit code follows the version check alone, so read the findings.
+5. **Keep the old images.** The command is written to remove local images older
+   than the previous version, but no engine records which image it ran. Until one
+   does, nothing is removed, and the output says so. Remove those you no longer
+   need with `docker rmi`, and keep the previous one to roll back to.
+
+It refuses an engine that runs [an image of your
+own](../container.md#extending-the-image-for-target-toolchains), with or without
+`--force`: the published image has none of what yours adds. The message names the
+image to rebuild and the `ergane install --engine-image` command that starts it.
+
+It also refuses, with or without `--force`, an engine whose project was generated
+before [its databases were on a
+mount](../container.md#preserve-the-state-and-supervision-mounts). An upgrade
+would lose them and change nothing for the next ones. The message says how to copy
+them out, and what to run instead.
 
 ## `--force`
 
 **Refused while any epic is in flight** without it, because stopping the engine
-mid-epic strands the attempts running inside it.
+mid-epic strands the attempts running inside it. The running engine itself is
+asked, not the Temporal your shell names. One that is running and does not answer
+is refused with or without `--force`: wait until it does, or stop it first with the
+command the message prints.
 
 `--force` accepts interruption of in-flight work; it does not repair the image
 lifecycle issues, and it does not bypass project ownership: changed, unclaimed,

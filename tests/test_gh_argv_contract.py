@@ -141,6 +141,7 @@ def _extract_argvs(method_name: str) -> list[list[str]]:
             method(base="main", head="feature", title="title", body_file=body_file)
         elif method_name == "enqueue_pr":
             method(7, merge_method="squash")
+            method(7, merge_method="squash", head_sha="0123456789abcdef0123456789abcdef01234567")
         elif method_name == "poll_pr":
             method(7)
         elif method_name == "disable_auto_merge":

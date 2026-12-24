@@ -618,6 +618,11 @@ def _dials_in(source: str) -> list[tuple[int, bool]]:
     ]
 
 
+#: The one dial that must not carry the declared settings: it asks whether the
+#: engine container's own server answers, in plain text on a port of this host.
+_THE_ENGINES_OWN_SERVER = "supervision/container_engine.py"
+
+
 def test_every_dial_in_the_factory_is_driven_below_and_expands_the_helper() -> None:
     """A new connect site cannot be added without the settings reaching it.
 
@@ -634,6 +639,8 @@ def test_every_dial_in_the_factory_is_driven_below_and_expands_the_helper() -> N
             if not expands:
                 bare.append(f"{relative}:{line}")
 
+    assert found.pop(_THE_ENGINES_OWN_SERVER) == 1
+    bare = [dial for dial in bare if not dial.startswith(f"{_THE_ENGINES_OWN_SERVER}:")]
     driven = [relative for relative, _ in _ENTRY_POINTS]
     assert found == {relative: driven.count(relative) for relative in driven}
     assert bare == []

@@ -59,6 +59,7 @@ import yaml
 
 from factory.verify.diffbounds import DIFF_REFUSAL_THRESHOLD
 from factory.mergequeue.governance import AccountExecutionDeclaration
+from factory.mergequeue.models import LANDING_DIAL_FLOORS, MERGE_METHODS
 from factory.verify.models import (
     ArtifactDeclaration,
     ArtifactType,
@@ -163,11 +164,15 @@ _V2_TOP_LEVEL_KEYS = _TOP_LEVEL_KEYS + (
     "supervision",
     "slice_contention",
     "generated_paths",
+    "landing",
 )
 
 _READINESS_KEYS = ("required_tools", "static_cache_ttl_s")
 _SUPERVISION_KEYS = ("reconciliation_interval_s",)
 _TOOL_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*\Z")
+
+#: The dials a `landing:` block may declare: every `LandingConfig` field.
+_LANDING_KEYS = ("merge_method", *LANDING_DIAL_FLOORS)
 
 _ACCOUNT_KEYS = ("target", "route", "halt_after_pass")
 
@@ -292,6 +297,7 @@ def parse_factory_config(text: str, *, source: str = MANIFEST_NAME) -> FactoryCo
         supervision=supervision,
         slice_contention=_read_slice_contention(document, source),
         generated_paths=_read_generated_paths(document, source),
+        landing=_read_landing(document, source),
     )
 
 
@@ -1385,6 +1391,53 @@ def _read_packet_policy(document: Mapping[Any, Any], source: str) -> PacketPolic
         raise FactoryConfigError("packet", str(error), source=source) from error
 
 
+def _read_landing(document: Mapping[Any, Any], source: str) -> dict[str, int | str]:
+    """The landing dials this repository declares, and only those.
+
+    The same floors the start commands refuse below, so a dial cannot be fine in
+    one place and refused in the other. An undeclared dial is left out rather than
+    filled in: whoever dispatches lays these over the defaults and lays what the
+    operator typed over these.
+    """
+    if "landing" not in document:
+        return {}
+    block = document["landing"]
+    if not isinstance(block, Mapping) or not block:
+        raise FactoryConfigError(
+            "landing",
+            f"declares `landing: {block!r}`; when declared it must be a non-empty "
+            f"mapping drawn from {_names(_LANDING_KEYS)}, e.g. "
+            "`landing: {stall_after_s: 3600}`",
+            source=source,
+        )
+    unknown = [key for key in block if key not in _LANDING_KEYS]
+    if unknown:
+        raise FactoryConfigError(
+            "unknown_landing_key",
+            f"declares {_names(unknown)} under `landing`; the dials are "
+            f"{_names(_LANDING_KEYS)}",
+            source=source,
+        )
+    for key, value in block.items():
+        if key == "merge_method":
+            if not isinstance(value, str) or value not in MERGE_METHODS:
+                raise FactoryConfigError(
+                    "landing_merge_method",
+                    f"gives landing.{key!r} the value {value!r}; it must be one of "
+                    f"{_names(MERGE_METHODS)}",
+                    source=source,
+                )
+        # `isinstance(True, int)` is True, so the bool is excluded by identity.
+        elif type(value) is not int or value < LANDING_DIAL_FLOORS[key]:
+            raise FactoryConfigError(
+                f"landing_{key}",
+                f"gives landing.{key!r} the value {value!r}; it must be a whole "
+                f"number of at least {LANDING_DIAL_FLOORS[key]}",
+                source=source,
+            )
+    return dict(block)
+
+
 def _read_verify(document: Mapping[Any, Any], source: str) -> tuple[str, ...]:
     """The v2 verification-step order, defaulting to today's order.
 
@@ -1582,6 +1635,11 @@ def load_loop_config(
 def load_packet_policy(repo_root: str | Path) -> PacketPolicy:
     config, _ = load_factory_config_with_name(repo_root)
     return config.packet_policy
+
+
+def load_landing_dials(repo_root: str | Path) -> dict[str, int | str]:
+    config, _ = load_factory_config_with_name(repo_root)
+    return config.landing
 
 
 # Reporting -------------------------------------------------------------------

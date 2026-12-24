@@ -102,6 +102,7 @@ from factory.supervision import (
     container_manifest,
     container_profile,
     container_project,
+    engine_upgrade,
 )
 from factory.notify.service import DEFAULT_TEMPORAL_NAMESPACE
 from factory.usage.litellm_client import LiteLLMClient
@@ -789,6 +790,7 @@ def _interview_engine(
     path: Path,
     *,
     requested: str | None = None,
+    image: str | None = None,
 ) -> str:
     """Ask where the engine runs, and return the choice (104-US1).
 
@@ -810,9 +812,12 @@ def _interview_engine(
     literally. An operator who wants the container on such a host says `--engine=container`, and lands on
     the guard below: it is the same guard either way, so the flag is a way to
     reach the capability check without being asked, not a way around it.
+
+    `image` is one the operator built, which needs no checkout to build from.
     """
     offered = _offered_engine_backend(
-        _docker_daemon_available(), container_project.build_context_refusal()
+        _docker_daemon_available(),
+        None if image else container_project.build_context_refusal(),
     )
 
     if requested is not None:
@@ -825,10 +830,13 @@ def _interview_engine(
     # `_ask_temporal` refuses managed mode on a host with no systemd user
     # session, at the answer and before anything is written; this is that guard
     # for the engine container.
-    if choice == ENGINE_CONTAINER and offered.unavailable_reason is not None:
-        raise OperatorError(offered.unavailable_reason, code=EXIT_USER)
-
     if choice == ENGINE_CONTAINER:
+        refusal = offered.unavailable_reason or (
+            container_project.own_image_refusal(image) if image else None
+        )
+        if refusal is not None:
+            raise OperatorError(refusal, code=EXIT_USER)
+
         # Announced with the answer, not with the act: plan R3 asks every
         # question before anything is done, and `install_engine_container`
         # below is the acting half, which runs after the persona registry the
@@ -837,7 +845,14 @@ def _interview_engine(
     return choice
 
 
-def install_engine_container(path: Path, prompter: Any) -> int:
+def _own_engine_image(requested: str | None) -> str | None:
+    """The operator's image: the one asked for, else the one already installed."""
+    return requested or container_manifest.own_image(container_project.project_dir())
+
+
+def install_engine_container(
+    path: Path, prompter: Any, *, image: str | None = None
+) -> int:
     """Generate the engine container's project, bring it up, and verify through
     it (104-US5) — the acting half of the answer `_interview_engine` took.
 
@@ -847,34 +862,44 @@ def install_engine_container(path: Path, prompter: Any) -> int:
     must a port the engine cannot have (trap 6).
     **Then consent** (104-US4), which decides the confinement variant and so the
     project — before a byte is written, so a declined load produces a whole
-    config-F project rather than half a config-G one. **Then write**, through
-    US3's digest manifest. **Then bring up, wait and verify**.
+    config-F project rather than half a config-G one. **Then ask the running
+    engine** what it is building: if anything, a changed project is refused and an
+    unchanged one is verified without `up`. A project that would discard the only
+    records of earlier builds is refused too. **Then write**, through US3's digest
+    manifest. **Then bring up, wait and verify**.
 
     There is no host-side `verify_controlplane` here: the engine is where the
     factory will actually run, so the battery runs *there* (R8).
     """
     config = load_controlplane_config(str(path))
 
-    project = container_project.resolve_project(config)
+    image = _own_engine_image(image)
+    project = container_project.resolve_project(config, image=image)
     container_engine.preflight(project)
     decision = container_profile.load_profile(prompter)
     if decision.confinement != container_project.CONFINEMENT_PROFILE:
         project = container_project.resolve_project(
-            config, confinement=decision.confinement
+            config, image=image, confinement=decision.confinement
         )
+
+    left_running = engine_upgrade.refuse_to_replace_a_busy_engine(
+        project,
+        run=container_engine._run_compose,
+        ready=container_engine._probe_temporal,
+    )
 
     print("")
     print(container_manifest.write_project(project).render())
     for notice in container_project.subscription_notices():
         print(f"note: {notice}")
 
-    container_engine.bring_up_and_verify(project)
+    container_engine.bring_up_and_verify(project, left_running=left_running)
     print("")
     print(f"the engine container is up and verified at {project.directory}.")
     return EXIT_OK
 
 
-def engine_install_command() -> int:
+def engine_install_command(image: str | None = None) -> int:
     """`ergane engine install`: act on the answers an earlier install saved.
 
     An install that saves its config and then stops, at the persona interview
@@ -888,13 +913,13 @@ def engine_install_command() -> int:
         raise OperatorError(str(refusal), code=EXIT_USER) from None
     try:
         with exclusive_lock(path, timeout_s=DEFAULT_LOCK_TIMEOUT_S):
-            _refuse_an_engine_that_cannot_start()
-            return install_engine_container(path, init_module._prompter())
+            _refuse_an_engine_that_cannot_start(_own_engine_image(image))
+            return install_engine_container(path, init_module._prompter(), image=image)
     except LockUnavailable as error:
         raise _lock_refusal(path, error) from None
 
 
-def _refuse_an_engine_that_cannot_start() -> None:
+def _refuse_an_engine_that_cannot_start(image: str | None) -> None:
     """Raise for the first thing the engine needs and this host does not have."""
     registry_path = config_module.resolve_default_registry_path()
     try:
@@ -913,7 +938,10 @@ def _refuse_an_engine_that_cannot_start() -> None:
         )
 
     offered = _offered_engine_backend(
-        _docker_daemon_available(), container_project.build_context_refusal()
+        _docker_daemon_available(),
+        container_project.own_image_refusal(image)
+        if image
+        else container_project.build_context_refusal(),
     )
     if offered.unavailable_reason is not None:
         raise OperatorError(offered.unavailable_reason, code=EXIT_USER)
@@ -942,10 +970,36 @@ def _lock_refusal(path: Path, error: LockUnavailable) -> OperatorError:
     )
 
 
+def _requested_engine(args: argparse.Namespace) -> tuple[str | None, str | None]:
+    """The backend and the image the command line asked for, or a refusal.
+
+    An image is only ever run by the container, so naming one chooses it.
+    """
+    backend = getattr(args, "engine", None)
+    image = getattr(args, "engine_image", None)
+    if image is None:
+        if backend is not None:
+            _refuse_engine_flag_beside_a_flag_driven_path(args, f"--engine={backend}")
+        return backend, None
+
+    given = f"--engine-image={image}"
+    if backend not in (None, ENGINE_CONTAINER):
+        raise OperatorError(
+            f"{given} cannot be combined with --engine={backend}: only the engine "
+            f"container runs an image. Drop one of the two.",
+            code=EXIT_USER,
+        )
+    _refuse_engine_flag_beside_a_flag_driven_path(args, given)
+    refusal = container_project.own_image_refusal(image)
+    if refusal is not None:
+        raise OperatorError(refusal, code=EXIT_USER)
+    return ENGINE_CONTAINER, image
+
+
 def _refuse_engine_flag_beside_a_flag_driven_path(
-    args: argparse.Namespace, requested: str
+    args: argparse.Namespace, given: str
 ) -> None:
-    """Refuse `--engine` alongside `--non-interactive` / `--from-file` (US1-S3).
+    """Refuse an engine flag alongside `--non-interactive` / `--from-file` (US1-S3).
 
     Both paths return before any engine step could run, so honouring the flag is
     impossible — and silently ignoring it discards an explicit operator
@@ -958,10 +1012,10 @@ def _refuse_engine_flag_beside_a_flag_driven_path(
         if not present:
             continue
         raise OperatorError(
-            f"--engine={requested} cannot be combined with {flag}: that path "
+            f"{given} cannot be combined with {flag}: that path "
             f"configures only and returns before any engine step could run, so "
-            f"its backend is always `{DEFAULT_ENGINE_BACKEND}`. Drop --engine, "
-            f"or run the interview without {flag}.",
+            f"its backend is always `{DEFAULT_ENGINE_BACKEND}`. Drop "
+            f"{given.partition('=')[0]}, or run the interview without {flag}.",
             code=EXIT_USER,
         )
 
@@ -1022,9 +1076,7 @@ def install_command(args: argparse.Namespace) -> int:
     # 104-US1: where the engine runs, declared on the command line or asked
     # below. Refused here, before either flag-driven path returns, so an
     # instruction that cannot be honoured is never quietly dropped.
-    requested_engine = getattr(args, "engine", None)
-    if requested_engine is not None:
-        _refuse_engine_flag_beside_a_flag_driven_path(args, requested_engine)
+    requested_engine, requested_image = _requested_engine(args)
 
     if getattr(args, "from_file", None) is not None:
         return _install_from_file(Path(args.from_file), path, timeout_s)
@@ -1040,7 +1092,11 @@ def install_command(args: argparse.Namespace) -> int:
             # to refuse the chosen backend refuses with nothing written. US5
             # acts on this local; US1 only asks.
             engine_backend = _interview_engine(
-                init_module._prompter(), document, path, requested=requested_engine
+                init_module._prompter(),
+                document,
+                path,
+                requested=requested_engine,
+                image=_own_engine_image(requested_image),
             )
             text = render_controlplane_document(document)
             _write_config(path, text)
@@ -1060,10 +1116,13 @@ def install_command(args: argparse.Namespace) -> int:
             except OperatorError as refusal:
                 if engine_backend != ENGINE_CONTAINER:
                     raise
+                again = "ergane engine install"
+                if requested_image is not None:
+                    again += f" --engine-image {requested_image}"
                 raise OperatorError(
                     f"{refusal}\nThe engine container was not started. Once "
-                    f"{personas_path} names models that work, `ergane engine "
-                    f"install` starts it from the answers already saved.",
+                    f"{personas_path} names models that work, `{again}` starts "
+                    f"it from the answers already saved.",
                     code=refusal.code,
                 ) from None
             # 104-US5, plan R3 — act late: the engine reads the persona registry
@@ -1071,7 +1130,9 @@ def install_command(args: argparse.Namespace) -> int:
             # can be generated, brought up and verified. The two other backends
             # keep today's host-side verification, unchanged.
             if engine_backend == ENGINE_CONTAINER:
-                return install_engine_container(path, init_module._prompter())
+                return install_engine_container(
+                    path, init_module._prompter(), image=requested_image
+                )
             print("")
             print("verifying the control plane...")
             findings, exit_code = verify_controlplane(str(path))

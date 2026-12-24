@@ -164,6 +164,9 @@ class OpenLandingPrInput:
     window. A value that arrives is **ignored and logged, never refused** (plan
     R7) — refusing it would kill exactly the ordinary pre-upgrade payload this
     spec exists to stop losing.
+
+    `earlier_pr` is the PR a re-offered landing rode before. `None` is a first
+    landing, or a re-offer whose PR the operator was asked to close.
     """
 
     epic_id: str
@@ -173,6 +176,7 @@ class OpenLandingPrInput:
     title: str
     body_file: str
     base: str = ""
+    earlier_pr: int | None = None
 
 
 @dataclass(frozen=True)
@@ -191,6 +195,9 @@ class OpenLandingPrResult:
     Both travel in the result rather than only in a log line because a fallback
     that nobody can see is a silent reinstatement of the defect (FR-007). Empty
     defaults keep pre-107 histories replayable.
+
+    `ended`, when set, is what `earlier_pr` was found to be: closed or merged. No
+    PR was opened, `number` is that one, and there is nothing to enqueue.
     """
 
     number: int
@@ -198,6 +205,7 @@ class OpenLandingPrResult:
     pushed_sha: str | None = None
     base: str = ""
     base_source: str = ""
+    ended: PrSnapshot | None = None
 
 
 @dataclass(frozen=True)
@@ -224,11 +232,16 @@ class EnqueueLandingInput:
     `target_repo` is the target clone path — `gh` runs with `cwd` = the clone
     (FR-001), so the queue command is issued against the same repository the
     branch was pushed to.
+
+    `pushed_sha` is the commit the branch was pushed with: the forge is asked to
+    land that and nothing else. `None`, from a history that recorded no push, asks
+    for whatever the PR holds, as every request did before this field.
     """
 
     pr_number: int
     merge_method: str
     target_repo: str
+    pushed_sha: str | None = None
 
 
 @dataclass(frozen=True)
@@ -483,9 +496,16 @@ async def open_landing_pr(request: OpenLandingPrInput) -> OpenLandingPrResult:
 
     Salvage has already happened; the branch holds the durable work. Pushing to
     the target clone's `origin` is what makes the PR's head exist on the remote
-    the forge operates against, so the push comes first. Idempotent: an open PR
-    for the branch is reused, so a retry after an unrecorded success does not
-    open a second PR for one head.
+    the forge operates against, so the push comes first. Idempotent: the factory's
+    own open PR for the branch and its base is reused, so a retry after an
+    unrecorded success does not open a second PR for one head. A stranger's PR from
+    a fork's branch of the same name is not it.
+
+    A re-offer that finds nothing to reuse asks what became of the PR it rode
+    before. One that somebody closed, or that merged, is the answer, and a second
+    is not opened behind it. One that is still open was offered to a branch this
+    repository no longer lands on. Its merge request is taken back first, or the
+    push above could land there as well.
 
     The base is resolved *here*, from the dispatched target repository's own
     declaration, and never taken from the request (107 FR-006). Open time rather
@@ -540,22 +560,31 @@ async def open_landing_pr(request: OpenLandingPrInput) -> OpenLandingPrResult:
             ) from exc
         raise ApplicationError(str(exc), type=PUSH_FAILED) from exc
 
-    def _find_or_open() -> Proposal:
+    def _find_or_open() -> tuple[Proposal, PrSnapshot | None]:
         forge = _forge(repo_path=request.target_repo)
-        return forge.find_proposal(request.branch) or forge.open_proposal(
+        found = forge.find_proposal(request.branch, base=resolved.branch)
+        earlier = request.earlier_pr
+        if earlier is not None and (found is None or found.number != earlier):
+            if found is None:
+                became = forge.observe_proposal(earlier)
+                if became.merged_at is not None or became.state == "CLOSED":
+                    return Proposal(earlier, ""), became
+            forge.withdraw_landing(earlier)
+        return found or forge.open_proposal(
             base=resolved.branch,
             head=request.branch,
             title=request.title,
             body_file=request.body_file,
-        )
+        ), None
 
-    proposal = await asyncio.to_thread(_find_or_open)
+    proposal, ended = await asyncio.to_thread(_find_or_open)
     return OpenLandingPrResult(
         number=proposal.number,
         url=proposal.url,
         pushed_sha=pushed_sha,
         base=resolved.branch,
         base_source=resolved.source,
+        ended=ended,
     )
 
 
@@ -567,13 +596,16 @@ async def enqueue_landing(request: EnqueueLandingInput) -> EnqueueResult:
     travels as stated intent; a branch whose landing policy owns the method
     ignores it. A refusal — the target stopped accepting landings mid-flight,
     the spec edge case — comes back as `EnqueueResult(rejected=True, reason=…)`,
-    never as a raised crash, so the workflow routes it to escalation.
+    never as a raised crash, so the workflow routes it to escalation. So does a
+    proposal that no longer holds `pushed_sha`: what it holds was never verified.
     """
 
     def _request() -> None:
         with _landing_request_lock(request.target_repo, request.pr_number):
             _forge(repo_path=request.target_repo).request_landing(
-                request.pr_number, declared_method=request.merge_method
+                request.pr_number,
+                declared_method=request.merge_method,
+                head_revision=request.pushed_sha,
             )
 
     try:

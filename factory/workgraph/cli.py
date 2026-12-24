@@ -35,11 +35,12 @@ from factory.controlplane.resolve import (
     resolve_temporal_target,
 )
 from factory.mergequeue.forge import resolve_forge_for_repo
-from factory.mergequeue.models import LandingConfig
+from factory.mergequeue.models import LandingConfig, landing_dials
 from factory.supervision.engine_identity import loopback_gateway
 from factory.usage.litellm_client import LiteLLMClient
 from factory.usage.models import UsageSnapshot
 from factory.verify.criteria import parse_spec
+from factory.verify.factory_yaml import FactoryConfigError, load_landing_dials
 from factory.verify.models import PacketPolicy, RequirementKind
 from factory.workgraph.delta import DeltaResult, derive_delta
 from factory.workgraph.contention import contention_messages, declared_contention
@@ -762,14 +763,23 @@ def start_command(args: argparse.Namespace) -> int:
     # 081-US1 (FR-005): this handler is the second `EpicInput` construction
     # site, and it dropped the operator's dials the same way the `build` noun
     # did. The assembly is the shared one, so the two doors onto `EpicWorkflow`
-    # cannot disagree about what a dial means.
+    # cannot disagree about what a dial means. The target's own `landing:` block
+    # sits under the flags on both, for the same reason.
+    try:
+        landing_config, landing_overrides = landing_dials(
+            load_landing_dials(graph.target_repo),
+            landing_config_from_args(args),
+            landing_overrides_from_args(args),
+        )
+    except FactoryConfigError as exc:
+        raise _OperatorError(f"preflight: manifest: [{exc.rule}] {exc.problem}") from exc
     return asyncio.run(
         _start_epic(
             graph,
             endpoint.url,
             args.max_concurrent_nodes,
-            landing_config=landing_config_from_args(args),
-            landing_overrides=landing_overrides_from_args(args),
+            landing_config=landing_config,
+            landing_overrides=landing_overrides,
             halt_after_pass=halt_after_pass_from_args(args),
         )
     )

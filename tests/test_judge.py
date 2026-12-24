@@ -1460,6 +1460,30 @@ async def test_a_transport_failure_is_unavailability_not_a_verdict(
     assert_credential_free(excinfo.value, MASTER_KEY, virtual_key)
 
 
+async def test_a_model_slower_than_the_limit_is_told_apart_from_a_dead_backend() -> None:
+    """Three causes shared one reason. A slow model is a setting to change, so its
+    reason names the time it had and the persona field that gives it more."""
+    def think(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("", request=request)
+
+    with pytest.raises(JudgeUnavailableError) as excinfo:
+        await run_judge(
+            CRITERIA,
+            SMALL_DIFF,
+            proxy_url="http://litellm.test",
+            virtual_key="sk-judge-attempt-do-not-log",
+            model_alias=JUDGE_MODEL_ALIAS,
+            transport=httpx.MockTransport(think),
+            retry_backoff_s=0.0,
+            timeout=150.0,
+        )
+
+    message = str(excinfo.value)
+    assert re.search(r"timed out after \d+\.\ds \(limit 150s\)", message)
+    assert "persona 'judge'" in message and "`timeout`" in message
+    assert all("limit 150s" in delivery.error for delivery in excinfo.value.deliveries)
+
+
 async def test_a_completion_with_no_message_is_unavailability(
     proxy: FakeJudgeProxy,
 ) -> None:
@@ -1521,6 +1545,30 @@ async def test_the_truncation_error_names_the_cap_and_carries_no_credential(
     assert "max_tokens" in str(excinfo.value)
     assert str(MAX_OUTPUT_TOKENS) in str(excinfo.value)
     assert_credential_free(excinfo.value, MASTER_KEY, proxy.virtual_key)
+
+
+async def test_the_judge_persona_sizes_its_own_reply(proxy: FakeJudgeProxy) -> None:
+    """The constant was measured on one model. Another thinks longer, and the
+    registry that names it is the only place an operator can say so."""
+    proxy.reply(all_pass())
+
+    await judge(proxy, max_output_tokens=32_000)
+
+    assert proxy.last.body is not None
+    assert proxy.last.body["max_tokens"] == 32_000
+
+
+async def test_a_reply_cut_off_names_the_declared_size_and_the_field_that_sets_it(
+    proxy: FakeJudgeProxy,
+) -> None:
+    proxy.reply_payload(truncated())
+
+    with pytest.raises(JudgeUnavailableError) as excinfo:
+        await judge(proxy, max_output_tokens=32_000)
+
+    assert "max_tokens 32000" in str(excinfo.value)
+    assert "max_output_tokens" in str(excinfo.value)
+    assert str(MAX_OUTPUT_TOKENS) not in str(excinfo.value)
 
 
 def test_the_output_cap_admits_a_reasoning_models_thinking() -> None:

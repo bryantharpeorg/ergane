@@ -47,7 +47,11 @@ from factory.config import (
     load_personas,
     with_target_personas,
 )
-from factory.verify.factory_yaml import resolve_manifest_path
+from factory.verify.factory_yaml import (
+    FactoryConfigError,
+    load_factory_config,
+    resolve_manifest_path,
+)
 from factory.verify.ladder import DEBUGGER_PERSONA
 from factory.workgraph.models import WorkGraph
 
@@ -83,6 +87,9 @@ class ObservedBuilderHost:
 
     config_fingerprint: str
     executable_identities: Mapping[str, str]
+    #: What `_launch_fingerprint` makes of the manifest as it stands now; empty
+    #: when this worker cannot read it, which no frozen value ever is.
+    launch_fingerprint: str = ""
 
 
 worker_boot_provider: Callable[[], WorkerBootIdentity] | None = None
@@ -145,6 +152,40 @@ def _sha256_file(path: Path) -> str | None:
 
 def _manifest_path(target: Path) -> Path:
     return resolve_manifest_path(target)[0]
+
+
+def _launch_fingerprint(document: Any) -> str:
+    """Identify the part of a target's manifest that a builder's launch reads.
+
+    The adapter takes the sandbox from it, the prompt names its standards, and
+    this module looks for its tools. A gate's command and the ladder's dials are
+    not read there: gates run from the node's own worktree, and the dials were
+    pinned at dispatch. Sandbox caches come from the worktree too.
+    """
+    declared = document if isinstance(document, Mapping) else {}
+    readiness = declared.get("readiness")
+    tools = readiness.get("required_tools") if isinstance(readiness, Mapping) else None
+    return _sha256_bytes(json.dumps(
+        {
+            "runtime": declared.get("runtime"),
+            "standards": declared.get("standards"),
+            "required_tools": sorted(map(str, tools)) if isinstance(tools, list) else [],
+        },
+        sort_keys=True, separators=(",", ":"), default=str,
+    ).encode("utf-8"))
+
+
+def _observed_launch_fingerprint(manifest: Path) -> str:
+    """The same reading of the manifest a launch would load right now.
+
+    Parsed as the launch parses it: a manifest this worker refuses cannot start an
+    agent, whatever its launch settings say.
+    """
+    try:
+        load_factory_config(manifest)
+        return _launch_fingerprint(yaml.safe_load(manifest.read_bytes()))
+    except (FactoryConfigError, OSError, yaml.YAMLError):
+        return ""
 
 
 def freeze_builder_requirements(
@@ -218,6 +259,7 @@ def freeze_builder_requirements(
         "schema_version": BUILDER_REQUIREMENTS_VERSION,
         "policy_version": f"builder-readiness-v{BUILDER_REQUIREMENTS_VERSION}",
         "config_fingerprint": manifest_fingerprint,
+        "launch_fingerprint": _launch_fingerprint(document),
         "standards_fingerprint": standards_fingerprint,
         "standards": str(declared_standards or ""),
         "required_tools": required_tools,
@@ -245,7 +287,8 @@ def observed_builder_host(
 ) -> ObservedBuilderHost:
     """Observe config and executable identity freshly on the executing host."""
     target = Path(target_repo) if target_repo else Path.cwd()
-    manifest_fingerprint = _sha256_file(_manifest_path(target))
+    manifest = _manifest_path(target)
+    manifest_fingerprint = _sha256_file(manifest)
     if manifest_fingerprint is None:
         manifest_fingerprint = ""
     executable_identities: dict[str, str] = {}
@@ -258,6 +301,7 @@ def observed_builder_host(
     return ObservedBuilderHost(
         config_fingerprint=manifest_fingerprint,
         executable_identities=executable_identities,
+        launch_fingerprint=_observed_launch_fingerprint(manifest),
     )
 
 
@@ -338,12 +382,20 @@ def _check_builder(
             _check("deployment", "satisfied", "deployment identity was observed", observation_time)
         )
 
-    if observed.config_fingerprint != requirements["config_fingerprint"]:
+    # The target is the checkout the operator is told to keep current, so its
+    # manifest moves while epics run. Requirements frozen before the launch
+    # fingerprint have none, and keep the whole-file comparison.
+    frozen_launch = requirements.get("launch_fingerprint")
+    if observed.config_fingerprint == requirements["config_fingerprint"]:
+        checks.append(_check("configuration", "satisfied", "target manifest matched dispatch", observation_time))
+    elif frozen_launch and getattr(observed, "launch_fingerprint", "") == frozen_launch:
+        checks.append(
+            _check("configuration", "satisfied", "manifest changed; launch settings unchanged", observation_time)
+        )
+    else:
         checks.append(
             _check("configuration", "mismatch", "target manifest changed after dispatch", observation_time)
         )
-    else:
-        checks.append(_check("configuration", "satisfied", "target manifest matched dispatch", observation_time))
 
     required_tools = requirements.get("required_tools", ())
     missing = [tool for tool in required_tools if tool not in observed.executable_identities]

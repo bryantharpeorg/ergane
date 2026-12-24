@@ -10,9 +10,9 @@ The command surface is exactly the plan's table:
 
 | operation | command |
 |---|---|
-| find existing PR | `gh pr list --head <branch> --state open --json number,url` |
+| find existing PR | `gh pr list --head <branch> --state open --limit <n> --json number,url,isCrossRepository,baseRefName` |
 | open PR | `gh pr create --base <default> --head <branch> --title <t> --body-file <f>` |
-| enqueue | `gh pr merge <n> --auto --<merge_method>` |
+| enqueue | `gh pr merge <n> --auto --match-head-commit <sha>` |
 | poll | `gh pr view <n> --json state,isDraft,mergedAt,mergeCommit,closedAt,mergeStateStatus,autoMergeRequest,statusCheckRollup` |
 | withdraw, armed | `gh pr merge <n> --disable-auto` |
 | withdraw, queued | `gh api graphql` with the `dequeuePullRequest` mutation |
@@ -21,7 +21,7 @@ Two structural guards hold here, and the tests assert them against the module
 source so a future edit cannot silently widen the surface:
 
 - **The only merge invocation is the queue's** (FR-002). `enqueue_pr` issues
-  `gh pr merge --auto --<method>`; `disable_auto_merge` issues `--disable-auto`,
+  `gh pr merge --auto`; `disable_auto_merge` issues `--disable-auto`,
   which takes back an armed request and does nothing to a queued one.
   There is no direct-merge form anywhere in this module.
 - **No path ever asks a landing command to take the branch with it** (FR-008).
@@ -65,6 +65,14 @@ GH_AUTH = "GH_AUTH"
 GH_NOT_FOUND = "GH_NOT_FOUND"
 GH_REFUSED = "GH_REFUSED"
 GH_UNAVAILABLE = "GH_UNAVAILABLE"
+
+#: What tells the factory's own PR from another on a branch of the same name.
+_LOOKUP_FIELDS = "number,url,isCrossRepository,baseRefName"
+
+#: How many PRs of one head the lookup reads. They are filtered here, after `gh`
+#: has listed them newest first, and its own limit is 30: a stranger's could fill
+#: that and hide the factory's.
+_LOOKUP_LIMIT = 1000
 
 #: The `gh pr view` field set that `poll_landing` needs — exactly the classifier's
 #: inputs, nothing wider. `baseRefOid` is 069-US1's: the base commit GitHub holds
@@ -120,10 +128,13 @@ _QUEUE_PR_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
   }
 }"""
 
-# How a pull request is currently held for merging, and the id a mutation needs.
+# How a pull request is currently held for merging, the commit it holds, and the id
+# a mutation needs.
 _HELD_PR_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) { id state isInMergeQueue autoMergeRequest { enabledAt } }
+    pullRequest(number: $number) {
+      id state headRefOid isInMergeQueue autoMergeRequest { enabledAt }
+    }
   }
 }"""
 
@@ -279,6 +290,16 @@ class CreatedPr:
 
 
 @dataclass(frozen=True)
+class HeldPr:
+    """How GitHub is holding a PR for merging, if it is, and the commit it holds."""
+
+    node_id: str
+    head_sha: str
+    queued: bool
+    armed: bool
+
+
+@dataclass(frozen=True)
 class PrCheckEntry:
     """US1: one row from `gh pr view --json statusCheckRollup`."""
 
@@ -334,12 +355,22 @@ class GhClient:
 
     # --- the command surface -------------------------------------------------
 
-    def find_existing_pr(self, head: str) -> PrRef | None:
-        """The open PR for `head`, if any — idempotency: reuse before create."""
+    def find_existing_pr(self, head: str, *, base: str | None = None) -> PrRef | None:
+        """The factory's open PR for `head`, if any — idempotency: reuse before create.
+
+        `--head` matches the branch's name and nothing else, so on a repository
+        anyone can fork it also lists a stranger's PR from a branch they gave the
+        same name. The factory pushes its branches to the target itself, so a PR
+        is its own only where GitHub says outright that the head is not in another
+        repository. With `base`, one offered to a different branch is passed over
+        too: GitHub allows one open PR for each pair, so a new one can be opened.
+        """
         payload = self._run_json("pr", "list", "--head", head, "--state", "open",
-                                 "--json", "number,url")
+                                 "--limit", str(_LOOKUP_LIMIT), "--json", _LOOKUP_FIELDS)
         for entry in payload:
-            if not isinstance(entry, dict):
+            if not isinstance(entry, dict) or entry.get("isCrossRepository") is not False:
+                continue
+            if base is not None and entry.get("baseRefName") != base:
                 continue
             number = entry.get("number")
             url = entry.get("url")
@@ -380,7 +411,9 @@ class GhClient:
             )
         return CreatedPr(number=number, url=url)
 
-    def enqueue_pr(self, pr_number: int, *, merge_method: str) -> None:
+    def enqueue_pr(
+        self, pr_number: int, *, merge_method: str, head_sha: str | None = None
+    ) -> None:
         """Enqueue the PR through GitHub's merge queue (FR-002).
 
         This is the factory's *only* merge invocation — `--auto`, never a direct
@@ -390,8 +423,12 @@ class GhClient:
         merge queue", proved live 2026-08-07 by the queue canary. The
         `merge_method` from `LandingConfig` stays as the operator's declared
         intent, which must match the queue's own configuration.
+
+        `head_sha` is the commit the factory pushed. GitHub then refuses a PR that
+        holds any other.
         """
-        self._run("pr", "merge", str(pr_number), "--auto")
+        pinned = ("--match-head-commit", head_sha) if head_sha else ()
+        self._run("pr", "merge", str(pr_number), "--auto", *pinned)
 
     def poll_pr(self, pr_number: int) -> PrSnapshot:
         """Read the PR, resolving requiredness and an absent arm only as needed.
@@ -529,37 +566,44 @@ class GhClient:
         `unless_queued` only disarms. A PR found in the queue, on either read, is
         left there and `True` says so: taking it out would cost it its place.
         """
-        node_id, queued, armed = self._held_pr_observation(pr_number)
-        if armed and not queued:
+        held = self.held_pr(pr_number)
+        if held.armed and not held.queued:
             self.disable_auto_merge(pr_number)
-            node_id, queued, _ = self._held_pr_observation(pr_number)
-        if queued and not unless_queued:
+            held = self.held_pr(pr_number)
+        if held.queued and not unless_queued:
             self._graphql_reading(
-                "dequeue", "-f", f"id={node_id}", "-f", f"query={_DEQUEUE_PR_MUTATION}"
+                "dequeue", "-f", f"id={held.node_id}", "-f", f"query={_DEQUEUE_PR_MUTATION}"
             )
-            queued = False
-        return queued
+            return False
+        return held.queued
 
     def disable_auto_merge(self, pr_number: int) -> None:
         """Disarm auto-merge. No effect on a queued PR: `withdraw_pr` is the way out."""
         self._run("pr", "merge", str(pr_number), "--disable-auto")
 
-    def _held_pr_observation(self, pr_number: int) -> tuple[str, bool, bool]:
-        """The PR's node id, whether it is queued, and whether it is armed."""
+    def held_pr(self, pr_number: int) -> HeldPr:
+        """Whether GitHub means to merge this PR, and which commit it holds."""
         data = self._graphql_reading(
-            "withdraw", "-F", "owner={owner}", "-F", "name={repo}",
+            "merge request", "-F", "owner={owner}", "-F", "name={repo}",
             "-F", f"number={pr_number}", "-f", f"query={_HELD_PR_QUERY}",
         )
         try:
             pr = data["repository"]["pullRequest"]
             if pr is None:
-                raise GhError(GH_NOT_FOUND, f"withdraw: PR {pr_number} not found")
+                raise GhError(GH_NOT_FOUND, f"merge request: PR {pr_number} not found")
             node_id, state, queued = pr["id"], pr["state"], pr["isInMergeQueue"]
             armed = pr["autoMergeRequest"] is not None
         except (KeyError, TypeError) as error:
-            raise GhError(GH_REFUSED, f"withdraw: incomplete PR reading: {error}") from error
+            raise GhError(
+                GH_REFUSED, f"merge request: incomplete PR reading: {error}"
+            ) from error
         is_open = state == "OPEN"
-        return str(node_id), is_open and queued is True, is_open and armed
+        return HeldPr(
+            node_id=str(node_id),
+            head_sha=str(pr.get("headRefOid") or ""),
+            queued=is_open and queued is True,
+            armed=is_open and armed,
+        )
 
     def _graphql_reading(self, what: str, *fields: str) -> dict[str, Any]:
         """One GraphQL call's `data`, or a refusal: an error is never a reading."""

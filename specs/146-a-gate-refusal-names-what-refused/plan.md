@@ -137,95 +137,6 @@ It is called from `factory/notify/messages.py:529` — `_render_attempt`, which
 quotes a non-PASS gate's tail beneath it at `factory/notify/messages.py:536` —
 `_render_attempt`.
 
-**The manifest refuses repetition today, twice over.**
-`factory/verify/factory_yaml.py:328` — `_read_gates` requires each gate value to
-be a non-empty command string — there is no object form on which a count could
-hang — and `factory/verify/factory_yaml.py:269` — `_reject_unknown_keys` refuses
-any top-level key outside the version's known set, choosing it at
-`factory/verify/factory_yaml.py:270` — `_reject_unknown_keys`. The new key goes
-in `_V2_TOP_LEVEL_KEYS` (`factory/verify/factory_yaml.py:134`) and nowhere else
-(trap 2).
-
-**The reader to copy is `timeouts:`, field for field.**
-`factory/verify/factory_yaml.py:397` — `_read_timeouts` is the exact shape FR-016
-and FR-017 want — sparse, gate-keyed, and cross-checked against the declared
-gates:
-
-```python
-    for name, seconds in timeouts.items():
-        if name not in gates:
-            raise FactoryConfigError(
-                "timeouts",
-                f"sets a timeout for {name!r}, which this manifest does not "
-                f"declare as a gate; declared gates are {_names(gates)}",
-                source=source,
-            )
-        if type(seconds) is not int or seconds <= 0:
-```
-
-Note `type(seconds) is not int` rather than `isinstance`: YAML spells booleans
-`true`, and `isinstance(True, int)` is true, so a loose check would read
-`runs: {test: true}` as a declaration. It is called from the reader list at
-`factory/verify/factory_yaml.py:216`, which is where the new reader belongs, and
-`FactoryConfig` is at `factory/verify/models.py:291` — `FactoryConfig` with
-`gates` at `factory/verify/models.py:310` — `FactoryConfig`.
-
-**The runners are near-identical twins, both iterate a mapping, and both already
-take an optional gate-keyed view of exactly the shape US3 needs.**
-`factory/verify/gates.py:1416` — `_run_gate_list` declares
-`writes_view: Mapping[str, bool] | None = None` at
-`factory/verify/gates.py:1421` — `_run_gate_list` and loops at
-`factory/verify/gates.py:1447` — `_run_gate_list`;
-`factory/verify/gates.py:1467` — `_run_gate_list_from_config` reads the same fact
-off the config object at `factory/verify/gates.py:1480` —
-`_run_gate_list_from_config` and loops at
-`factory/verify/gates.py:1491` — `_run_gate_list_from_config`:
-
-```python
-    # `getattr` rather than an attribute read: this runner is also handed
-    # config objects a caller built, and a shape that predates 084 declares
-    # nothing rather than failing here.
-    declared = dict(getattr(config, "writes", None) or {})
-```
-
-That comment is why US3 can land before US4 without a manifest key existing:
-the config-driven runner reads its repetition view the same defensive way, so a
-`FactoryConfig` that predates US4 declares nothing rather than raising.
-Repetition is a loop *inside* one entry — a mapping cannot hold one name twice —
-and both bodies call `_run_watched`, which is where the snapshot chain lives
-(trap 10).
-
-**Which runner a repository takes is decided by whether its worktree carries a
-parser**, at `factory/verify/gates.py:1289` — `run_gates`, and the accepted shape
-carries three fields (`factory/verify/gates.py:205` — `_AcceptedConfig`) whose
-docstring is the warning trap 1 repeats:
-
-```python
-    "The subset the runner consumes" is the whole hazard: a field the manifest
-    parser reads and the parser CLI emits still arrives here as nothing unless
-    it is named. `writes` is carried for that reason (084 FR-012) — the runner
-    this shape feeds is the one a worktree carrying its own parser selects,
-    which is every Ergane node, so a declaration that stopped at
-    `FactoryConfig` would be parsed, stored, emitted and never read.
-```
-
-The emitter needs no edit: `factory/verify/factory_yaml.py:1129` — `_main` prints
-`json.dumps(dataclasses.asdict(config))` at
-`factory/verify/factory_yaml.py:1152` — `_main`, which carries every field of
-`FactoryConfig` automatically. The reader does:
-`factory/verify/gates.py:1045` — `_interpret_candidate` picks three keys by name
-at `factory/verify/gates.py:1076` — `_interpret_candidate` and drops the rest.
-And the hand-off does: `factory/verify/gates.py:1292` — `run_gates` lifts
-`writes_view` off the acceptance and `factory/verify/gates.py:1298` — `run_gates`
-passes it on. 084's own SC-011 is that mutation: delete that one argument and
-eleven of its twelve tests still pass.
-
-**The near miss with the right name.** The `gate_contradictions` column at
-`factory/verify/store.py:241`, migrated at `factory/verify/store.py:622`, belongs
-to `factory/verify/models.py:706` — `detect_gate_contradictions`, which matches
-judge findings against gates *this attempt* recorded PASS. Judge-versus-
-measurement inside one execution. Reuse its shape, never its column (trap 8).
-
 **The verdict this spec may not move** is
 `factory/verify/models.py:950` — `gates_passed`, an `all(...)` over statuses,
 composed from `factory/verify/models.py:73` — `GateStatus` (five members) and
@@ -233,35 +144,7 @@ composed from `factory/verify/models.py:73` — `GateStatus` (five members) and
 
 ## Traps
 
-**Trap 1 — The candidate-parser path is the one every Ergane node takes, and it
-carries only the fields it names.** FR-019. `factory/verify/gates.py:1289` —
-`run_gates` selects the candidate path when `<worktree>/factory/verify/
-factory_yaml.py` exists, which is true of every node this factory dispatches
-against itself. The emitter is automatic, which is exactly what makes this trap
-expensive: an implementer adds `runs` to `FactoryConfig`, sees `asdict` carry it
-into the protocol JSON, reasons that the protocol is generic, and stops. It is
-not generic. `factory/verify/gates.py:1076` — `_interpret_candidate` reads
-`gates`, `timeouts` and `writes` by name and discards everything else, and
-`factory/verify/gates.py:205` — `_AcceptedConfig` declares exactly those three.
-There is a second, quieter half: even a field the interpreter accepts is inert
-unless `factory/verify/gates.py:1298` — `run_gates` passes it on, which is 084's
-own SC-011 mutation — remove that argument and eleven of twelve tests stay green.
-The declaration would then be parsed, refused-on-v1, stored, emitted and never
-read. US4-S4 exists to make a test that only drives the in-process configuration
-insufficient.
-
-**Trap 2 — Register `runs:` in `_V2_TOP_LEVEL_KEYS` only, and the reader you are
-copying registers its key in the other tuple.** FR-018.
-`factory/verify/factory_yaml.py:270` — `_reject_unknown_keys` picks the known-set
-by version. `timeouts` — whose reader is the model for FR-016 — lives in
-`_TOP_LEVEL_KEYS` (`factory/verify/factory_yaml.py:109`), the **v1** list, so
-copying the pattern wholesale widens v1, and every other US4 test still passes
-because only US4-S3's paired test asserts the v1 refusal. Registering it anywhere
-else costs more than FR-018: `_KNOWN_KEYS` (`factory/cli/init.py:511`) is
-literally `_V2_TOP_LEVEL_KEYS`, so the right tuple makes `ergane init` carry the
-key forward and rewrite it with **no edit to `factory/cli/init.py` at all**, and
-any other tuple makes `ergane init` refuse every manifest that declares it. That
-is 120's defect reproduced from the other side.
+Traps 1, 2 and 8 to 12 were about repeat runs and went to spec 316 with that work.
 
 **Trap 3 — Parse the recorded tail, never `outcome.output`.** FR-003, US1-S4. The
 untruncated output is not evidence; nothing keeps it. The row keeps
@@ -315,62 +198,6 @@ an operator most wants an answer. And the field must be **defaulted**:
 history recorded before it, which presents as `ergane build status` degrading to
 a query refusal rather than as a test failure.
 
-**Trap 8 — `gate_contradictions` is the near miss with the right name; reuse the
-shape, not the column.** FR-013. The column at `factory/verify/store.py:241` and
-its migration at `factory/verify/store.py:622` are 116-US3's, and
-`factory/verify/models.py:706` — `detect_gate_contradictions` fills it with
-judge-versus-measurement disagreements inside one execution. Writing this spec's
-execution-versus-execution disagreement into the same column makes two different
-facts indistinguishable in the store and corrupts 116's own reading of it. The
-disagreement is two defaulted fields on `GateResult`, serialised through
-`factory/verify/store.py:1091` — `_gate_to_dict`. No schema migration is needed
-and none should be written.
-
-**Trap 9 — Do not make a disagreement fail a passing gate.** FR-015.
-`factory/verify/models.py:950` — `gates_passed` is an `all(...)` over statuses and
-must stay one. The temptation is to make the disagreement "count" by failing a
-PASS row that disagreed — and the arithmetic says that edit buys nothing:
-disagreement means more than one distinct status across executions, so at least
-one execution was non-PASS, so the reported row is already non-PASS under FR-012.
-The edit therefore changes nothing this spec wants and silently changes what PASS
-means for `noop_gate` and `CONFIG_ERROR` rows it is not about.
-
-**Trap 10 — The snapshot chain must be threaded through the repeated
-executions.** FR-011, FR-012. `factory/verify/gates.py:1511` — `_run_watched`
-takes a `before` snapshot and returns the `after` so it becomes the next gate's
-`before`: "N gates cost N+1 snapshots, not 2N, and every path is attributed to
-exactly one gate." A repetition loop that passes the same `before` to every
-execution re-attributes everything the first execution wrote to the second, and a
-gate that legitimately writes will look like it wrote twice as much and be
-demoted to `DIRTIED_WORKTREE` on a run it did not dirty. Thread the returned
-snapshot through the executions the way the outer loop already threads it through
-gates.
-
-**Trap 11 — Do not run every gate twice by default, and do not make repetition a
-repository-wide switch.** FR-014, US3-S4. The reporter refused default repetition
-in the ledger row itself — "This is not an argument for running every gate N
-times" — and the cost is not hypothetical: the boundary gate's suite is this
-repository's slowest, and doubling it doubles every attempt's wall clock for
-every node. The view is sparse and gate-keyed for the same reason
-`factory/verify/factory_yaml.py:431` — `_read_writes` is: "a key with one
-position would let a repo turn off the whole check by naming a gate at all".
-US3-S4 is the control a diff changing the default cannot pass.
-
-**Trap 12 — The implementing node may not declare `runs:` in this repository's
-own `ergane.yaml`, because the worker's parser predates the landing.** FR-016,
-FR-018, US4. The config gate parses a node's manifest with the **worker's**
-installed parser, not the worktree's, so a story that adds its own new key to
-`ergane.yaml` is rejected at `CONFIG_ERROR` in 0.0s before any gate command runs.
-`ergane.yaml:49-53` says so in the file itself, about the last key that tried it:
-"a story that adds this key to its own manifest is rejected at CONFIG_ERROR in
-0.0s before any gate command runs. 020's US1 died four times proving it." The
-temptation here is unusually strong, because the obvious way to demonstrate
-repetition is to declare it and watch. Do not. Every manifest US4 exercises is a
-test fixture or a scripted candidate document written under `tmp_path`; the
-repository's own `ergane.yaml` is not touched by any task in this spec, and the
-operator step that declares the key runs against a scratch repository after the
-worker has been restarted on the landed code.
-
 **Trap 13 — A bubblewrap-guarded test proves nothing on the host the gate runs
 on.** FR-003, US1-S6. This tree's convention guards every bwrap-driving test with
 `@pytest.mark.skipif(not BWRAP_PRESENT, ...)` — the flag is defined at
@@ -389,17 +216,8 @@ The bound is measured, not assumed. `DIFF_REFUSAL_THRESHOLD` is
 `DIFF_INPUT_LIMIT` at `factory/verify/diffbounds.py:66`, which is 64 KiB at
 `factory/verify/diffbounds.py:47`, and this repository's `ergane.yaml` declares no
 `diff_refusal_bytes`, so 65,536 bytes is what a story here is refused unjudged
-above (D-050). The calibration is the nearest landed analogue: **084-US3
-(`d4a1406`) did this spec's exact schema path** — a new top-level manifest key,
-its reader, the `FactoryConfig` field, `_AcceptedConfig`, `_interpret_candidate`,
-both gate-list runners, the store codec and a `_gate_line` marker — and its diff
-measured **49,371 bytes** at five acceptance scenarios, four FRs and twelve tasks,
-of which 401 lines were one test module and 193 lines were the pasted evidence
-file. That is 75% of the threshold for strictly less work than the old US3 carried
-at ten scenarios, which is why it was split. Two more recent landings bracket it:
-057-US4 (`1027a05`) landed at 63,932 bytes on five scenarios, and 126-US3
-(`94c8cd8`) at 32,059 on four. Nothing in the recent corpus carries ten scenarios
-in one node.
+above (D-050). Two landings bracket these stories: 057-US4 (`1027a05`) at 63,932
+bytes on five scenarios, and 126-US3 (`94c8cd8`) at 32,059 on four.
 
 US1 touches `factory/verify/models.py` (one defaulted field plus its docstring
 paragraph on `GateResult`), `factory/verify/gates.py` (one call in `_to_result`),
@@ -414,35 +232,10 @@ US2 touches `factory/verify/models.py` (one defaulted field on `AttemptRecord`),
 three call sites), `factory/notify/messages.py` (one marker in `_gate_line`), and
 the module US1 created gains the shared derivation. Its tests are one new module
 plus an addition to the existing message-rendering tests. Seven scenarios, five
-FRs, twelve tasks; the smallest production diff of the four.
+FRs, twelve tasks; the smaller production diff of the two.
 
-US3 touches `factory/verify/gates.py` (the repetition loop, the optional view on
-`_run_gate_list`, the defensive `getattr` in `_run_gate_list_from_config`),
-`factory/verify/models.py` (two defaulted fields on `GateResult`) and
-`factory/verify/store.py` (two lines in each codec) — **three production files, no
-manifest surface at all**. Its tests are one new module driving both runners with
-a scripted executor. Six scenarios, five FRs, ten tasks. Against 084-US3's five
-files and 49,371 bytes this is the smaller half by production surface, and its
-pasted evidence is one invocation-count table rather than a transcript.
-
-US4 touches `factory/verify/factory_yaml.py` (one tuple entry, one reader, one
-call in the reader list), `factory/verify/models.py` (one field on
-`FactoryConfig`), `factory/verify/gates.py` (the protocol shape, the interpreter
-and the `run_gates` hand-off), `factory/workgraph/prompt.py` and
-`factory/notify/messages.py` (one marker each). Its tests are additions to
-`tests/test_factory_yaml.py` for the schema half plus one new module driving the
-candidate path. Five scenarios, five FRs, ten tasks — the same scenario count and
-a comparable file count to 084-US3, which is the point of the split: US4 is that
-landed story's size, not twice it, and its pasted evidence is one rendered attempt
-block beside one rendered gate line.
-
-No two stories are independent of each other on `factory/verify/models.py`,
-`factory/verify/gates.py` or `factory/verify/store.py`, which is why the Work
-Graph is a chain rather than a fan. The pair sharing the fewest production files
-is US2 and US3: `factory/verify/models.py` alone, and in different classes
-(`AttemptRecord` against `GateResult`). US1 and US4 share
-`factory/verify/gates.py` but no function within it — US1 edits `_to_result`, US4
-edits `_interpret_candidate` and `run_gates`.
+The two stories share `factory/verify/models.py` and the module US1 creates, which
+is why US2 waits for US1 to merge.
 
 ## Verification the operator will run, independent of the gate
 
@@ -458,24 +251,6 @@ runtime evidence must be committed as pasted output. Beyond that:
    a shell script that exits 1 with prose. The status must still name the gate and
    its status and say the check names were not recognised, and the recorded tail
    must be unchanged from what the command printed.
-3. **On a scratch repository, and only after the worker has been restarted on the
-   landed code** — trap 12: a `runs:` key in this repository's own `ergane.yaml`
-   is refused at `CONFIG_ERROR` in 0.0s by the worker's older parser, which is how
-   020's US1 died four times. Add `runs: {<that gate>: 3}` to the scratch
-   repository's manifest and dispatch again with the test passing. Confirm from
-   the gate's own output that the command ran three times and that the node's
-   evidence carries one result for that gate.
-4. Make the test fail exactly once in three by keying it on an external file the
-   test itself rewrites, dispatch, and confirm the recorded row reports the
-   failing execution, records three executions, and records a disagreement — and
-   that the escalation message and the next attempt's prompt both say so.
-5. Remove the `runs:` key and dispatch once more. Every gate must run exactly
-   once and every row must record one execution and no disagreement — the control
-   for trap 11.
-6. Run `ergane init --check` against the scratch repository from step 3, confirm
-   it does not refuse, then run `ergane init` and confirm the rewritten manifest
-   still carries the `runs:` block. That is trap 2's falsifiable half: a key in the
-   wrong tuple makes this step fail loudly.
 
 Step 1 is the falsifiable test of the whole spec: it is the 2026-08-25 reading,
 run forwards, with an answer where the ledger row recorded a blank.

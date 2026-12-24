@@ -344,21 +344,23 @@ def test_floor_counts_every_listed_workflow_and_marks_the_listing_limit(brief, e
     assert sum(argv[1:3] == ["workflow", "list"] for argv, _ in calls) == 1
 
 
-@pytest.mark.parametrize("count", [0, 20, 200])
+@pytest.mark.parametrize("count", [0, 20, 1000])
 def test_prs_count_all_open_rows_and_mark_the_listing_limit(brief, count):
     prs = [{"number": i, "title": f"PR {i}", "isDraft": False, "mergeStateStatus": "CLEAN",
-            "updatedAt": stamp(10 + i)} for i in range(count)]
+            "updatedAt": stamp(10 + i), "isCrossRepository": False} for i in range(count)]
 
     def run(argv, **kwargs):
         assert argv[:4] == ["gh", "pr", "list", "--state"]
-        assert argv[4] == "open" and argv[argv.index("--limit") + 1] == "200"
+        assert argv[4] == "open" and argv[argv.index("--limit") + 1] == "1000"
         return json.dumps(prs)
 
     brief["run"] = run
     body = brief["live_sources"]["pull_requests"]()
-    number = "200+" if count == 200 else str(count)
+    number = "1000+" if count == 1000 else str(count)
     assert body.splitlines()[0] == (
-        f"{number} open; all: gh pr list --state open --limit 1000. "
+        f"{number} open; all: gh pr list --state open --limit 1000 "
+        "--json number,title,isCrossRepository "
+        "--jq '.[]|select(.isCrossRepository==false)|[.number,.title]|@tsv'. "
         "Touched in the last 30 days, newest first:"
     )
     assert len(body.splitlines()[1:]) == min(count, 10)

@@ -3488,6 +3488,46 @@ would not have refused any recent story.
 
 **Number**: D-131 was reserved for this fix during the bug bash.
 
+## D-132 · A gateway judge's declared fallback scores when the judge cannot (decided)
+
+**Date**: 2026-12-24
+
+**Source**: The 2026-12-23 bug bash, under the operator's general instruction to
+fix the open bugs. The operator has not ruled on this entry individually.
+
+**Decision**: This extends D-100's fallback rule, which covered a subscription
+judge only, to a judge that scores through the gateway. When the first scoring
+call of an attempt ends in an outage, and the entry declares a `fallback`, that
+model scores the attempt in a scoring job of its own, with its own key, retries
+and re-asks. An outage here is what the scoring activity would retry: a gateway
+or model that refuses, times out, or cuts its reply off, once those retries are
+spent.
+
+- It is as loud as D-100's. The verdict names the model that scored and why the
+  first could not, the story's status line says so, and the worker logs a warning.
+- Actual agreement is still required. A fallback that fails the work fails it, and
+  one that is unavailable too leaves the attempt held under D-124. So does one that
+  could not be asked: a gateway that is down issues it no key, and the page says so.
+- `fallback: null` still means none: the outage is held for the operator. A fallback
+  that names the judge's own model means none as well, because the same model would
+  be asked twice.
+
+Unchanged:
+- a judge that answered is never second-guessed, so a FAIL, a RETRY and an outage
+  on a re-ask start no fallback;
+- an unreadable judge starts none either (D-130), nor does a missing key or a
+  refused readiness check;
+- the complete-input path asks the one model its grant names;
+- an epic that had already met such an outage before this shipped keeps the old
+  answer for the rest of its run, because its history has to replay.
+
+**Why**: The registry accepted the field on a gateway judge, the install interview
+asked for it, and nothing used it. The judge's key was even issued for both
+models. An operator who had declared one saw every story held on an outage the
+declared model could have scored through.
+
+**Number**: D-132 was reserved for this fix during the bug bash.
+
 ## D-133 · The worktree's manifest parser runs in the gate sandbox or not at all (decided)
 
 **Date**: 2026-12-23
@@ -3676,6 +3716,57 @@ that refreshes a copy of the operator's login can sign the operator out, and
 nothing takes the refreshed copy back. No deployed worker relied on the fallback:
 each one declares an owner.
 
+## D-138 · A judge outage holds a landing's recovery and a handed-back branch too (decided)
+
+**Date**: 2026-12-23
+
+**Source**: Bryan, 2026-12-23, choosing the first of three options for the finding
+`verify/an-outage-of-the-judge-is-acceptable-degradation-on-one-code-path-and-a-story-failure-on-the-other`:
+hold the story there too.
+
+**Decision**: A judge that cannot score holds the work wherever it was asked. When
+that happens in a landing's recovery, or for a branch an operator handed back, the
+attempt waits on the hold D-124 gave the retry ladder: the same page, the same four
+answers, the same three re-scores on silence and then a paused epic.
+- A landing's recovery is charged one cycle when it starts, and every re-score
+  belongs to that cycle. A `PASS` sends the same pull request back to the queue. A
+  judge that answers `FAIL` spends the cycle, as before.
+- `KILL` and `KILL_EPIC` on the hold end the landing, or the handed-back branch, and
+  no second page follows.
+- The rejected pull request can still merge while the work is held. It is read before
+  each page, while a page is open, before silence pauses the epic and before each
+  re-score. Once it has merged the hold ends and the story is `MERGED`; what a press
+  said about the epic still applies. While the epic is paused nobody reads it, so a
+  merge then is seen when the epic is resumed.
+
+This replaces two clauses of D-124: the one that left external completion and landing
+recovery to spec 194's US4, and the one under "Unchanged" that let those two keep
+their own failure handling and spend a recovery cycle on an outage. It replaces
+D-130's clause about the same two callers as well, so an unreadable judge holds there
+too. 194 keeps its quiet-retry window and its capacity rule, and is re-refined against
+this entry before it dispatches.
+
+Unchanged:
+- the ladder's hold, its limits and its page;
+- the complete-input pipeline, which cannot be scored again under a new invocation
+  and still fails on an outage;
+- a run that met such an outage before this change replays as it went.
+
+**Not chosen**: giving the recovery cycle back and offering `RETRY`, which would have
+built the recovery a second time; and only saying on the page that the judge was down,
+which would have left the story to end for it.
+
+**What it gives up**: a held recovery keeps its execution slot, as a held attempt does,
+and its pull request waits while the target branch moves on.
+
+**Why**: The same outage used to mean two things. On the ladder it held the story and
+asked. In a landing's recovery it counted as the story's failure: the recovery cycle
+was spent, and with the default of one cycle the page offered no `RETRY` and ended the
+story after an hour of silence. A handed-back branch was killed with no page. Neither
+story had done anything wrong, and both had passed their gates.
+
+**Number**: D-138 was reserved for this decision during the 2026-12-23 bug bash.
+
 ## D-139 · A repository may leave the changed lines of its generated files out of the review (decided)
 
 **Date**: 2026-12-24
@@ -3767,3 +3858,39 @@ declares more. No code held the interim rule and the declared settings
 contradicted it, so this entry makes the record say what the factory does.
 
 **Number**: D-140 was reserved for this decision during the 2026-12-23 bug bash.
+
+## D-141 · A Codex subscription builder may build any target (decided)
+
+**Date**: 2026-12-24
+
+**Source**: Bryan, 2026-12-24, in his words: "override the codex builder limitation.
+that rule makes no sense anyways. just remove the rule overall."
+
+**Decision**: Constitution Principle XI is amended (2.25.0). The rule that limited the
+standing Codex/subscription builder route to named repositories is removed, with the
+condition that `bryantharpeorg/ergane` be private. A Codex persona on the subscription
+route builds any target Ergane is set up to build. The workflow no longer checks the
+target's name, visibility or ownership before it hands a builder the credential owner.
+
+This replaces, for builders on this route:
+- D-077's "the exact organization-owned private `bryantharpeorg/ergane`" and its "no
+  other target";
+- D-080's list of two targets and its ownership check;
+- D-082's and D-080's "`bryantharpeorg/ergane` still requires observed private
+  visibility".
+
+Unchanged:
+- only the worker's declared, dedicated owner is used, and a launch with none is
+  refused (D-137); the operator's interactive login is never reused;
+- the verification ladder is the budget, and a launch allowance is an opt-in cap;
+- deterministic gates, the independent judge, native merge-group checks and protected
+  landing;
+- agents read only merged content: a node's worktree, spec and standards come from the
+  target's landing branch, never from an open pull request, an issue or a fork;
+- D-057's PaperPelican cell, for a run that must never land, and every scorer rule.
+
+**Why**: The Ergane repository becomes public on this date, and the rule would have
+refused every Codex builder on it. The same rule had already needed an exception for
+plate-solver. What it was meant to do, which is to keep content nobody reviewed away from
+a run that holds the subscription login, is done by agents reading only merged content,
+whatever the repository's visibility.

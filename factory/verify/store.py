@@ -1447,6 +1447,7 @@ def _judge_to_dict(judge: JudgeVerdict) -> dict[str, Any]:
         "gates_shown": judge.gates_shown,
         "fallback_reason": judge.fallback_reason,
         "subscription_outage": judge.subscription_outage,
+        "gateway_outage": judge.gateway_outage,
     }
 
 
@@ -1473,6 +1474,7 @@ def _judge_from_dict(data: dict[str, Any]) -> JudgeVerdict:
         gates_shown=bool(data.get("gates_shown", False)),
         fallback_reason=data.get("fallback_reason"),
         subscription_outage=bool(data.get("subscription_outage", False)),
+        gateway_outage=bool(data.get("gateway_outage", False)),
     )
 
 

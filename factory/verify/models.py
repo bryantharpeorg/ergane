@@ -539,6 +539,10 @@ class FactoryConfig:
     #: today's behaviour exactly: collect nothing, and change no gate verdict.
     artifacts: tuple[ArtifactDeclaration, ...] = ()
     packet_policy: PacketPolicy = field(default_factory=PacketPolicy)
+    #: The landing dials this repository declares, by `LandingConfig` field name.
+    #: Only the ones it wrote: the rest are the defaults', and `ergane build
+    #: status` tells the two apart.
+    landing: dict[str, int | str] = field(default_factory=dict)
     slice_contention: str = "advise"
     #: The committed files a tool writes, such as a lockfile, as path patterns
     #: (D-139). Their changes are listed for the judge and never shown or counted.
@@ -889,6 +893,10 @@ class JudgeVerdict:
     #: True only for an UNAVAILABLE subscription transport outage, never for
     #: gateway unavailability or a refusal of the scorer's isolation contract.
     subscription_outage: bool = False
+    #: True only for an UNAVAILABLE gateway judge that a later try could have
+    #: reached. No key, a readiness refusal and an unreadable last reply (D-130)
+    #: are not: those are never retried, and no other model is asked (D-132).
+    gateway_outage: bool = False
 
 
 # Gate contradictions (116-US2) ----------------------------------------------

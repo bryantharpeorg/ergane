@@ -169,8 +169,9 @@ _distribution_version = importlib.metadata.version
 
 #: The bare names the compose `environment:` passes through, in the reference's
 #: order — compose resolves an `=`-less entry from the `.env` beside it (R5).
+#: Never `PATH`: the image's own leads to the interpreter that has the factory's
+#: dependencies, and with a host's in its place the engine exits as it starts.
 REFERENCE_ENVIRONMENT_NAMES: tuple[str, ...] = (
-    "PATH",
     "LANG",
     "TERM",
     "HOME",
@@ -199,8 +200,25 @@ CLAUDE_TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"
 #: The registry's name for the runner that reads it.
 _CLAUDE_RUNNER = "claude-code"
 
+#: The runtime root and the three databases an attempt is recorded in, by the
+#: variable that names each and its path beneath the root. The root does not move
+#: the databases: each resolver reads its own variable, and unset falls back to a
+#: path under the working directory, which in the engine is the image's own layer.
+STORE_FILES: dict[str, str] = {
+    "ERGANE_ROOT": "",
+    "ERGANE_VERIFICATION_DB_PATH": "verification.db",
+    "ERGANE_LEDGER_PATH": "ledger.db",
+    "ERGANE_ATTESTATION_DB": "attestation.db",
+}
+
+#: The runtime root's directory under the state root. Not `runtime`, where a native
+#: worker's shared stores are: two tiers that build one spec write the same usage
+#: keys, and the later row replaces the earlier.
+RUNTIME_DIRNAME = "engine-runtime"
+
 #: What the operational project adds, additively: a `.env` value reaches the
-#: engine only if declared here — trap 3's registry pin and R6's database pin.
+#: engine only if declared here — trap 3's registry pin, R6's database pin and
+#: the stores.
 #: The Claude token is the exception that has no `.env` value: it is a credential,
 #: so only its name is written and Compose reads it from the operator's shell. No
 #: login file is mounted, which makes the token the engine's one way to run a
@@ -208,6 +226,7 @@ _CLAUDE_RUNNER = "claude-code"
 _OPERATIONAL_ENVIRONMENT_NAMES: tuple[str, ...] = (
     "ERGANE_PERSONAS_PATH",
     "ERGANE_TEMPORAL_DB_FILENAME",
+    *STORE_FILES,
     CLAUDE_TOKEN_ENV,
 )
 
@@ -246,7 +265,7 @@ def derived_environment_names() -> set[str]:
     env_names.update(
         {"ERGANE_STATE_HOME", "FACTORY_STATE_HOME", "ERGANE_CONFIG_PATH", "FACTORY_CONFIG_PATH"}
     )
-    env_names.update({"PATH", "LANG", "TERM", "HOME"})
+    env_names.update({"LANG", "TERM", "HOME"})
     return env_names
 
 
@@ -486,6 +505,53 @@ def _engine_image_reference(source: str, version: str) -> str:
     )
 
 
+#: What an operator's own image may be called: nothing YAML or Compose's `$`
+#: interpolation would read as something else.
+_IMAGE_REFERENCE = re.compile(r"[a-z0-9][A-Za-z0-9._/:@-]*")
+
+
+def split_image_reference(reference: str) -> tuple[str, str]:
+    """`(repository, tag)`, the tag empty where there is none. No digest."""
+    path, slash, last = reference.partition("@")[0].rpartition("/")
+    name, _, tag = last.partition(":")
+    return f"{path}{slash}{name}", tag
+
+
+def is_own_image(reference: str) -> bool:
+    """Whether an image is one the operator made, not one Ergane builds or publishes."""
+    repository, _tag = split_image_reference(reference)
+    return repository not in (_IMAGE_REPOSITORY, _LOCAL_IMAGE_REPOSITORY)
+
+
+def own_image_refusal(reference: str) -> str | None:
+    """Why the engine cannot run this image, or `None` if it can.
+
+    The repository is the operator's to choose. The tag has to be the CLI's
+    version, because that is what an image extended from the engine's own says it
+    holds; the engine reports what it really holds once it is up.
+    """
+    if not _IMAGE_REFERENCE.fullmatch(reference):
+        return f"{reference!r} is not an image reference, such as team/ergane:1.2.3"
+    version = _engine_image_version()
+    repository, tag = split_image_reference(reference)
+    if repository == _IMAGE_REPOSITORY:
+        return (
+            f"{repository} is the name of the image Ergane publishes, which the next "
+            "install would not keep: it keeps only an image under another name. Give "
+            f"yours a name of its own, such as my-team/ergane:{version}"
+        )
+    if tag == version:
+        # The ordinary image is one Ergane builds, whoever asks for it.
+        return build_context_refusal() if repository == _LOCAL_IMAGE_REPOSITORY else None
+    return (
+        f"the engine image {reference} has "
+        f"{f'the tag {tag}' if tag else 'no tag'}, and this CLI is {version}: the "
+        f"tag has to be the CLI's version. Rebuild it from the engine image of "
+        f"{version}, then name the result: `ergane install --engine-image "
+        f"{repository}:{version}`"
+    )
+
+
 def build_context_refusal(install_root: Path | None = None) -> str | None:
     """Why this installation cannot build the engine image, or `None` if it can.
 
@@ -629,6 +695,7 @@ def resolve_project(
     home: Path | None = None,
     install_root: Path | None = None,
     image_source: str = IMAGE_SOURCE_LOCAL,
+    image: str | None = None,
     confinement: str = CONFINEMENT_PROFILE,
 ) -> ContainerProject:
     """Resolve the operational project for this host from confirmed answers.
@@ -639,6 +706,9 @@ def resolve_project(
     consent step decides it, and a declined or failed profile load is the whole
     of what makes an F project. The reference is unaffected by construction
     (trap 9) — it takes no parameters at all.
+
+    `image` is an image the operator built, which is run as it is: no build
+    stanza, and so no build context needed.
     """
     security_opt = _SECURITY_OPT_BY_CONFINEMENT.get(confinement)
     if security_opt is None:
@@ -652,8 +722,15 @@ def resolve_project(
     install_root = (
         resolve_layout().install_root if install_root is None else Path(install_root)
     )
-    build = _build_stanza(image_source, install_root)
-    image = _engine_image_reference(image_source, version)
+    ordinary = _engine_image_reference(image_source, version)
+    if image is None or image == ordinary:
+        build = _build_stanza(image_source, install_root)
+        image = ordinary
+    else:
+        build = None
+        refusal = own_image_refusal(image)
+        if refusal is not None:
+            raise OperatorError(refusal)
 
     home = Path.home() if home is None else Path(home)
     state_home = resolve_state_home()
@@ -693,6 +770,10 @@ def resolve_project(
             "ERGANE_TEMPORAL_DB_FILENAME",
             str(state_root / "temporal" / TEMPORAL_DB_NAME),
             ENV_PATH,
+        ),
+        *(
+            EnvAssignment(name, str(state_root / RUNTIME_DIRNAME / filename), ENV_PATH)
+            for name, filename in STORE_FILES.items()
         ),
         EnvAssignment("TEMPORAL_ADDRESS", ENGINE_TEMPORAL_ADDRESS),
         *(

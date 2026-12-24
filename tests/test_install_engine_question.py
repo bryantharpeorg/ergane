@@ -90,7 +90,7 @@ def acted(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
     """
     calls: list[Path] = []
 
-    def _acted(path: Path, _prompter: Any) -> int:
+    def _acted(path: Path, _prompter: Any, **_image: Any) -> int:
         calls.append(path)
         return 0
 
@@ -366,6 +366,54 @@ def test_asking_for_the_container_from_a_wheel_is_refused_before_anything_is_wri
     assert "publishes no engine container image" in run.stderr
     assert "from a checkout" in run.stderr
     assert "`systemd`" in run.stderr and "`none`" in run.stderr
+
+
+def test_an_install_from_a_wheel_can_run_an_image_the_operator_built(
+    wheel_install: Path,
+    walkthrough: Callable[..., tuple[Run, ScriptedPrompter]],
+    acted: list[Path],
+) -> None:
+    """Their image needs no checkout: there is nothing left to build."""
+    own = f"ergane-extended:{container_project._engine_image_version()}"
+
+    run, _prompter = walkthrough(_answers(), "--engine-image", own)
+
+    assert run.code == 0, run.stdout + run.stderr
+    assert len(acted) == 1
+
+
+@pytest.mark.parametrize(
+    ("flags", "said"),
+    [
+        (["--engine", ENGINE_SYSTEMD], "--engine=systemd"),
+        (["--non-interactive"], "--non-interactive"),
+        (["--from-file", "answers.toml"], "--from-file"),
+    ],
+)
+def test_an_engine_image_beside_a_flag_that_runs_no_container_is_refused(
+    flags: list[str],
+    said: str,
+    walkthrough: Callable[..., tuple[Run, ScriptedPrompter]],
+    config_path: Path,
+) -> None:
+    own = f"ergane-extended:{container_project._engine_image_version()}"
+
+    run, prompter = walkthrough([], "--engine-image", own, *flags)
+
+    assert run.code == EXIT_USER
+    assert "--engine-image" in run.stderr and said in run.stderr
+    assert prompter.asked == [] and not config_path.exists()
+
+
+def test_an_engine_image_with_the_wrong_tag_is_refused_before_the_first_question(
+    walkthrough: Callable[..., tuple[Run, ScriptedPrompter]],
+    config_path: Path,
+) -> None:
+    run, prompter = walkthrough([], "--engine-image", "ergane-extended:0.0.1")
+
+    assert run.code == EXIT_USER
+    assert "ergane-extended:0.0.1" in run.stderr
+    assert prompter.asked == [] and not config_path.exists()
 
 
 def test_a_missing_build_context_is_named_before_a_missing_daemon() -> None:

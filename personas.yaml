@@ -41,7 +41,11 @@
 # Fields per persona:
 #   agent          adapter name (D-018); "none" = deterministic persona, no key
 #   model          LiteLLM alias; required iff agent != "none", null iff "none"
-#   fallback       LiteLLM alias used on primary-model failure; optional (null)
+#                  An epic keeps the models it started with; an edit reaches the
+#                  next one, and `ergane build status` names both.
+#   fallback       LiteLLM alias used on primary-model failure; optional (null).
+#                  A judge's scores only an attempt the first model could not
+#                  score at all, and the attempt's status says that it did (D-132).
 #   skills         reserved and unused; parsed only for backward compatibility
 #   write_scope    worktree | docs | read  (drives component 2's diff exemption)
 #   needs_worktree whether the node runs against an isolated git worktree
@@ -49,11 +53,21 @@
 #                  null iff agent is "none". Edit these freely — they are the
 #                  operator's dial, and no timeout is hardcoded anywhere in the
 #                  code (FR-010). A node's `## Work Graph` override wins over
-#                  the value here when one is declared.
+#                  the value here when one is declared. For a gateway judge it is
+#                  how long one scoring request may take, held between 120 and 290
+#                  seconds: scoring has a quarter of an hour for its three tries.
 #   context_window model context-window tokens, optional. Declare only what the
 #                  operator knows; the adapter emits `CLAUDE_CODE_MAX_CONTEXT_TOKENS`
 #                  only when this is set, and an unset declaration keeps today's
 #                  behavior (FR-010). Forbidden on `agent: none`.
+#   max_output_tokens
+#                  the most tokens one reply may spend, thinking included; optional.
+#                  A Claude Code builder is given it as `CLAUDE_CODE_MAX_OUTPUT_TOKENS`
+#                  and a gateway judge sends it as `max_tokens` (16000 when omitted).
+#                  No other runner takes one. On a subscription judge it sizes the
+#                  replies of its gateway fallback alone. Forbidden on `agent: none`.
+#                  Update every worker and CLI that reads this file before you
+#                  declare it: an older one refuses the whole registry.
 #
 # `budget_usd` and `breach_policy` are intentionally absent — budget enforcement
 # is deferred to spec 004 and those fields return with it.

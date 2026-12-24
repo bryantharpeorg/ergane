@@ -187,6 +187,7 @@ def test_roadmap_dispatch_freezes_the_configured_rungs(tmp_path, monkeypatch) ->
         roadmap_activities, "load_loop_config", lambda repo: (config, ("gates",), 100)
     )
     monkeypatch.setattr(roadmap_activities, "load_packet_policy", lambda repo: PacketPolicy())
+    monkeypatch.setattr(roadmap_activities, "load_landing_dials", lambda repo: {})
     monkeypatch.setattr(roadmap_activities, "load_personas", lambda: REGISTRY)
     monkeypatch.setattr(roadmap_activities, "with_target_personas", lambda registry, repo: registry)
 

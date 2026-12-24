@@ -15,7 +15,6 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         bubblewrap \
         git \
-        gh \
         curl \
         ca-certificates \
         python3 \
@@ -25,6 +24,20 @@ RUN apt-get update \
 
 # bubblewrap must land at the path the adapter and the gate both pin.
 RUN test -f /usr/bin/bwrap
+
+# gh comes from GitHub's own repository. Ubuntu's is years older and does not
+# declare every field the landing poller asks for, so each landing from this
+# container failed on its first poll. The step after the ergane install below
+# asks this binary whether it does.
+RUN install -d -m 755 /etc/apt/keyrings \
+    && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+        -o /etc/apt/keyrings/githubcli-archive-keyring.gpg \
+    && chmod 644 /etc/apt/keyrings/githubcli-archive-keyring.gpg \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
+        > /etc/apt/sources.list.d/github-cli.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends gh \
+    && rm -rf /var/lib/apt/lists/*
 
 # Node.js is required by the agent toolchain; use the NodeSource LTS install.
 RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
@@ -50,6 +63,12 @@ RUN python3 -m venv .venv \
     && .venv/bin/pip install --no-cache-dir -e /opt/ergane \
     && .venv/bin/pip show ergane-cli >/dev/null \
     && .venv/bin/ergane --help >/dev/null
+
+# Fail the build on a `gh` that cannot answer the landing poller. Offline: it
+# reads the fields the binary declares, and the poller's own list of them.
+RUN .venv/bin/python -c "import sys; from factory.mergequeue import gh; \
+found = gh.inspect_forge_capability(); \
+sys.exit(None if found.condition == gh.FORGE_CAPABLE else found.detail)"
 
 # Runtime user: non-root, fixed uid for compose file ownership parity.
 #

@@ -320,6 +320,21 @@ def test_a_registry_with_no_subscription_persona_earns_no_notice(host: _Host) ->
     assert cp.subscription_notices(personas_path=host.personas_path, environ={}) == ()
 
 
+def test_no_shell_replaces_what_the_image_sets_for_itself(host: _Host) -> None:
+    """`PATH` was passed on. The image's own leads to the interpreter that has the
+    factory's dependencies, so on the host's the engine exited as it started."""
+    dockerfile = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
+    of_the_image = set(re.findall(r"^ENV (\w+)=", dockerfile, re.MULTILINE))
+    assert "PATH" in of_the_image
+
+    project = _project(host)
+    # `HOME` is the project's to choose, and it always does.
+    assert of_the_image & set(_service(project)["environment"]) == {"HOME"}
+    assert _env_map(project)["HOME"]
+    reference = yaml.safe_load(COMPOSE_REFERENCE.read_text(encoding="utf-8"))
+    assert "PATH" not in reference["services"]["ergane"]["environment"]
+
+
 def test_resolved_values_land_in_the_generated_env_file(host: _Host) -> None:
     project = _project(host)
     env_text = cp.render_env(project)
@@ -434,6 +449,41 @@ def test_env_pins_the_engines_own_temporal_database(host: _Host) -> None:
     assert any(Path(m.source) == host.state_root for m in project.mounts)
 
 
+def test_the_engine_records_verdicts_and_usage_on_a_mount(
+    host: _Host, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every store fell back to a path under the image's own working directory: a
+    recreate discarded it, and the host's commands answered from another tier's."""
+    from factory.activities import usage_activities, verify_activities
+    from factory.workgraph.worktree import resolve_factory_root
+
+    project = _project(host)
+    env = _env_map(project)
+    passed = _service(project)["environment"]
+    for name in (
+        "ERGANE_ROOT",
+        "ERGANE_VERIFICATION_DB_PATH",
+        "ERGANE_LEDGER_PATH",
+        "ERGANE_ATTESTATION_DB",
+    ):
+        assert name in passed, f"{name} never reaches the engine"
+        # The conftest exports the legacy names, which the engine is not given.
+        monkeypatch.delenv(name.replace("ERGANE_", "FACTORY_", 1), raising=False)
+        monkeypatch.setenv(name, env[name])
+
+    elsewhere = tmp_path / "opt" / "ergane"
+    elsewhere.mkdir(parents=True)
+    monkeypatch.chdir(elsewhere)
+
+    # Not `runtime`: the native tier keeps its own records there.
+    runtime = host.state_root / "engine-runtime"
+    assert verify_activities._store_path() == runtime / "verification.db"
+    assert usage_activities._ledger_path() == runtime / "ledger.db"
+    assert usage_activities._journal_path() == runtime / "attestation.db"
+    assert resolve_factory_root()[0] == runtime
+    assert any(runtime.is_relative_to(mount.target) for mount in project.mounts)
+
+
 # --- T014 [US2-S1] Trap 4: refuse what no mount covers ---
 
 
@@ -522,6 +572,62 @@ def test_registry_source_emits_an_image_only_and_local_source_adds_a_build(
     # Local is the default until 105 publishes the image.
     parameters = inspect.signature(cp.resolve_project).parameters
     assert parameters["image_source"].default == cp.IMAGE_SOURCE_LOCAL
+
+
+def test_an_operators_own_image_is_used_and_never_built(host: _Host) -> None:
+    """An extended image has another repository, so nothing could run one."""
+    version = cp._engine_image_version()
+    for own in (
+        f"registry.example:5000/team/ergane-extended:{version}",
+        f"ergane-extended:{version}@sha256:{'0' * 64}",
+    ):
+        # There is nothing to build, so an install from a wheel can use one too.
+        service = _service(_project(host, image=own, install_root=host.home))
+        assert service["image"] == own
+        assert "build" not in service
+
+    # Naming the image Ergane builds itself is asking for the ordinary project.
+    ordinary = _service(_project(host))
+    assert _service(_project(host, image=ordinary["image"])) == ordinary
+
+
+@pytest.mark.parametrize(
+    "own", ["ergane-extended:0.0.1", "ergane-extended", "registry.example:5000/ergane"]
+)
+def test_an_own_image_not_tagged_with_the_clis_version_is_refused(
+    host: _Host, own: str
+) -> None:
+    with pytest.raises(OperatorError) as error:
+        _project(host, image=own)
+    assert own in str(error.value)
+    assert f"{own.removesuffix(':0.0.1')}:{cp._engine_image_version()}" in str(error.value)
+
+
+def test_the_published_images_name_is_no_name_of_the_operators_own(
+    host: _Host,
+) -> None:
+    """The next install could not tell it from the published image, and would put
+    the ordinary one back in its place."""
+    version = cp._engine_image_version()
+    refusal = cp.own_image_refusal(f"{cp._IMAGE_REPOSITORY}:{version}")
+    assert refusal is not None
+    assert cp._IMAGE_REPOSITORY in refusal and f"my-team/ergane:{version}" in refusal
+
+
+@pytest.mark.parametrize("checkout", [True, False])
+def test_the_local_build_can_be_named_only_where_it_can_be_built(
+    checkout: bool, host: _Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Refused with the question, and not after the answers have been saved."""
+    refusal = None if checkout else "no build context"
+    monkeypatch.setattr(cp, "build_context_refusal", lambda: refusal)
+    ordinary = f"{cp._LOCAL_IMAGE_REPOSITORY}:{cp._engine_image_version()}"
+    assert cp.own_image_refusal(ordinary) == refusal
+
+
+def test_an_own_image_that_is_no_reference_is_refused(host: _Host) -> None:
+    with pytest.raises(OperatorError, match="not an image reference"):
+        _project(host, image="${ELSEWHERE}:0.9.0")
 
 
 def test_a_failed_version_derivation_refuses_rather_than_guessing_a_tag(

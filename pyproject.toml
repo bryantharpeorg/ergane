@@ -45,6 +45,10 @@ dev = [
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+# Names the commit inside what is built; see the hook's own docstring.
+[tool.hatch.build.hooks.custom]
+path = "hatch_build.py"
+
 [tool.hatch.build.targets.wheel]
 packages = ["factory"]
 # Build residue, not source: three `.py.base` files landed with 011/us1
@@ -61,6 +65,7 @@ include = [
     "/container/**",
     "/default_floor.md",
     "/factory/**",
+    "/hatch_build.py",
     "/operator/rows.py",
     "/operator/session-brief.py",
     "/operator/session-hook.py",

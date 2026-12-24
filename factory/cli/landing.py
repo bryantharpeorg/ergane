@@ -59,7 +59,7 @@ from __future__ import annotations
 import argparse
 from typing import Any, Mapping
 
-from factory.mergequeue.models import LandingConfig
+from factory.mergequeue.models import LANDING_DIAL_FLOORS, MERGE_METHODS, LandingConfig
 
 #: Flag → the `LandingConfig` field it sets. The one place the mapping is
 #: written; `tests/test_landing_dials_reach_the_epic.py` holds it to covering
@@ -74,13 +74,9 @@ LANDING_DIAL_FLAGS: Mapping[str, str] = {
     "--max-free-rebases": "max_free_rebases",
 }
 
-#: The merge methods a forge offers. Sorted so the refusal reads the same every
-#: time.
-MERGE_METHODS = ("merge", "rebase", "squash")
 
-
-def _dial(flag: str, value: str, *, floor: int) -> int:
-    """An `argparse` type: an integer at or above `floor`, or a usage error.
+def _dial(flag: str, value: str) -> int:
+    """An `argparse` type: an integer at or above the dial's floor, or a usage error.
 
     The refusal names the dial and quotes the value back, because a message that
     says only "invalid value" sends the operator to re-read a help page it could
@@ -88,13 +84,15 @@ def _dial(flag: str, value: str, *, floor: int) -> int:
     is where the exact spelling to retype comes from. That split is
     `factory/cli/nouns/build.py`'s `_positive_int` convention, unchanged.
 
-    `floor` differs by dial and the difference is meaningful: a poll interval of
+    The floor differs by dial and the difference is meaningful: a poll interval of
     zero is a spin loop and a stall window of zero would call every landing
     stalled the instant it enqueued, so both are refused — while a *bound* of
     zero is a coherent thing to ask for ("do not recover at all", "never rebase
     for free"), and 069 already ships a test that turns `max_free_rebases` to 0
-    on purpose.
+    on purpose. They are written beside the model, because a manifest's `landing:`
+    block is refused by the same ones.
     """
+    floor = LANDING_DIAL_FLOORS[LANDING_DIAL_FLAGS[flag]]
     complaint = f"{flag.lstrip('-')} must be an integer >= {floor}, got {value!r}"
     try:
         parsed = int(value)
@@ -143,7 +141,7 @@ def add_landing_dial_flags(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--landing-poll-interval-s",
-        type=lambda value: _dial("--landing-poll-interval-s", value, floor=1),
+        type=lambda value: _dial("--landing-poll-interval-s", value),
         default=None,
         metavar="SECONDS",
         help=(
@@ -153,7 +151,7 @@ def add_landing_dial_flags(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--stall-after-s",
-        type=lambda value: _dial("--stall-after-s", value, floor=1),
+        type=lambda value: _dial("--stall-after-s", value),
         default=None,
         metavar="SECONDS",
         help=(
@@ -163,7 +161,7 @@ def add_landing_dial_flags(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--forge-unavailable-after-s",
-        type=lambda value: _dial("--forge-unavailable-after-s", value, floor=1),
+        type=lambda value: _dial("--forge-unavailable-after-s", value),
         default=None,
         metavar="SECONDS",
         help=(
@@ -173,7 +171,7 @@ def add_landing_dial_flags(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--max-recovery-cycles",
-        type=lambda value: _dial("--max-recovery-cycles", value, floor=0),
+        type=lambda value: _dial("--max-recovery-cycles", value),
         default=None,
         metavar="N",
         help=(
@@ -183,7 +181,7 @@ def add_landing_dial_flags(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--max-free-rebases",
-        type=lambda value: _dial("--max-free-rebases", value, floor=0),
+        type=lambda value: _dial("--max-free-rebases", value),
         default=None,
         metavar="N",
         help=(

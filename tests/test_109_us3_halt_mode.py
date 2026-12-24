@@ -70,7 +70,7 @@ class _RaisingForge(Forge):
     def landing_policy(self, branch: str) -> LandingPolicy:
         raise AssertionError("forge.landing_policy was called in halting mode")
 
-    def find_proposal(self, head: str) -> Proposal | None:
+    def find_proposal(self, head: str, *, base: str | None = None) -> Proposal | None:
         raise AssertionError("forge.find_proposal was called in halting mode")
 
     def open_proposal(
@@ -78,7 +78,10 @@ class _RaisingForge(Forge):
     ) -> Proposal:
         raise AssertionError("forge.open_proposal was called in halting mode")
 
-    def request_landing(self, proposal: int, *, declared_method: str = "") -> None:
+    def request_landing(
+        self, proposal: int, *, declared_method: str = "",
+        head_revision: str | None = None,
+    ) -> None:
         raise AssertionError("forge.request_landing was called in halting mode")
 
     def observe_proposal(self, proposal: int) -> PrSnapshot:

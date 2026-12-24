@@ -23,9 +23,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Awaitable, Callable, Mapping, Protocol, Sequence
 
+from factory.build_identity import modules_digest
 from factory.registry import DEFAULT_REGISTRY_REL, load_registry, resolve_state_home
 from factory.supervision.engine_identity import (
     EngineIdentity,
+    cli_version,
     remove_identity,
     write_identity,
 )
@@ -406,13 +408,17 @@ async def _run_supervisor(
         return 1
 
     # Write engine identity after readiness succeeds and before the worker starts.
+    # The version is the one installed in this image. `ERGANE_VERSION` is what the
+    # host's CLI wrote into the project, so reporting it back would tell that CLI
+    # it matches whatever image is running. Nothing in here knows the image's name.
     write_identity(
         state_home,
         EngineIdentity(
-            version=os.environ.get("ERGANE_VERSION", "unknown"),
+            version=cli_version(),
             started_at=_now_utc_iso(),
-            image_reference=os.environ.get("ERGANE_VERSION"),
+            image_reference=None,
             image_digest=os.environ.get("ERGANE_IMAGE_DIGEST"),
+            build=modules_digest(Path(__file__).resolve().parents[1]),
         ),
     )
 

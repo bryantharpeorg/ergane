@@ -65,6 +65,7 @@ if TYPE_CHECKING:  # pragma: no cover - `factory.versioning` imports temporalio,
     # and this module is imported by the probe, which is the process that runs
     # when Temporal is the thing that died. The name is needed for a signature;
     # the import is not needed at runtime.
+    from factory.controlplane.resolve import TemporalTarget
     from factory.versioning import OpenEpic
 
 SLICE_UNIT = "ergane.slice"
@@ -1497,8 +1498,10 @@ def _write_manifest(layout: InstallLayout, units: Mapping[str, str]) -> None:
     )
 
 
-def _open_epics() -> tuple["OpenEpic", ...]:
+def _open_epics(target: "TemporalTarget | None" = None) -> tuple["OpenEpic", ...]:
     """Every open epic, with what the server says it is versioned as.
+
+    On the server this shell dials, or on `target` for a caller that means one.
 
     Imported inside the function on purpose, and it stays that way: the probe
     imports this module for the unit names, and it is the process that runs when
@@ -1517,7 +1520,7 @@ def _open_epics() -> tuple["OpenEpic", ...]:
     from factory.versioning import open_epic_from
 
     async def listed() -> tuple["OpenEpic", ...]:
-        client = await _open_client()
+        client = await (_open_client(target) if target else _open_client())
         found = [
             open_epic_from(execution)
             async for execution in client.list_workflows(
