@@ -74,6 +74,7 @@ from factory.config import (
     ERGANE_PERSONAS_PATH_ENV,
     FACTORY_PERSONAS_PATH_ENV,
 )
+from factory.controlplane.config import resolve_config_path
 from factory.env import (
     ERGANE_CONFIG_PATH_ENV,
     ERGANE_STATE_HOME_ENV,
@@ -600,6 +601,10 @@ class TelegramCredentials:
 # env vars.  It is the only place the original values survive.
 _telegram_credential_stash: dict[str, str | None] = {"token": None, "chat_id": None}
 
+# The same for the config file this host's factory reads, which every test after
+# the redirect sees as a file that does not exist.
+_operator_config_stash: dict[str, Path] = {}
+
 
 @pytest.fixture(scope="session", autouse=True)
 def _isolated_test_store(
@@ -613,6 +618,7 @@ def _isolated_test_store(
     # Capture first, delete second: the live smoke reads the stash to opt in.
     _telegram_credential_stash["token"] = os.environ.get(TELEGRAM_BOT_TOKEN_ENV)
     _telegram_credential_stash["chat_id"] = os.environ.get(TELEGRAM_CHAT_ID_ENV)
+    _operator_config_stash["path"] = resolve_config_path()
 
     base = tmp_path_factory.getbasetemp()
     patch = pytest.MonkeyPatch()
@@ -704,6 +710,16 @@ def telegram_credentials() -> TelegramCredentials:
         token=_telegram_credential_stash.get("token"),
         chat_id=_telegram_credential_stash.get("chat_id"),
     )
+
+
+@pytest.fixture(scope="session")
+def operator_config_path(_isolated_test_store: None) -> Path:
+    """The control-plane config this host's factory reads; it need not exist.
+
+    For a live tier that has to know what is production so that it can refuse
+    it. Read it, never write it.
+    """
+    return _operator_config_stash["path"]
 
 
 # --- fixtures --------------------------------------------------------------
