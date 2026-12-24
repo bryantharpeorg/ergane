@@ -3858,3 +3858,39 @@ declares more. No code held the interim rule and the declared settings
 contradicted it, so this entry makes the record say what the factory does.
 
 **Number**: D-140 was reserved for this decision during the 2026-12-23 bug bash.
+
+## D-141 · A Codex subscription builder may build any target (decided)
+
+**Date**: 2026-12-24
+
+**Source**: Bryan, 2026-12-24, in his words: "override the codex builder limitation.
+that rule makes no sense anyways. just remove the rule overall."
+
+**Decision**: Constitution Principle XI is amended (2.25.0). The rule that limited the
+standing Codex/subscription builder route to named repositories is removed, with the
+condition that `bryantharpeorg/ergane` be private. A Codex persona on the subscription
+route builds any target Ergane is set up to build. The workflow no longer checks the
+target's name, visibility or ownership before it hands a builder the credential owner.
+
+This replaces, for builders on this route:
+- D-077's "the exact organization-owned private `bryantharpeorg/ergane`" and its "no
+  other target";
+- D-080's list of two targets and its ownership check;
+- D-082's and D-080's "`bryantharpeorg/ergane` still requires observed private
+  visibility".
+
+Unchanged:
+- only the worker's declared, dedicated owner is used, and a launch with none is
+  refused (D-137); the operator's interactive login is never reused;
+- the verification ladder is the budget, and a launch allowance is an opt-in cap;
+- deterministic gates, the independent judge, native merge-group checks and protected
+  landing;
+- agents read only merged content: a node's worktree, spec and standards come from the
+  target's landing branch, never from an open pull request, an issue or a fork;
+- D-057's PaperPelican cell, for a run that must never land, and every scorer rule.
+
+**Why**: The Ergane repository becomes public on this date, and the rule would have
+refused every Codex builder on it. The same rule had already needed an exception for
+plate-solver. What it was meant to do, which is to keep content nobody reviewed away from
+a run that holds the subscription login, is done by agents reading only merged content,
+whatever the repository's visibility.

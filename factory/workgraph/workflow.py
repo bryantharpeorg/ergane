@@ -514,12 +514,6 @@ _AGENT_RETRIES = RetryPolicy(
     maximum_attempts=2,
 )
 
-# D-077/D-080: required observed visibility, or None when visibility is irrelevant.
-_CODEX_OWNER_TARGETS = {
-    "bryantharpeorg/ergane": "private",
-    "bryantharpeorg/plate-solver": None,
-}
-
 #: Key issuance retries. A proxy restart is minutes, not seconds, and the only
 #: thing this policy backs is `issue_attempt_key` (FR-009). `_RETRIES` stays
 #: untouched because it is shared by `_FAST`, `_GIT`, `_GATES`, and `_JUDGE`, and
@@ -1241,7 +1235,6 @@ class EpicWorkflow:
         #: 159-US2: the credential owner declaration pinned at dispatch.
         self._codex_owner: CodexOwnerDeclaration | None = None
         self._owner_handback = False
-        self._owner_target_refusal: str | None = None
         #: US2: the one bracket each admitted node currently owes. A normal
         #: attempt closes and unregisters it; a pre-agent raise reaches the
         #: reaper while the exact lease is still open.
@@ -1560,22 +1553,6 @@ class EpicWorkflow:
                     **_FAST,
                 )
             self._owner_handback = self._codex_owner is not None and request.codex_owner is None
-        if self._owner_handback:
-            problems = []
-            if profile.repo not in _CODEX_OWNER_TARGETS:
-                problems.append(f"observed target {profile.repo!r} is not approved")
-            if profile.is_in_organization is not True:
-                problems.append(
-                    "organization ownership is unavailable" if profile.is_in_organization is None
-                    else "observed target is not organization-owned"
-                )
-            required_visibility = _CODEX_OWNER_TARGETS.get(profile.repo)
-            if required_visibility is not None and profile.visibility.lower() != required_visibility:
-                problems.append(f"observed visibility {profile.visibility!r} is not {required_visibility}")
-            if problems:
-                self._owner_target_refusal = (
-                    f"Codex owner target {profile.repo!r} refused: " + "; ".join(problems)
-                )
         # US4 FR-010: a stable lookup from node id to persona name so the
         # scheduler can count in-flight subscription-routed nodes without recomputing
         # it on every dispatch decision.
@@ -4138,11 +4115,6 @@ class EpicWorkflow:
             or self._is_antigravity(persona)
             or (self._owner_handback and self._personas[persona].agent != "codex")):
             return _OwnerAdmission()
-        if (self._owner_handback and self._personas[persona].launch_allowance is None
-            and self._owner_target_refusal is not None):
-            raise ApplicationError(
-                self._owner_target_refusal, type=GRAPH_INVALID, non_retryable=True,
-            )
         declaration = self._codex_owner
         owner_input = CredentialOwnerAdmissionInput(
             epic_id=graph.epic_id,

@@ -276,9 +276,10 @@ execution under D-057 is authorized only for the exact declared
 and private and the run is frozen at `halt_after_pass: true`; that cell confers
 no landing eligibility and every forge mutation seam is refused before action.
 
-D-077 makes Codex/subscription a standing builder route for the exact
-organization-owned private `bryantharpeorg/ergane`, through the worker-declared
-dedicated factory credential owner. **The verification ladder is the budget.**
+D-077 makes Codex/subscription a standing builder route, through the
+worker-declared dedicated factory credential owner. It is open to every target
+Ergane builds: no list of repositories limits it, and a target's visibility and
+ownership do not decide it (D-141). **The verification ladder is the budget.**
 Subscription-routed producing attempts are bounded by the ladder's own dials
 (attempts, debugger cycles, launch retries) exactly as attempts on every other
 route are, whatever model and reasoning effort the persona registry declares.
@@ -287,21 +288,12 @@ as an explicit opt-in cap, and it is never required. Landing is the normal
 protected landing, and only after unchanged deterministic gates, the
 independent gateway judge and native merge-group checks pass. Keep account
 usage unknown where unavailable, never reuse the operator login, and do not
-expand any other target, scorer or trust permission. D-077 supersedes D-061's
-bounded three-attempt trial and its model pin.
+expand any scorer or trust permission. D-077 supersedes D-061's bounded
+three-attempt trial and its model pin.
 
-D-080 extends that standing builder route to the exact organization-owned
-`bryantharpeorg/plate-solver`, which is public. Its visibility is not checked;
-its organization ownership is, as the forge observes it, never inferred from
-the slug. The extension rests on two facts the Operator holds: every pull
-request to it is the Operator's own, and agents read only merged content. A
-node's worktree, spec and standards come from that target's landing branch,
-never from an open pull request, an issue or a fork. Everything else D-077
-says applies to it unchanged: the same worker-declared dedicated owner, the
-ladder as the budget, an opt-in allowance that is never required, the normal
-protected landing, account usage kept unknown, and never the operator login.
-`bryantharpeorg/ergane` still requires observed private visibility. No other
-target, public or private, and no scorer or trust permission, expands.
+Agents read only merged content. A node's worktree, spec and standards come from
+the target's landing branch, never from an open pull request, an issue or a fork.
+This holds for every target and every route (D-080).
 
 D-100 widens the scoring-only exception, and nothing else. An operator may
 select a Codex/subscription or a Claude Code/subscription **scorer** for any
@@ -368,7 +360,10 @@ conflicts with a principle must either conform or carry an explicit, approved
 amendment. Complexity beyond what a principle allows must be justified in writing in
 the relevant spec's Assumptions section.
 
-**Version**: 2.24.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-12-24 (2.24.0 —
+**Version**: 2.25.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-12-24 (2.25.0 —
+D-141: Principle XI no longer limits Codex/subscription builders to named repositories or
+to private visibility. The dedicated login, the ladder, the judge, the native checks and
+every scorer rule are unchanged. 2.24.0 —
 D-139: Principle VIII lets a repository's landing branch list its generated files, whose
 changed lines are neither counted nor sent to the judge, and are always accounted for.
 The three limits and every other rule are unchanged. 2.23.0 —
