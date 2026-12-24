@@ -54,6 +54,26 @@ declare `llm.mode = "gateway"` unless you have decided to give them up. In
 `direct` mode `ergane install --verify` fails its `llm` check and says why: there
 is no gateway to verify, and it sends the provider nothing.
 
+### A Temporal server
+
+Every build is a Temporal workflow, so the worker, and each command that starts or
+follows a build, needs a Temporal server it can reach. `temporal.mode` in the
+control-plane config says whose server that is, and there are two answers:
+
+- **`external`** — you already run one. Declare its `address` and a `namespace`
+  that already exists on it; both are required, and Ergane does not create the
+  namespace for you.
+- **`managed`** — Ergane runs one for you, on this host. It needs a systemd user
+  session. You declare the mode and nothing else: `ergane worker install` writes
+  and starts `ergane-temporal.service`, a local development server on
+  `127.0.0.1:7233` with the namespace `ergane` and its history in a SQLite file.
+  The server program is downloaded the first time it starts, so that first start
+  needs network access.
+
+`ergane install --verify` connects to the server in either mode and fails when it
+does not answer or the namespace is missing. In managed mode, run it after
+`ergane worker install`; before that there is nothing to answer.
+
 ### Everything else
 
 - An authenticated `gh` CLI, able to push to and administer the repositories you
