@@ -2,23 +2,27 @@
 
 from __future__ import annotations
 
+import io
 import json
 import hashlib
 import os
 import shutil
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import pytest
+from factory.cli import skills
 from factory.cli.main import _build_parser
 
 from factory.cli.skills import (
     CANONICAL_SKILLS_ROOT,
     COMPATIBILITY_SKILLS_ROOT,
     MANIFEST_REL,
+    Collision,
     ManifestError,
     install,
+    render_install,
 )
 
 
@@ -50,6 +54,18 @@ def manifest_path(home: Home) -> Path:
 
 def read_manifest(home: Home) -> dict[str, Any]:
     return json.loads(manifest_path(home).read_text(encoding="utf-8"))
+
+
+def advance_package(monkeypatch: pytest.MonkeyPatch, changes: dict[str, bytes]) -> None:
+    """Stand in for a newer package: today's payload with `changes` applied."""
+
+    _, payload = skills._packaged_payload()
+    advanced = {**payload, **changes}
+    records = tuple(
+        skills.ResourceRecord(path, "file", hashlib.sha256(content).hexdigest())
+        for path, content in sorted(advanced.items())
+    )
+    monkeypatch.setattr(skills, "_packaged_payload", lambda: (records, advanced))
 
 
 def full_snapshot(home: Home) -> dict[str, tuple[int, int, bytes]]:
@@ -262,14 +278,20 @@ def test_interrupted_file_write_does_not_replace_or_claim_destination(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     home = make_home(tmp_path, monkeypatch)
-    real_write = Path.write_bytes
+    real_open = Path.open
 
-    def failing_write(self: Path, data: bytes) -> int:
-        if ".SKILL.md.ergane-install-" in self.name:
+    class Interrupted(io.BytesIO):
+        def write(self, _data: Any) -> int:
             raise OSError("interrupted")
-        return real_write(self, data)
 
-    monkeypatch.setattr(Path, "write_bytes", failing_write)
+    def failing_open(self: Path, *args: Any, **kwargs: Any) -> Any:
+        stream = real_open(self, *args, **kwargs)
+        if ".SKILL.md.ergane-install-" not in self.name:
+            return stream
+        stream.close()
+        return Interrupted()
+
+    monkeypatch.setattr(Path, "open", failing_open)
     result = install()
     monkeypatch.undo()
 
@@ -280,6 +302,7 @@ def test_interrupted_file_write_does_not_replace_or_claim_destination(
         path.name == "SKILL.md" and path.parent.name == "floor-status"
         for path in result.created
     )
+    assert not list(home.root.rglob("*.tmp"))
 
 
 def test_failed_manifest_replacement_leaves_prior_ownership(
@@ -346,3 +369,182 @@ def test_cli_exposes_the_explicit_install_verb(tmp_path: Path, monkeypatch: pyte
 
     assert args.run(args) == 0
     assert (tmp_path / "home" / ".agents" / "skills" / "floor-status").is_dir()
+
+
+def test_planted_temporary_link_is_neither_followed_nor_installed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = make_home(tmp_path, monkeypatch)
+    sentinel = tmp_path / "outside.txt"
+    sentinel.write_bytes(b"outside bytes\n")
+    canonical = home.root / CANONICAL_SKILLS_ROOT / "floor-status"
+    canonical.mkdir(parents=True)
+    planted = canonical / f".SKILL.md.ergane-install-{os.getpid()}.tmp"
+    planted.symlink_to(sentinel)
+
+    result = install()
+
+    assert sentinel.read_bytes() == b"outside bytes\n"
+    assert planted.is_symlink()
+    assert result.collisions == ()
+    assert not (canonical / "SKILL.md").is_symlink()
+    assert (canonical / "SKILL.md").is_file()
+
+
+def test_occupied_temporary_name_fails_that_write_and_is_left_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Even a name guessed right is refused, never opened and never removed."""
+    home = make_home(tmp_path, monkeypatch)
+    monkeypatch.setattr(skills.secrets, "token_hex", lambda *_args: "guessed")
+    sentinel = tmp_path / "outside.txt"
+    sentinel.write_bytes(b"outside bytes\n")
+    canonical = home.root / CANONICAL_SKILLS_ROOT / "floor-status"
+    canonical.mkdir(parents=True)
+    planted = canonical / ".SKILL.md.ergane-install-guessed.tmp"
+    planted.symlink_to(sentinel)
+
+    result = install()
+
+    assert sentinel.read_bytes() == b"outside bytes\n"
+    assert os.readlink(planted) == str(sentinel)
+    assert not os.path.lexists(canonical / "SKILL.md")
+    assert Collision(".agents/skills/floor-status/SKILL.md", "write-failed") in (
+        result.collisions
+    )
+
+
+@pytest.mark.parametrize(
+    "linked", ("ergane", "ergane/skills", "ergane/skills/manifest.json")
+)
+def test_linked_manifest_path_is_refused_before_anything_is_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, linked: str
+) -> None:
+    home = make_home(tmp_path, monkeypatch)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    link = home.state / linked
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(outside / "absent.json" if link.suffix else outside)
+
+    result = install()
+
+    assert list(outside.iterdir()) == []
+    assert list(home.root.iterdir()) == []
+    assert (result.created, result.upgraded, result.current) == ((), (), ())
+    assert result.collisions == (Collision(str(link), "manifest-path-symlink"),)
+    rendered = render_install(result)
+    assert f"{link} (manifest-path-symlink)" in rendered
+    assert "ERGANE_STATE_HOME" in rendered
+
+
+def test_declared_state_home_may_itself_be_a_link(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = make_home(tmp_path, monkeypatch)
+    declared = tmp_path / "declared-state"
+    declared.symlink_to(home.state)
+    monkeypatch.setenv("XDG_STATE_HOME", str(declared))
+
+    assert install().collisions == ()
+    assert manifest_path(home).is_file()
+
+
+def fail_manifest_replace(
+    monkeypatch: pytest.MonkeyPatch, when: Callable[[], bool]
+) -> None:
+    real_replace = os.replace
+
+    def failing_replace(source_path: Path, destination_path: Path) -> None:
+        if "manifest.json" in source_path.name and when():
+            raise OSError("manifest replace failed")
+        real_replace(source_path, destination_path)
+
+    monkeypatch.setattr(os, "replace", failing_replace)
+
+
+def test_first_install_that_cannot_record_ownership_creates_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = make_home(tmp_path, monkeypatch)
+    with monkeypatch.context() as interrupted:
+        fail_manifest_replace(interrupted, lambda: True)
+        failed = install()
+
+    assert (failed.created, failed.upgraded) == ((), ())
+    assert failed.collisions == (Collision(str(MANIFEST_REL), "manifest-replace-failed"),)
+    assert "nothing was installed: manifest replace failed" in render_install(failed)
+    assert list(home.root.iterdir()) == []
+
+    retried = install()
+
+    assert retried.created
+    assert retried.collisions == ()
+
+
+def test_first_install_interrupted_before_its_last_write_recovers_on_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = make_home(tmp_path, monkeypatch)
+    with monkeypatch.context() as interrupted:
+        # Every manifest write after the first created path: only the last one.
+        fail_manifest_replace(
+            interrupted, lambda: (home.root / CANONICAL_SKILLS_ROOT).exists()
+        )
+        failed = install()
+
+    assert failed.created
+    assert failed.collisions == (Collision(str(MANIFEST_REL), "manifest-replace-failed"),)
+    assert "run `ergane skills install` again: manifest replace failed" in render_install(failed)
+    # An unfinished install does not claim to be the version it was installing.
+    assert read_manifest(home)["package_version"] is None
+
+    retried = install()
+
+    assert set(retried.current) == set(failed.created)
+    assert (retried.created, retried.upgraded, retried.collisions) == ((), (), ())
+    assert read_manifest(home)["package_version"] == retried.package_version
+
+
+def test_file_added_at_the_same_version_is_not_claimed_when_its_write_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = make_home(tmp_path, monkeypatch)
+    install()
+    before = read_manifest(home)
+    advance_package(monkeypatch, {"floor-status/added.md": b"added\n"})
+    added = ".agents/skills/floor-status/added.md"
+    real_replace = os.replace
+    claimed: list[bool] = []
+
+    def failing_replace(source_path: Path, destination_path: Path) -> None:
+        if Path(destination_path).name == "added.md":
+            claimed.append(added in read_manifest(home)["entries"])
+            raise OSError("interrupted")
+        real_replace(source_path, destination_path)
+
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(os, "replace", failing_replace)
+        result = install()
+
+    assert claimed == [True]
+    assert Collision(added, "write-failed") in result.collisions
+    after = read_manifest(home)
+    assert after["package_version"] == before["package_version"]
+    assert added not in after["entries"]
+
+
+def test_reinstall_report_names_every_current_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_home(tmp_path, monkeypatch)
+    first = install()
+    second = install()
+
+    assert "current:" not in render_install(first)
+    assert set(second.current) == set(first.created)
+    lines = render_install(second).splitlines()
+    start = lines.index("current:") + 1
+    assert lines[start : start + len(second.current)] == [
+        f"  {path}" for path in second.current
+    ]

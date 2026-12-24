@@ -175,8 +175,10 @@ with `ergane worker migrate` once its epics have closed. This is unchanged from
 Skip this step if you never ran `ergane skills install`.
 
 Installed skills are copies, and they do not change when the package does.
-After the upgrade, `ergane skills status` reports them `stale`, and the Claude
-entry for `refine-spec` may read `modified`.
+After the upgrade, `ergane skills status` reports them `stale`, or `absent` for
+a skill the new version adds a file to. On 0.9.0 the Claude entry for an updated
+skill, `refine-spec` for one, may read `modified` or `broken-alias` although you
+changed nothing; later versions give both clients the same answer.
 
 ```bash
 ergane skills status
