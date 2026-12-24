@@ -537,6 +537,24 @@ def _landing_ref(target: Path) -> tuple[str, str] | str:
     return ref, commit
 
 
+def _ignored_paths(target: Path, paths: set[str]) -> set[str]:
+    """Those of `paths` git is told to ignore: installed or generated, never landed."""
+    if not paths:
+        return set()
+    listing = _git(
+        target,
+        "--literal-pathspecs",
+        "ls-files",
+        "-z",
+        "--others",
+        "--ignored",
+        "--exclude-standard",
+        "--",
+        *sorted(paths),
+    )
+    return set(listing.split("\0")) & paths
+
+
 def _repo_path(target: Path, cited: str) -> str | None:
     """`cited` as git would list it, or None when it names nothing in the target."""
     if posixpath.isabs(cited):
@@ -559,13 +577,16 @@ def _check_landing_reachability(
     """Report files the trio relies on that the declared landing branch lacks.
 
     A `path:NN` citation claims the file is there to be read, so one that exists
-    only in this checkout is graded as the other anchor findings are. A path that
-    `tasks.md` merely names may be the file the task is meant to create, so that
-    is an advisory. A file absent from this checkout too is either still to be
-    written or already reported by the resolution check, and is left alone.
+    only in this checkout is graded as the other anchor findings are. A path named
+    without a line may be a file the story is meant to create, so that is an
+    advisory, whichever document names it. A file absent from this checkout too is
+    either still to be written or already reported by the resolution check, and is
+    left alone.
 
     Documents under the spec's own corpus are not asked about: a trio lands with
-    its own documents, and often with the other trios of one planning change.
+    its own documents, and often with the other trios of one planning change. Nor
+    is a file git ignores, such as an installed dependency: it is in no commit, and
+    asking would make the answer depend on what this host has installed.
     """
     target = Path(target_repo)
     landing = _landing_ref(target)
@@ -604,20 +625,35 @@ def _check_landing_reachability(
             continue
 
     cited: dict[str, str] = {}
+    named: dict[str, list[str]] = {}
     for document, text in texts.items():
         lines = text.splitlines()
-        for line_no, (line, fenced) in enumerate(zip(lines, mask_fences(lines)), start=1):
-            if fenced:
-                continue
+        prose = ["" if fenced else line for line, fenced in zip(lines, mask_fences(lines))]
+        for line_no, line in enumerate(prose, start=1):
             for match in _ANCHOR_RE.finditer(line):
                 path = only_here(match.group(1).rsplit(":", 1)[0])
                 if path is not None:
                     cited.setdefault(path, f"{document}:{line_no}")
+        for path in {only_here(token) for token in named_files("\n".join(prose))}:
+            if path is not None:
+                named.setdefault(path, []).append(document)
+
+    try:
+        ignored = _ignored_paths(target, {*cited, *named})
+    except (WorktreeError, UnicodeDecodeError) as error:
+        skipped.append(
+            {
+                "layer": "landing_reachability",
+                "reason": f"git cannot say which files it ignores: {error}",
+            }
+        )
+        return
     named = {
-        path
-        for token in named_files(texts.get(TASKS_DOCUMENT, ""))
-        if (path := only_here(token)) is not None and path not in cited
+        path: documents
+        for path, documents in named.items()
+        if path not in cited and path not in ignored
     }
+    cited = {path: where for path, where in cited.items() if path not in ignored}
 
     if cited or named:
         missing = (
@@ -636,13 +672,14 @@ def _check_landing_reachability(
                 )
             )
         if named:
-            files = ", ".join(f"`{path}`" for path in sorted(named))
+            files = ", ".join(
+                f"`{path}` ({', '.join(named[path])})" for path in sorted(named)
+            )
             findings.append(
                 _ValidateFinding(
                     "landing_reachability",
-                    f"{TASKS_DOCUMENT} names {files}, in this checkout but {missing}. "
-                    "Fine for a file a task is to create; a task that expects to find "
-                    "it there will not",
+                    f"{files}: in this checkout but {missing}. Fine for a file a story "
+                    "is to create; a story that expects to find it there will not",
                     severity="advisory",
                 )
             )

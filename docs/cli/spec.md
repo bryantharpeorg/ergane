@@ -65,13 +65,14 @@ not execute declarations and does not approve semantics.
 Most layers read the files in the target checkout. `landing_reachability` asks a
 different question: is each cited file on the branch the work will be built from?
 A `path:NN` citation of a file that is in the checkout but not on the declared
-landing branch is refused in a `draft` or `ready` spec. A file only `tasks.md`
-names is an advisory, because a task may be there to create it. Land the file
-first, run `git fetch` if it has landed since, or re-author the plan. The layer
-reads `origin/<landing_branch>` as the clone last saw it and never fetches. It is
-"not checked" when the target is not a git repository, has no readable manifest,
-or holds no such ref. Documents under the specs root are left out, because they
-land with the spec.
+landing branch is refused in a `draft` or `ready` spec. A file that is only named,
+without a line number, is an advisory in whichever document names it, because the
+story may be there to create it. Land the file first, run `git fetch` if it has
+landed since, or re-author the plan. The layer reads `origin/<landing_branch>` as
+the clone last saw it and never fetches. It is "not checked" when the target is
+not a git repository, has no readable manifest, or holds no such ref. Documents
+under the specs root are left out, because they land with the spec, and so are
+files git ignores, because they are in no commit.
 
 The command speaks in three registers, and they are not interchangeable:
 

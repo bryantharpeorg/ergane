@@ -166,6 +166,76 @@ def test_a_file_only_a_task_names_is_an_advisory(clone: Path) -> None:
     assert report.verdict == "pass"
 
 
+@pytest.mark.parametrize(
+    "plan",
+    [
+        "Extend `pkg/registration.py`, whose `Registration` owns the table.",
+        "Extend `pkg/registration.py` — `Registration`.",
+        "`pkg/landed.py` calls\n`Registration.lookup` in `pkg/registration.py`, which owns it.",
+    ],
+    ids=["owner", "symbol-and-no-line", "dependency"],
+)
+def test_a_file_the_plan_names_without_a_line_is_an_advisory(clone: Path, plan: str) -> None:
+    """The commoner spelling, and the one the seven contaminated plans could use.
+
+    Without a line number the plan may be describing a file it is going to add, so
+    this is said and not refused. Being silent reported the branch as checked.
+    """
+    _unlanded(clone)
+    spec_dir = _trio(clone, plan=plan)
+
+    report = _validate(clone, spec_dir)
+
+    ((severity, message),) = _found(report)
+    assert severity == "advisory"
+    assert "`pkg/registration.py` (plan.md)" in message
+    assert "origin/buildout" in message and "operator/feature" in message
+    assert report.verdict == "pass"
+
+
+def test_one_advisory_names_every_document_a_file_is_in(clone: Path) -> None:
+    _unlanded(clone)
+    _write(clone, "pkg/second.py", MODULE)
+    spec_dir = _trio(
+        clone,
+        plan="`pkg/registration.py` owns the table.",
+        tasks="- [ ] T002 [US1] extend `pkg/registration.py` and `pkg/second.py`\n",
+    )
+
+    ((_, message),) = _found(_validate(clone, spec_dir))
+    assert "`pkg/registration.py` (plan.md, tasks.md), `pkg/second.py` (tasks.md)" in message
+
+
+def test_a_file_that_is_cited_somewhere_is_not_also_named(clone: Path) -> None:
+    _unlanded(clone)
+    spec_dir = _trio(
+        clone,
+        plan="Extend `pkg/registration.py:1`. Again, `pkg/registration.py`.",
+        tasks="- [ ] T002 [US1] extend `pkg/registration.py`\n",
+    )
+    assert [severity for severity, _ in _found(_validate(clone, spec_dir))] == ["refusal"]
+
+
+def test_a_file_git_ignores_was_never_going_to_land(clone: Path) -> None:
+    """An installed dependency is in no commit, so no remedy here fits it.
+
+    A file that was added despite the ignore rule is work like any other.
+    """
+    _write(clone, ".gitignore", ".venv/\n")
+    _write(clone, ".venv/lib/dep.py", MODULE)
+    _commit(clone, "ignore the environment")
+    plan = "It retries at `.venv/lib/dep.py:1`, and `.venv/lib/dep.py` is installed."
+    spec_dir = _trio(clone, plan=plan)
+
+    report = _validate(clone, spec_dir)
+
+    assert _found(report) == []
+    assert LAYER in report.checked
+
+    _git(clone, "add", "--force", ".venv/lib/dep.py")
+    assert [severity for severity, _ in _found(_validate(clone, spec_dir))] == ["refusal"]
+
+
 def test_a_landed_file_is_silent_and_so_are_paths_that_are_not_the_targets(clone: Path) -> None:
     """The control, beside the paths this question does not apply to.
 
@@ -178,7 +248,7 @@ def test_a_landed_file_is_silent_and_so_are_paths_that_are_not_the_targets(clone
         clone,
         plan="`pkg/landed.py:1`, `specs/001-registration/plan.md:1`, "
         f"`specs/002-sibling/plan.md:1`, `../elsewhere.py:1`, `{clone.parent}/elsewhere.py:1`.\n\n"
-        "```text\n`pkg/quoted.py:1`\n```",
+        "```text\n`pkg/quoted.py:1` and `pkg/quoted.py`\n```",
     )
     _write(clone, "pkg/quoted.py", "x = 1\n")
     _commit(clone, "planning, and a file only a fence quotes")
