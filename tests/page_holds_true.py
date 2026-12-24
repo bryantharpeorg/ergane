@@ -425,7 +425,7 @@ def extract_paths(
 _SPEC_ID = re.compile(r"\b\d{3}-[a-z][a-z0-9-]*|\b0\d\d\b")
 
 #: Words that assert where a spec has got to. Every one of them has a live
-#: source — `ergane spec list` for the first four, `ergane build landed`
+#: source — `ergane spec list` for the first four, `ergane spec landed`
 #: and `ergane build status` for the rest — so every one of them is a copy.
 _STATUS_WORD = re.compile(
     r"\b(draft|ready|deferred|landed|shipped|blocked|in[- ]flight|dispatched"
