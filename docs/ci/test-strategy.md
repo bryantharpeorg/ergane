@@ -66,12 +66,14 @@ Complete qualification runs unfiltered `uv run pytest -q` with the explicit
 workflow. Retain terminal text and the real exit status. `verify` reconciles
 fresh collection, phase outcomes/durations, JUnit IDs, terminal hash, status,
 candidate/tree, policy and workflow attempt. Missing, malformed, stale, failed,
-incomplete, foreign, unexpected-skip or xfail evidence yields `HOLD`.
+incomplete, foreign, unexpected-skip or xfail evidence yields `HOLD`, and `verify`
+prints the first 20 reasons on stderr; its output file holds all of them.
 
 `.github/workflows/regression.yml` supplies manual, scheduled and reusable
-regression with `contents: read`. It retains raw inputs, verdict and hashes for
-30 days; PASS grants no release authority. PR/merge checks stay unchanged until
-221 activates routine admission; 222 consumes exact-candidate complete evidence.
+regression with `contents: read`. It runs the whole suite on one runner, so its job
+limit is 180 minutes. It retains raw inputs, verdict and hashes for 30 days; PASS
+grants no release authority. PR/merge checks stay unchanged until 221 activates
+routine admission; 222 consumes exact-candidate complete evidence.
 
 ## Temporary files
 
@@ -145,3 +147,16 @@ the fallback child's real output without changing its status, and an always-run 
 upload preserves the machine-readable route report for successful and failed routes with
 seven-day retention. A missing report or upload failure cannot turn a failed test into
 success, and this local evidence is not a claim about a hosted failure or qualification.
+
+The partitions run on `ubuntu-24.04`, which has no `bwrap`, so every test that starts a
+real sandbox skips there. The `boundary` job runs those modules on `ubuntu-26.04`, whose
+packaged `bwrap` can mount the overlay a node's sandbox needs. It loads
+`container/ergane-bwrap.apparmor`, starts one sandbox inside another, and fails when a
+test skips because the sandbox is missing or unusable. `test` needs it on every route
+except planning-only. `scripts/ci_evidence/boundary.py` lists the modules, and
+`tests/test_boundary_job.py` refuses a new one that is missing from the list.
+
+To re-run the required workflow, choose "Re-run all jobs". Every artifact is bound to the
+attempt that produced it. Once the route has succeeded, "Re-run failed jobs" keeps it and
+its collection, which the new attempt cannot use, so that re-run cannot pass. The `test`
+job says so in an annotation when it finds no route report for its own attempt.

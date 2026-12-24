@@ -4,6 +4,7 @@ import copy
 import difflib
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import types
@@ -33,6 +34,7 @@ POLICY_OWNERS = {Path('tests/test_185_required_ci_headroom.py'): ['def _protecte
 UPLOAD_SHA = 'ea165f8d65b6e75b540449e92b4886f43607fa02'
 DOWNLOAD_SHA = 'd3f86a106a0bac45b974a628896c90dbdf5c8093'
 CHECKOUT_SHA = 'b3ca2f5e1b5f1e77b2b0fa2c26a6d7c3b4a3a25b'
+ROUTE_REPORT_PATH = Path('.cache/activation/route/planning-only-route.json')
 COMPARISON_TEMPLATE_PATHS = {'serial': SERIAL_TEMPLATE_PATH, 'parallel': TEMPLATE_PATH}
 
 class ActivationError(Exception):
@@ -96,7 +98,7 @@ def _validate_proposal(value: Any, workflow_hash: str, policy_hash: str) -> dict
     for key in ('workflow_sha256', 'policy_sha256'):
         digest = value.get(key)
         if not isinstance(digest, str) or len(digest) != 64:
-            raise ActivationError(f'pinned {key.removesuffix('_sha256')} hash is absent')
+            raise ActivationError(f'pinned {key.removesuffix("_sha256")} hash is absent')
     for field, status in (('approval', 'approved'), ('correctness', 'proved'), ('plausibility', 'demonstrated')):
         block = value.get(field)
         if not isinstance(block, dict) or block.get('status') != status:
@@ -233,9 +235,11 @@ def comparison_profile_bytes(repo_root: Path, profile: str) -> bytes:
 # Canonical complete contracts frozen from the accepted corrected workflow.
 # Any command, dependency, checkout, toolchain, condition or permission change
 # requires fresh profile qualification; structural substring tests are insufficient.
+# The digests have moved twice without it, for the runner label (#919) and for the
+# `boundary` job: neither changes the partitioned suite that the two profiles compare.
 COMPARISON_CONTRACTS = {
-    'parallel': 'a83ff87c656ef7bb112e3e36dab20393a24274d7b776875ac2f45543db9c32b0',
-    'serial': '6922b1c30dd8f5dd2e98ef66a610e1a8ca838fc25102c8e94bebf4714ee5117f',
+    'parallel': '8787556601c05761b05a0204e960ff8aef4ff643afb7feb300d00a7ca4d047dc',
+    'serial': 'fe9224f28370fc4b4f36899f199695903f9025b054958a72805eee39d59e20da',
 }
 
 
@@ -975,12 +979,27 @@ def check_dependencies(event: str, route: str, conclusions: dict[str, str]) -> N
         raise ActivationError('unknown event or route cannot supply required success')
     required = ['route']
     if event == 'push' or route == 'full_pytest':
-        required.extend(('collect', 'full'))
+        required.extend(('collect', 'full', 'boundary'))
     elif route == 'active':
-        required.extend(('collect', 'worker'))
+        required.extend(('collect', 'worker', 'boundary'))
     for name in required:
         if conclusions.get(name) != 'success':
             raise ActivationError(f'required dependency {name} was {conclusions.get(name, "missing")}')
+
+def check_whole_run(route_conclusion: str, route_report: Path) -> None:
+    """Name the re-run that can pass when this one kept an earlier attempt's jobs.
+
+    Every artifact is bound to the attempt that produced it. "Re-run failed jobs"
+    keeps a route that already succeeded, so its report does not exist under this
+    attempt's name and nothing downstream can be verified.
+    """
+    attempt = os.environ.get('GITHUB_RUN_ATTEMPT', '1')
+    if attempt == '1' or route_conclusion != 'success' or route_report.is_file():
+        return
+    message = (f'There is no route report for attempt {attempt}. "Re-run failed jobs" keeps earlier jobs, whose '
+               'evidence is bound to their own attempt, so it cannot pass. Choose "Re-run all jobs".')
+    print(f'::error title=Use Re-run all jobs::{_escape_data(message)}', flush=True)
+    raise ActivationError(message)
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -995,14 +1014,15 @@ def _parser() -> argparse.ArgumentParser:
             command_arguments['--profile'] = {'choices': [execution_profiles.HOSTED]}
         _add_arguments(commands.add_parser(name), command_arguments)
     dependency_parser = commands.add_parser('dependencies')
-    for flag in ('event-name', 'route', 'route-conclusion', 'collect-conclusion', 'worker-conclusion', 'full-conclusion'):
+    for flag in ('event-name', 'route', 'route-conclusion', 'collect-conclusion', 'worker-conclusion', 'full-conclusion', 'boundary-conclusion'):
         dependency_parser.add_argument('--' + flag, required=True)
     return parser
 
 def main(argv: Sequence[str] | None=None) -> int:
     args = _parser().parse_args(argv)
     if args.command == 'dependencies':
-        check_dependencies(args.event_name, args.route, {name: getattr(args, name + '_conclusion') for name in ('route', 'collect', 'worker', 'full')})
+        check_whole_run(args.route_conclusion, ROUTE_REPORT_PATH)
+        check_dependencies(args.event_name, args.route, {name: getattr(args, name + '_conclusion') for name in ('route', 'collect', 'worker', 'full', 'boundary')})
         return 0
     if args.command == 'prepare':
         prepare(args.base, args.correctness, args.output)

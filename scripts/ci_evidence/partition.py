@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import os
+import platform
 import stat
 import signal
 import subprocess
@@ -209,7 +210,9 @@ class _InventoryCollector:
         self.configuration["keyword"] = session.config.getoption("keyword")
         self.configuration["markexpr"] = session.config.getoption("markexpr")
         self.configuration["pytest_version"] = pytest.__version__
-        self.configuration["python_version"] = sys.version
+        # The version alone: the build string in sys.version differs between two
+        # point images of one runner label, and each worker recomputes this hash.
+        self.configuration["python_version"] = platform.python_version()
 
     def pytest_deselected(self, items: list[pytest.Item]) -> None:
         self.deselected.extend(self._entry(item) for item in items)

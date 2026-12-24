@@ -2,7 +2,9 @@
 from pathlib import Path
 import copy
 import json
+import os
 import subprocess
+import sys
 
 import pytest
 import yaml
@@ -179,14 +181,14 @@ def parallel_policy(workflow):
     assert set(workflow) == {'name', 'on', 'permissions', 'jobs'}
     assert workflow['name'] == 'test'
     jobs = workflow['jobs']
-    assert list(jobs) == ['route', 'test', 'collect', 'worker', 'full']
+    assert list(jobs) == ['route', 'test', 'collect', 'worker', 'full', 'boundary']
     assert workflow.get('on', workflow.get(True)) == {
         'pull_request': None, 'merge_group': None,
         'push': {'branches': ['ergane-buildout', 'main']}}
     assert 'concurrency' not in workflow
     required = jobs['test']
     assert required['if'] == 'always()'
-    assert required['needs'] == ['route', 'collect', 'worker', 'full']
+    assert required['needs'] == ['route', 'collect', 'worker', 'full', 'boundary']
     assert all(not j.get('continue-on-error', False) for j in jobs.values())
     assert all(not s.get('continue-on-error', False) for j in jobs.values() for s in j['steps'])
     assert all(j['timeout-minutes'] <= 60 for j in jobs.values())
@@ -210,7 +212,7 @@ def parallel_policy(workflow):
     assert step(jobs['full'], 'upload')['if'] == 'always()'
     assert step(jobs['full'], 'upload')['with']['if-no-files-found'] == 'error'
     check = step(required, 'preflight')['run']
-    for name in ('route', 'collect', 'worker', 'full'):
+    for name in ('route', 'collect', 'worker', 'full', 'boundary'):
         assert '${{ needs.' + name + '.result }}' in check
     assert 'prepare_activation dependencies' in check
     assert '--workers 8 --profile hosted-8' in step(required, 'aggregate')['run']
@@ -218,7 +220,7 @@ def parallel_policy(workflow):
     assert 'serial' not in [s.get('id') for s in required['steps']]
     assert 'fallback' not in [s.get('id') for s in required['steps']]
     assert '--checked-out' in step(jobs['route'], 'route')['run']
-    for name in ('collect', 'worker', 'full', 'test'):
+    for name in ('collect', 'worker', 'full', 'boundary', 'test'):
         checkout = step(jobs[name], 'checkout')
         assert checkout['with']['ref'] == '${{ github.sha }}'
         assert checkout['with']['fetch-depth'] == 0
@@ -254,30 +256,60 @@ def test_comparison_profiles_preserve_parallel_owner_and_add_serial_owner():
 
 
 @pytest.mark.parametrize('event,route,required', [
-    ('push', 'planning_checks', ['route', 'collect', 'full']),
-    ('push', 'active', ['route', 'collect', 'full']),
-    ('push', 'full_pytest', ['route', 'collect', 'full']),
-    ('pull_request', 'active', ['route', 'collect', 'worker']),
-    ('merge_group', 'active', ['route', 'collect', 'worker']),
-    ('merge_group', 'full_pytest', ['route', 'collect', 'full']),
+    ('push', 'planning_checks', ['route', 'collect', 'full', 'boundary']),
+    ('push', 'active', ['route', 'collect', 'full', 'boundary']),
+    ('push', 'full_pytest', ['route', 'collect', 'full', 'boundary']),
+    ('pull_request', 'active', ['route', 'collect', 'worker', 'boundary']),
+    ('merge_group', 'active', ['route', 'collect', 'worker', 'boundary']),
+    ('merge_group', 'full_pytest', ['route', 'collect', 'full', 'boundary']),
     ('pull_request', 'planning_checks', ['route']),
 ])
 def test_rendered_required_context_refuses_dependency_failure(tmp_path, event, route, required):
     document = yaml.safe_load(TEMPLATE.read_text())
     command = step(document['jobs']['test'], 'preflight')['run']
-    states = dict.fromkeys(('route', 'collect', 'worker', 'full'), 'skipped')
+    states = dict.fromkeys(('route', 'collect', 'worker', 'full', 'boundary'), 'skipped')
     states.update(dict.fromkeys(required, 'success'))
     def invoke(values):
         rendered = command.replace('${{ github.event_name }}', event).replace('${{ needs.route.outputs.route }}', route)
         for name, value in values.items():
             rendered = rendered.replace('${{ needs.' + name + '.result }}', value)
-        return subprocess.run(['bash', '-c', rendered], cwd=ROOT, capture_output=True, text=True)
+        # This suite itself runs on hosted re-runs, whose attempt number is not under test here.
+        return subprocess.run(['bash', '-c', rendered], cwd=ROOT, capture_output=True, text=True,
+                              env=os.environ | {'GITHUB_RUN_ATTEMPT': '1'})
     assert invoke(states).returncode == 0
     for name in required:
         for failure in ('skipped', 'cancelled', 'missing', 'failure'):
             process = invoke(states | {name: failure})
             assert process.returncode != 0, process.stdout + process.stderr
             assert name in process.stderr
+
+
+@pytest.mark.parametrize('attempt,route_report,partial', [
+    ('2', False, True),
+    ('2', True, False),
+    ('1', False, False),
+])
+def test_a_failed_only_re_run_names_the_button_that_works(tmp_path, attempt, route_report, partial):
+    """`Re-run failed jobs` keeps route and collect, whose artifacts carry the earlier attempt."""
+    report = tmp_path / '.cache/activation/route/planning-only-route.json'
+    report.parent.mkdir(parents=True)
+    if route_report:
+        report.write_text('{}')
+    process = subprocess.run(
+        [sys.executable, '-m', 'scripts.ci_evidence.prepare_activation', 'dependencies',
+         '--event-name', 'pull_request', '--route', 'active', '--route-conclusion', 'success',
+         '--collect-conclusion', 'success', '--worker-conclusion', 'failure', '--full-conclusion', 'skipped',
+         '--boundary-conclusion', 'success'],
+        cwd=tmp_path, capture_output=True, text=True,
+        env=os.environ | {'GITHUB_RUN_ATTEMPT': attempt, 'PYTHONPATH': str(ROOT)})
+    assert process.returncode != 0
+    if partial:
+        assert process.stdout.startswith('::error title=')
+        assert 'Re-run all jobs' in process.stdout and 'Re-run all jobs' in process.stderr
+        assert f'attempt {attempt}' in process.stderr
+    else:
+        assert 'Re-run all jobs' not in process.stdout + process.stderr
+        assert 'worker was failure' in process.stderr
 
 
 def test_combined_generation_owns_exact_inverse_and_rejects_real_drift(tmp_path):
@@ -574,7 +606,7 @@ def test_complete_patch_guard_refuses_unapproved_path():
     )
 
 
-@pytest.mark.parametrize('mutation', ['push-route', 'worker-bound', 'skip-context', 'masked-command', 'missing-full-dependency'])
+@pytest.mark.parametrize('mutation', ['push-route', 'worker-bound', 'skip-context', 'masked-command', 'missing-full-dependency', 'missing-boundary-dependency'])
 def test_successor_policy_drift_refuses_after_valid_control(mutation):
     workflow = yaml.safe_load(TEMPLATE.read_text())
     parallel_policy(workflow)
@@ -587,6 +619,8 @@ def test_successor_policy_drift_refuses_after_valid_control(mutation):
         broken['jobs']['test']['if'] = 'success()'
     elif mutation == 'masked-command':
         step(broken['jobs']['full'], 'test')['run'] += ' || true'
+    elif mutation == 'missing-boundary-dependency':
+        broken['jobs']['test']['needs'].remove('boundary')
     else:
         broken['jobs']['test']['needs'].remove('full')
     with pytest.raises(AssertionError):

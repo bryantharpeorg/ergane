@@ -13,6 +13,7 @@ import signal
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -788,3 +789,27 @@ def test_validator_refuses_a_plan_on_changed_execution_identity(tmp_path: Path) 
     assert "inventory" in validate_plan(
         plan=plan, inventory=changed_inventory, groups_path=groups_path, **IDENTITY,
     )[0]
+
+
+def test_two_builds_of_one_python_version_bind_the_same_configuration(tmp_path: Path, monkeypatch) -> None:
+    """Point images of one runner label rebuild the same Python; only its version is policy."""
+    from scripts.ci_evidence import partition
+
+    options = {"runxfail": False, "keyword": "", "markexpr": ""}
+    session = SimpleNamespace(items=[], config=SimpleNamespace(
+        rootpath=tmp_path, invocation_params=SimpleNamespace(args=("-q",)),
+        getini=lambda key: [], getoption=options.__getitem__,
+    ))
+
+    def configuration(build: str) -> dict:
+        monkeypatch.setattr(sys, "version", build)
+        collector = partition._InventoryCollector(tmp_path / "unused.json")
+        collector.pytest_collection(session)
+        return collector.configuration
+
+    collected = configuration("3.12.3 (main, Nov  4 2026, 10:00:00) [GCC 13.3.0]")
+    rebuilt = configuration("3.12.3 (main, Nov 13 2026, 11:30:00) [GCC 13.3.0]")
+    upgraded = configuration("3.12.4 (main, Nov  4 2026, 10:00:00) [GCC 13.3.0]")
+    assert collected == rebuilt
+    assert collected != upgraded
+    assert collected["python_version"].split()[0] == "3.12.3"

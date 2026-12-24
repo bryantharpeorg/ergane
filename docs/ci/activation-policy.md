@@ -30,7 +30,8 @@ Selection never applies to these complete routes. The selector bytes are fixed.
 
 Each required dependency must conclude success on the same checkout. A skipped,
 cancelled, absent or failed required job refuses; a planning-only PR/merge may
-omit only its deliberately unneeded execution jobs. Full job records upload on
+omit only its deliberately unneeded execution jobs, including `boundary`, which
+runs the sandbox tests the partitions cannot. Full job records upload on
 failure as well as success. The final context checks the full receipt against
 its actual checkout. There is no native-merge reuse of a PR result.
 

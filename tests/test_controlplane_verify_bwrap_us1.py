@@ -132,9 +132,9 @@ def test_real_bwrap_reports_usable_when_it_executes() -> None:
             timeout=5,
         )
     except (subprocess.TimeoutExpired, OSError):
-        pytest.skip(f"{argv[0]} is not runnable on this host")
+        pytest.skip(f"bwrap ({argv[0]}) is not runnable on this host")
     if result.returncode != 0:
-        pytest.skip(f"{argv[0]} probe argv failed on this host: {result.stderr}")
+        pytest.skip(f"bwrap ({argv[0]}) probe argv failed on this host: {result.stderr}")
 
     report = verify_module._inspect_host()
     assert report["bwrap"]["present"] is True

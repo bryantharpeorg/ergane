@@ -750,7 +750,7 @@ def test_pipeline_requires_four_complete_workers_and_no_cancel(tmp_path: Path, a
     for state in ('skipped', 'cancelled', 'missing', 'failure'):
         assert state in preflight['run']
     for remove in (None, 'record', 'result', 'lane-results.json'):
-        mutable = tmp_path / f'negative-{remove or 'complete'}'
+        mutable = tmp_path / f'negative-{remove or "complete"}'
         shutil.copytree(review, mutable)
         if remove:
             _remove(mutable / 'worker-3' / remove)
