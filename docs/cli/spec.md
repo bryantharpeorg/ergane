@@ -91,6 +91,12 @@ A clean run ends with the all-pass sentence and, beneath it, a report of exactly
 what the judge will be shown for each node: the diff, the criteria (each story's
 own scenarios), and the declared gates.
 
+That report also carries warnings, which never fail the run. One names a
+Then-clause that quotes a build or test command, such as `cargo doc --no-deps`,
+when no declared gate's command names it and the scenario points at nothing the
+diff would carry. The judge never sees that command's result, so add it to a
+gate in the manifest or restate the clause.
+
 ---
 
 ## `ergane spec derive`

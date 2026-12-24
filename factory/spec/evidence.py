@@ -134,6 +134,79 @@ def _runtime_markers(clause: str) -> list[str]:
     return [phrase for phrase, pattern in _RUNTIME_MARKERS if pattern.search(clause)]
 
 
+#: Build and test tools whose outcome a clause can quote. Closed for the same
+#: reason `_RUNTIME_MARKERS` is: `git status` in backticks is prose about a
+#: repository, and guessing at every backticked phrase would teach authors to
+#: ignore the warning.
+_BUILD_TOOLS = (
+    "bun", "cargo", "dotnet", "eslint", "go", "gradle", "make", "mvn", "mypy",
+    "npm", "npx", "pnpm", "pytest", "python", "python3", "ruff", "tox", "tsc",
+    "uv", "yarn",
+)
+
+#: The ones that do a single job, whatever their arguments: a gate that runs
+#: `pytest` runs the module a clause names to it.
+_ONE_JOB = frozenset({"eslint", "mypy", "pytest", "tox", "tsc"})
+
+_CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
+
+#: `NAME=value` settings, then a tool, then at least one argument. A tool named
+#: alone (`cargo`) is a noun, not something a clause says was run.
+_COMMAND_RE = re.compile(
+    r"""(?:[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\S*)\s+)*"""
+    rf"(?P<command>(?:{'|'.join(_BUILD_TOOLS)})\s+\S.*)"
+)
+
+
+def _quoted_commands(text: str) -> dict[str, str]:
+    """Each build or test command `text` quotes → the words a gate must contain.
+
+    Those words are the tool and the job it is given, without its settings or
+    flags: a gate running `cargo doc --workspace` answers for `cargo doc -p x`.
+    """
+    commands: dict[str, str] = {}
+    for span in _CODE_SPAN_RE.finditer(" ".join(text.split())):
+        quoted = span.group(2).strip()
+        match = _COMMAND_RE.fullmatch(quoted)
+        if match is None:
+            continue
+        words = match["command"].split()
+        if words[0] in _ONE_JOB:
+            length = 1
+        elif words[1] in ("run", "exec", "-m"):
+            length = 3
+        else:
+            length = 1 if words[1].startswith("-") else 2
+        commands[quoted] = " ".join(words[:length])
+    return commands
+
+
+def _unrun_commands(clause: str, gate_commands: Sequence[str]) -> list[str]:
+    """The commands `clause` quotes that no declared gate's own command names."""
+    declared = [" ".join(command.split()) for command in gate_commands]
+    return [
+        quoted
+        for quoted, job in _quoted_commands(clause).items()
+        if not any(
+            re.search(rf"(?<![\w:-]){re.escape(job)}(?![\w:-])", command)
+            for command in declared
+        )
+    ]
+
+
+def _carries_evidence_beyond_its_commands(scenario: Scenario) -> bool:
+    """True when the scenario points at diff evidence in its own words.
+
+    The quoted commands are taken out first: the `test` in `cargo test --doc`
+    names the thing that has to be shown, not something that shows it.
+    """
+    text = _CODE_SPAN_RE.sub(
+        lambda span: " " if _quoted_commands(span.group(0)) else span.group(0),
+        " ".join(scenario.raw_text.split()),
+    )
+    return _DIFF_EVIDENCE_RE.search(text) is not None
+
+
 def _names_a_declared_gate(clause: str, gates: frozenset[str]) -> bool:
     """True when the clause names a gate this repository actually declares."""
     return any(
@@ -178,6 +251,8 @@ class _Declarations:
     refusal_bytes: int | None
     #: Why the gates are unknown; empty exactly when `gates` is not None.
     reason: str
+    #: What each declared gate runs. Empty when there is none, or none readable.
+    commands: tuple[str, ...] = ()
 
 
 def _declared_gates(target_repo: str) -> _Declarations:
@@ -205,7 +280,11 @@ def _declared_gates(target_repo: str) -> _Declarations:
             f"cannot read the gates {target_repo} declares: {error}",
         )
     return _Declarations(
-        frozenset(config.gates), str(path), config.diff_refusal_bytes, ""
+        frozenset(config.gates),
+        str(path),
+        config.diff_refusal_bytes,
+        "",
+        tuple(config.gates.values()),
     )
 
 
@@ -388,6 +467,20 @@ def _borderline_warning(
     )
 
 
+def _quoted_command_warning(
+    scenario_id: str, clause: str, command: str, gates: frozenset[str], manifest: str
+) -> str:
+    """Name a command the clause rests on whose result will not reach the judge."""
+    declared = ", ".join(sorted(gates)) or "none"
+    return (
+        f'{scenario_id}: "{clause}" rests on `{command}`, and no gate {manifest} '
+        f"declares ({declared}) names that command. The judge is shown the diff and "
+        "those gates' results, so nothing will show it this one's outcome. Add the "
+        "command to a gate in the manifest, or restate the clause as something the "
+        f"diff carries — e.g. {_PROVABLE_EXAMPLE}"
+    )
+
+
 def _story_criteria(requirements: Sequence[Requirement]) -> list[_StoryCriteria]:
     """The scenarios each story's node will be judged against."""
     return [
@@ -449,6 +542,23 @@ def _check_evidence(
         for scenario in requirement.scenarios:
             carries_evidence = _DIFF_EVIDENCE_RE.search(scenario.raw_text) is not None
             for clause in _then_clauses(scenario):
+                unrun = _unrun_commands(clause, declared.commands)
+                if unrun and not _carries_evidence_beyond_its_commands(scenario):
+                    warnings.extend(
+                        _BorderlineClause(
+                            scenario_id=scenario.scenario_id,
+                            clause=clause,
+                            phrases=[command],
+                            message=_quoted_command_warning(
+                                scenario.scenario_id,
+                                clause,
+                                command,
+                                gates,
+                                declared.manifest,
+                            ),
+                        )
+                        for command in unrun
+                    )
                 markers = _runtime_markers(clause)
                 if not markers:
                     continue
