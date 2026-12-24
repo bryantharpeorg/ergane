@@ -250,12 +250,17 @@ class Forge(Protocol):
         ...
 
     def failing_check_evidence(
-        self, proposal: int, check_names: tuple[str, ...]
+        self, proposal: int, check_names: tuple[str, ...], *,
+        head_revision: str | None = None,
     ) -> tuple[CheckFailure, ...]:
         """What each of `check_names` said when it failed, as far as it can say.
         Evidence, never a conclusion: a forge that cannot produce a log states the
         absence in the record's `note` and returns anyway, one record per
-        requested name, so the recovery cycle is not lost to its own evidence."""
+        requested name, so the recovery cycle is not lost to its own evidence.
+
+        With `head_revision`, a forge that knows of runs on that commit which
+        failed without reporting any check adds one record for each. Those are
+        the failures no name in a check list can lead to."""
         ...
 
     # --- the cleanup half (069-US3, FR-010) ----------------------------------

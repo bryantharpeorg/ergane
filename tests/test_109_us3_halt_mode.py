@@ -86,7 +86,8 @@ class _RaisingForge(Forge):
         raise AssertionError("forge.withdraw_landing was called in halting mode")
 
     def failing_check_evidence(
-        self, proposal: int, check_names: tuple[str, ...]
+        self, proposal: int, check_names: tuple[str, ...], *,
+        head_revision: str | None = None,
     ) -> tuple[CheckFailure, ...]:
         raise AssertionError("forge.failing_check_evidence was called in halting mode")
 

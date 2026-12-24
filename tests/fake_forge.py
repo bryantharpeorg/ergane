@@ -292,7 +292,8 @@ class FakeForge:
         return self.model.retire(head, archive_prefix)
 
     def failing_check_evidence(
-        self, proposal: int, check_names: tuple[str, ...]
+        self, proposal: int, check_names: tuple[str, ...], *,
+        head_revision: str | None = None,
     ) -> tuple[CheckFailure, ...]:
         state = self.model.landings.require(proposal)
         base = f"https://forge.invalid/{self.model.address}/proposals/{proposal}"

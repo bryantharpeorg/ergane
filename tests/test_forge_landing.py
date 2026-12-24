@@ -365,6 +365,8 @@ WORKFLOW_IMPORTS = {
     "factory.mergequeue.models": {
         "CheckFailure", "Landing", "LandingConfig", "LandingState",
         "ObservedOutcome", "QueueOutcome", "RejectionCause", "TargetRepoProfile",
+        # The poll's own payload type, named where a stalled one is described.
+        "PrSnapshot",
     },
     # 069-US1: `rejection_cause` is the second pure decision the workflow makes
     # over a poll — `classify` says what the queue answered, this says whose

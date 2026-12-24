@@ -236,6 +236,7 @@ with workflow.unsafe.imports_passed_through():
         LandingConfig,
         LandingState,
         ObservedOutcome,
+        PrSnapshot,
         QueueOutcome,
         RejectionCause,
         TargetRepoProfile,
@@ -427,8 +428,9 @@ _LANDING_TERMINAL = frozenset({LandingState.MERGED, LandingState.KILLED})
 _PARKED = NodeState.WAITING_OPERATOR
 
 #: Queue outcomes that are a rejection a recovery cycle can fix (US2, FR-006),
-#: rather than a terminal the landing ends on. Everything else the classifier
-#: yields — MERGED, DEQUEUED_BY_HUMAN, STALLED — ends the landing here.
+#: rather than a terminal the landing ends on. MERGED and DEQUEUED_BY_HUMAN end
+#: the landing where they are read. STALLED ends nothing by itself: it is
+#: re-requested once or put to an operator, and only their answer ends it.
 _RECOVERY_OUTCOMES = frozenset(
     {QueueOutcome.CHECKS_FAILED, QueueOutcome.CONFLICT}
 )
@@ -2549,30 +2551,34 @@ class EpicWorkflow:
                 detail="epic killed",
             )
 
-    async def _withdraw_landing(self, graph: WorkGraph, record: NodeRecord) -> None:
-        """Ask the forge to stop trying to merge this landing's pull request.
+    async def _ask_to_withdraw(self, graph: WorkGraph, record: NodeRecord) -> str | None:
+        """Ask the forge to drop its merge request; the reason if it did not.
 
-        Best-effort: a forge that is down is no reason for an ending to fail
-        (FR-008). A pull request that could not be withdrawn may still merge
-        after its node reads KILLED, so the record says so.
+        Best-effort: a forge that is down is no reason for the caller to fail
+        (FR-008).
         """
-        number = record.landing.pr_number
         try:
             result = await workflow.execute_activity(
                 disable_auto_merge,
-                DisableAutoMergeInput(pr_number=number, target_repo=graph.target_repo),
+                DisableAutoMergeInput(
+                    pr_number=record.landing.pr_number, target_repo=graph.target_repo
+                ),
                 **_GIT,
             )
         except ActivityError as exc:
             if is_cancelled_exception(exc):
                 raise
-            failed, reason = True, _failure_detail(exc)
-        else:
-            failed, reason = result.failed, result.reason
-        if failed:
+            return _failure_detail(exc)
+        return result.reason if result.failed else None
+
+    async def _withdraw_landing(self, graph: WorkGraph, record: NodeRecord) -> None:
+        """Withdraw a landing for good, and say so when it may still merge."""
+        refused = await self._ask_to_withdraw(graph, record)
+        if refused is not None:
             _report_housekeeping(
                 record,
-                f"PR #{number} could not be withdrawn and may still merge: {reason}",
+                f"PR #{record.landing.pr_number} could not be withdrawn and may "
+                f"still merge: {refused}",
             )
 
     async def _withdraw_ended_landing(self, graph: WorkGraph, record: NodeRecord) -> None:
@@ -5474,13 +5480,61 @@ class EpicWorkflow:
             return await self._page_forge_unavailable(graph, record)
         return True
 
+    async def _page_stalled(
+        self, graph: WorkGraph, record: NodeRecord, snapshot: PrSnapshot
+    ) -> bool:
+        """Ask about a landing that outwaited its window; True keeps it riding.
+
+        SC-002: a stall is worth escalating. Nothing here says the work is bad:
+        it passed, it was offered, and the forge has not answered. A pull request
+        that is neither queued nor ready is one the poll cannot explain, so the
+        page also asks the forge for a run that failed without reporting a check.
+        """
+        landing = record.landing
+        evidence: tuple[CheckFailure, ...] = ()
+        if (
+            snapshot.in_merge_queue is not True
+            and snapshot.merge_state_status != "CLEAN"
+            and landing.enqueued_tip is not None
+        ):
+            try:
+                evidence = await workflow.execute_activity(
+                    fetch_check_failure,
+                    FetchCheckFailureInput(
+                        epic_id=graph.epic_id,
+                        node_id=record.node_id,
+                        pr_number=landing.pr_number,
+                        check_names=(),
+                        target_repo=graph.target_repo,
+                        head_revision=landing.enqueued_tip,
+                    ),
+                    **_FAST,
+                )
+            except ActivityError as exc:
+                if is_cancelled_exception(exc):
+                    raise
+                evidence = (
+                    CheckFailure("workflow runs", "", "",
+                                 f"could not be read: {_failure_detail(exc)}"),
+                )
+        return await self._page_forge_unavailable(
+            graph, record,
+            summary=_stall_summary(landing, snapshot, evidence),
+            cause="landing_stalled",
+            unanswered=ObservedOutcome(
+                at=_now(), outcome=QueueOutcome.STALLED, base_sha=snapshot.base_sha
+            ),
+        )
+
     async def _page_forge_unavailable(
-        self, graph: WorkGraph, record: NodeRecord, *, summary: str | None = None
+        self, graph: WorkGraph, record: NodeRecord, *, summary: str | None = None,
+        cause: str = "forge_unavailable", unanswered: ObservedOutcome | None = None,
     ) -> bool:
         """Page once per outage bound; RETRY keeps the same landing riding.
 
         Shared with the open/enqueue seams: a landing need not exist yet.
         Only ending choices tear down work; no recovery budget is spent.
+        `unanswered` is what the landing's history keeps if the answer ends it.
         """
         detail = summary
         if detail is None:
@@ -5510,7 +5564,7 @@ class EpicWorkflow:
                     choices=offered_choices(retry_grants_work=True),
                     timeout_s=self._escalation_timeout_s,
                 ),
-                cause="forge_unavailable",
+                cause=cause,
             )
             if outcome is None or not outcome.delivered:
                 resolution = EscalationChoice.KILL.value
@@ -5526,6 +5580,10 @@ class EpicWorkflow:
             if summary is None:
                 record.forge_unavailable_since = _now()
             return True
+        if unanswered is not None:
+            record.landing = replace(
+                record.landing, outcomes=record.landing.outcomes + (unanswered,)
+            )
         node = next(node for node in graph.nodes if node.id == record.node_id)
         # A ride is cancelled by _kill_landings as soon as this flag is set.
         # Finish its teardown before asking the scheduler to kill the epic.
@@ -5638,6 +5696,30 @@ class EpicWorkflow:
                         replace(snapshot, in_merge_queue=None), record.landing,
                         config, now=snapshot.observed_at,
                     )
+            if outcome == QueueOutcome.STALLED and workflow.patched(
+                "stalled-landing-pages-v1"
+            ):
+                # Neither answer below appends an outcome while the ride goes on:
+                # `classify` reads a last STALLED as "already escalated".
+                if _armed_but_never_queued(snapshot, record.landing):
+                    # The forge holds the request and is not acting on it. Take it
+                    # back and make it again, once, through 256's resend below.
+                    await self._ask_to_withdraw(graph, record)
+                    record.landing = replace(
+                        record.landing, enqueue_unconfirmed=True, rearmed_once=True,
+                        enqueued_at=_now(),
+                    )
+                    outcome = None
+                elif await self._page_stalled(graph, record, snapshot):
+                    record.landing = replace(record.landing, enqueued_at=_now())
+                    continue
+                else:
+                    self._observe(
+                        "landing", "queue_exited", node_id=node_id,
+                        attempt=record.attempt, phase="queue",
+                        state=record.landing.state.value, detail=outcome.value,
+                    )
+                    return
             if outcome is None:
                 if record.landing.enqueue_unconfirmed:
                     # A refused request may have succeeded remotely. Only a
@@ -5761,9 +5843,10 @@ class EpicWorkflow:
                     detail=outcome.value,
                 )
                 return
-            # DEQUEUED_BY_HUMAN and STALLED: operator/queue rejections that are
-            # terminal. Node ends killed, branch preserved. US2 archives the branch
-            # and clears the live remote ref before marking it killed.
+            # DEQUEUED_BY_HUMAN is the operator's own act on the forge, so it is
+            # terminal and asks nothing. (STALLED reaches here only in a history
+            # older than its page.) Node ends killed, branch preserved. US2 archives
+            # the branch and clears the live remote ref before marking it killed.
             await self._remove_worktree(graph, node_id, packet_outcome="killed")
             await self._archive_and_clear_remote_branch(graph, record)
             record.landing = replace(record.landing, state=LandingState.KILLED)
@@ -6940,6 +7023,55 @@ def _judge_hold_summary(node_id, attempt, verdict, default):
         f"This hold has reached its limit of {_JUDGE_HOLD_RESCORES} re-scores, so if nobody "
         "answers, PAUSE_EPIC is applied after the timeout."
     )
+
+
+def _armed_but_never_queued(snapshot: PrSnapshot, landing: Landing) -> bool:
+    """Whether a stalled landing is ready, requested, and simply not being acted on.
+
+    The one stall the factory can answer by itself, once. A pull request that is
+    in the queue, blocked, or already re-requested is a question for an operator.
+    """
+    return (
+        snapshot.auto_merge_requested
+        and snapshot.in_merge_queue is not True
+        and snapshot.merge_state_status == "CLEAN"
+        and not snapshot.failing_required_checks
+        and not snapshot.required_check_failures
+        and not landing.rearmed_once
+    )
+
+
+def _stall_summary(
+    landing: Landing, snapshot: PrSnapshot, evidence: tuple[CheckFailure, ...]
+) -> str:
+    """What a stalled landing is waiting on, and what each answer does about it."""
+    if snapshot.in_merge_queue is True:
+        held = f"in the merge queue ({snapshot.queue_entry_state or 'state unknown'})"
+    elif snapshot.auto_merge_requested:
+        held = "armed to merge, but the forge has not put it in the merge queue"
+    else:
+        held = "neither armed nor known to be in the merge queue"
+    lines = [
+        f"PR #{landing.pr_number} has waited since {landing.enqueued_at} and has neither "
+        f"merged nor been rejected. It is {held}; its merge state is "
+        f"{snapshot.merge_state_status or 'unknown'}."
+    ]
+    if landing.rearmed_once:
+        lines.append("The factory has already withdrawn and repeated the merge request once.")
+    lines += [
+        f"- {found.name}: {found.note}" + (f" ({found.url})" if found.url else "")
+        for found in evidence
+    ]
+    if any(found.url for found in evidence):
+        lines.append(
+            "Fixing that workflow does not start a new run by itself. After the fix, "
+            "close and reopen the pull request, or push to it, and then press RETRY."
+        )
+    lines.append(
+        "On this page, whatever the button legend below says, RETRY keeps this pull "
+        "request waiting for one more window and spends no attempt."
+    )
+    return "\n".join(lines)
 
 
 def _report_housekeeping(record: NodeRecord, line: str) -> None:

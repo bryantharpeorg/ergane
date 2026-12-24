@@ -275,13 +275,19 @@ class GithubForge:
         )
 
     def failing_check_evidence(
-        self, proposal: int, check_names: tuple[str, ...]
+        self, proposal: int, check_names: tuple[str, ...], *,
+        head_revision: str | None = None,
     ) -> tuple[CheckFailure, ...]:
         """`gh pr view --json statusCheckRollup` plus one `gh run view --log-failed`
         per named check. Came here whole from `merge_activities.py`, where the
         run-id parsing and log bounds were GitHub detail in an activity module.
         Every `gh` failure returns degraded evidence stating the absence, never a
         raise."""
+        unreported = (
+            () if head_revision is None else self._runs_without_a_check(head_revision)
+        )
+        if head_revision is not None and not check_names:
+            return unreported
         try:
             entries = {entry.name: entry for entry in self.client.pr_checks(proposal)}
         except GhError as error:
@@ -289,9 +295,11 @@ class GithubForge:
             _DEGRADED_PATH_RECORDS.extend(
                 (name, note) for name in check_names
             )
-            return tuple(CheckFailure(name, "", "", note) for name in check_names)
+            return unreported + tuple(
+                CheckFailure(name, "", "", note) for name in check_names
+            )
 
-        results: list[CheckFailure] = []
+        results: list[CheckFailure] = list(unreported)
         spent = 0
         for name in check_names:
             entry = entries.get(name)
@@ -318,6 +326,33 @@ class GithubForge:
             spent += len(log.encode("utf-8"))
             results.append(CheckFailure(name, entry.link, log, ""))
         return tuple(results)
+
+    def _runs_without_a_check(self, revision: str) -> tuple[CheckFailure, ...]:
+        """Runs on `revision` that ended badly without starting a job.
+
+        GitHub reports checks per job, so a workflow file it could not start
+        leaves a failed run and no check: the rollup looks merely quiet. Only a
+        workflow's latest run counts, because a re-run replaces it.
+        """
+        try:
+            latest: dict[str, dict[str, Any]] = {}
+            for run in self.client.workflow_runs(revision):
+                if run.get("event") == "pull_request":
+                    _keep_latest(latest, run)
+            return tuple(
+                CheckFailure(
+                    name, str(run.get("html_url") or ""), "",
+                    f"the workflow run ended as {_stated(run.get('conclusion'))} with "
+                    "no jobs, so no check was reported",
+                )
+                for name, run in sorted(latest.items())
+                if run.get("status") == "completed"
+                and run.get("conclusion") not in _RUN_NEEDS_NO_REPORT
+                and not self.client.run_jobs(int(run["id"]))
+            )
+        except (GhError, KeyError, TypeError, ValueError) as error:
+            note = f"could not read the workflow runs: {error}"
+            return (CheckFailure("workflow runs", "", "", note),)
 
     # --- the evidence half (274-US2, FR-008) ---------------------------------
 
@@ -481,6 +516,10 @@ def _readiness_title_remedy(address: str, title_source: str | None) -> str:
 def _refused(error: GhError) -> ForgeError:
     """Carry `gh`'s own taxonomy across the seam rather than flattening it."""
     return ForgeError(error.kind, str(error), error.stderr_tail)
+
+
+#: Run conclusions that leave nothing for an operator to look at.
+_RUN_NEEDS_NO_REPORT = frozenset({"success", "neutral", "skipped"})
 
 
 def _keep_latest(latest: dict[str, dict[str, Any]], run: dict[str, Any]) -> None:

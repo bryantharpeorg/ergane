@@ -695,6 +695,15 @@ posture). `(PrSnapshot, Landing, LandingConfig, now)` in, `QueueOutcome | None` 
 | OPEN otherwise, armed or queued | pending (`None`): keep polling |
 | pending beyond `stall_after_s` with no state change | `STALLED` → escalation, never a silent stall (SC-002) |
 
+**A stall is asked about, not ended.** The first time a landing stalls while armed, `CLEAN` and
+not queued, the ride withdraws the merge request and makes it again, once. Any other stall, or
+a second one, pages with `RETRY` and the ending choices. `RETRY` restarts the window on the same
+pull request and spends no recovery cycle; an ending answer, or the hour of silence, records
+`STALLED` in the landing's history and tears down. When the pull request is not ready and not
+queued, the page also names any run on its head that failed without starting a job: GitHub
+reports checks per job, so a workflow file it could not start leaves no check for the poll to
+see.
+
 Reconciliation is **polling-only by design**: no webhook, no event subscription. Each poll
 is a pure function of what GitHub reports *now*, so a late landing is reconciled as `MERGED`
 rather than re-read as closed or dequeued, and the classification is replay-identical under
@@ -778,37 +787,14 @@ sufficient:
    was computed against a possibly-stale base and proves little on its own — the
    merge-group build is the real gate.
 
-**Known limitation — a queue ejection is invisible to the poll surface we chose.**
-GitHub reports a queued PR as `autoMergeRequest: null`, open, and clean for its
-entire ride, and queue membership is absent from `gh pr view`'s fields (which is
-why the classifier decides nothing from auto-merge's absence, §7 above). A PR
-ejected because its merge group failed therefore looks identical to one still
-riding, and it does not surface as a failing required check either, because the
-poll reads `statusCheckRollup` on the PR head while a merge-group check attaches
-to the `gh-readonly-queue/…` ref. An ejection consequently falls through to the
-stall guard and surfaces as `STALLED` → escalation after `stall_after_s`
-(default 7200, SC-002's bound). Concurrency is thus safe for the branch and
-expensive for the node: the cost of an ejection is wasted wall clock plus an
-operator page, never a corrupted trunk. This path has never fired — every
-landing through 2026-08-07 was serial, and the queue has never held two entries.
-
-The limitation is **not** a GitHub API limit, and that matters for whoever fixes
-it. `gh pr view` cannot see the queue, but GraphQL can:
-
-```graphql
-repository(owner:…, name:…) { mergeQueue(branch: "<default>") {
-  entries(first: 20) { nodes { position state enqueuedAt pullRequest { number } } } } }
-```
-
-`MergeQueueEntryState` is `QUEUED | AWAITING_CHECKS | MERGEABLE | UNMERGEABLE |
-LOCKED`, so `UNMERGEABLE` is a *positive* ejection signal and disappearance from
-`entries` without a `mergedAt` is a second one. Reading it would convert the
-two-hour stall guess into an immediate, correctly-classified outcome — the same
-shape of fix as 701a7f5, which removed a wrong inference rather than adding a
-timeout. Until then, an operator running concurrent nodes unattended can watch
-that query from outside the factory; there is no operator path to shorten
-`stall_after_s`, since `EpicInput.landing_config` is never set by `ergane build
-start` and the 7200 default is asserted by `tests/test_mergequeue_models.py`.
+**What the poll reads about the queue.** GitHub reports a queued PR as
+`autoMergeRequest: null`, open, and clean for its entire ride, and queue membership is
+absent from `gh pr view`'s fields. So for an open PR that is not armed, the poll makes one
+GraphQL read of `isInMergeQueue`, `mergeQueueEntry.state` and the PR's recent queue-removal
+events (258). A removal is classified from its own reason instead of being waited out, and a
+PR that is still queued is left to the merge group's checks (D-128). A merge-group check
+attaches to the `gh-readonly-queue/…` ref and never appears in the PR's own rollup, which is
+why neither the ride nor an operator should read that rollup as the queue's verdict.
 
 ## 8. Agents: the adapter seam
 

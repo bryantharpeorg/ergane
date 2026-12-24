@@ -270,6 +270,9 @@ class FetchCheckFailureInput:
     and returns a frozen record per check. A `gh` failure anywhere in the chain
     returns degraded evidence with the absence stated, never a raise — the cycle
     must not be lost to its own evidence-gathering.
+
+    `head_revision`, when set, also asks for runs on that commit that failed
+    without reporting a check, which no name in `check_names` can stand for.
     """
 
     epic_id: str
@@ -277,6 +280,7 @@ class FetchCheckFailureInput:
     pr_number: int
     check_names: tuple[str, ...]
     target_repo: str
+    head_revision: str | None = None
 
 
 @dataclass(frozen=True)
@@ -633,7 +637,9 @@ async def fetch_check_failure(request: FetchCheckFailureInput) -> tuple[CheckFai
 
     def _fetch() -> tuple[CheckFailure, ...]:
         forge = _forge(repo_path=request.target_repo)
-        return forge.failing_check_evidence(request.pr_number, request.check_names)
+        return forge.failing_check_evidence(
+            request.pr_number, request.check_names, head_revision=request.head_revision
+        )
 
     return await asyncio.to_thread(_fetch)
 
