@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from temporalio import activity
 from temporalio.testing import WorkflowEnvironment
 
 from factory.activities import roadmap_activities as ra
@@ -332,9 +333,16 @@ def _ready_only_drift() -> Any:
     return compute_drift
 
 
-def _slow_drift(_request: Any) -> bool:
-    """A drift answer that is still being computed when a hasty reader asks."""
-    time.sleep(BLOCK_S)
+@activity.defn
+async def drift_for_spec(_request: ra.DriftInput) -> bool:
+    """A drift answer that is still being computed when a hasty reader asks.
+
+    A whole activity and not a scripted runner: the real one calls its runner on
+    the event loop this test shares, so a runner that slept would hold up the
+    reader for exactly as long as the answer. It has the real one's name because
+    the worker and the call recorder both go by that.
+    """
+    await asyncio.sleep(BLOCK_S)
     return True
 
 
@@ -368,14 +376,14 @@ async def test_a_landed_amended_spec_still_renders_amended(
             "002-held": dict(state=SpecState.READY),
         },
     )
-    world = RoadmapWorld(drift_runner=_slow_drift)
     activity_calls: list[tuple[str, str | None]] = []
     async with run_roadmap(
         temporal_env,
-        world,
+        RoadmapWorld(),
         str(specs_root),
         hold_specs={"002-held"},
         interceptors=[_ActivityRecordingInterceptor(activity_calls)],
+        activity_overrides={"drift_for_spec": drift_for_spec},
     ) as handle:
         status = await _status_after_a_drift_pass(handle, "002-held")
         amended = next(spec for spec in status.specs if spec.spec_dir == "001-amended")
