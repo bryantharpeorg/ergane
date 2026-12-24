@@ -79,6 +79,7 @@ FULL SUITE, after every mutation was reverted:
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Sequence
@@ -452,6 +453,34 @@ def test_wiring_writes_a_workflow_whose_jobs_are_the_gates(
 
     # And the operator is told to commit it, like everything else init writes.
     assert str(wiring.WORKFLOW_PATH) in result.stdout
+
+
+def test_a_gate_name_that_is_no_job_id_still_makes_a_workflow_github_can_read() -> None:
+    """Manifest version 2 accepts any gate name, and a job id does not.
+
+    A name with a colon produced a file no YAML parser reads, and one with a
+    space an id GitHub refuses. The check run is named after `name:`, so that is
+    the half that has to be the gate, character for character.
+    """
+    gates = {
+        "test": "make test",
+        "unit tests": "make unit",
+        "unit-tests": "make unit2",
+        "Unit Tests": "make unit3",
+        "lint: strict": "make lint",
+        "3.12": "make old",
+        "проверка": "make check",
+    }
+
+    jobs = yaml.safe_load(wiring.render_gates_workflow(gates))["jobs"]
+
+    assert [job["name"] for job in jobs.values()] == list(gates)
+    assert [job["steps"][-1]["run"] for job in jobs.values()] == list(gates.values())
+    assert "test" in jobs, "a name that is already a job id keeps it"
+    for job_id in jobs:
+        assert re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", job_id), job_id
+    # GitHub compares job ids without regard to case.
+    assert len({job_id.lower() for job_id in jobs}) == len(gates)
 
 
 # T022 / plan trap 9 — the generated workflow declares exactly the gates

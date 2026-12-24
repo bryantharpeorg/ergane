@@ -71,6 +71,7 @@ lives in a data file and the sweep stays intact.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -156,13 +157,14 @@ def render_gates_workflow(gates: Mapping[str, str]) -> str:
     commands are emitted as JSON scalars — valid YAML double-quoted scalars — so
     a command containing a colon or a quote survives the round trip.
     """
+    job_ids: list[str] = []
     blocks: list[str] = []
     for gate, command in gates.items():
-        # The gate name is also the job id: schema v1 fixes gate names to
-        # `test`/`lint`/`typecheck`, all valid job ids. `name:` is set anyway,
-        # because it — not the id — is what the check run is called.
+        # `name:`, not the id, is what the check run is called, so it is the gate
+        # name exactly; the id only has to be one GitHub accepts.
+        job_ids.append(_job_id(gate, job_ids))
         blocks.append(
-            f"  {gate}:\n"
+            f"  {job_ids[-1]}:\n"
             f"    name: {json.dumps(gate)}\n"
             f"    runs-on: ubuntu-latest\n"
             f"    steps:\n"
@@ -171,6 +173,24 @@ def render_gates_workflow(gates: Mapping[str, str]) -> str:
             f"        run: {json.dumps(command)}\n"
         )
     return _WORKFLOW_HEADER + "\n".join(blocks)
+
+
+def _job_id(gate: str, taken: Sequence[str]) -> str:
+    """A job id for `gate` that is not in `taken`.
+
+    Manifest version 2 accepts any gate name. GitHub accepts letters, digits, `-`
+    and `_` in a job id, wants a letter or `_` first, and compares ids without
+    regard to case. A gate name that already is one is used as it stands.
+    """
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "-", gate)
+    if not re.match(r"[A-Za-z_]", stem):
+        stem = f"_{stem}"
+    used = {job_id.lower() for job_id in taken}
+    job_id, count = stem, 1
+    while job_id.lower() in used:
+        count += 1
+        job_id = f"{stem}-{count}"
+    return job_id
 
 
 def existing_gate_jobs(repo_root: Path) -> dict[str, str]:
