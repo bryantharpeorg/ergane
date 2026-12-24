@@ -12,7 +12,7 @@ ergane usage --by DIMENSION [--db PATH] [--epic EPIC] [--since DAY] [--json]
 | --- | --- | --- |
 | `--by` | **required** | rollup dimension: `persona`, `epic`, `spec-ref`, `attempt`, `node` |
 | `--db` | `$ERGANE_LEDGER_PATH`, else `.factory/ledger.db` | ledger file |
-| `--epic` | all | restrict to one epic |
+| `--epic` | all | restrict to one epic, by its spec directory name or its workflow id (`epic-<name>`) |
 | `--since` | all | only attempts torn down on or after this day (UTC) |
 | `--json` | | emit the machine-readable document instead of the table |
 
