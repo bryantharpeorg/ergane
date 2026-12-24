@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from contextlib import closing
 from pathlib import Path
 
@@ -59,8 +60,14 @@ class CollectLandedEvidenceInput:
 
 @activity.defn
 async def collect_landed_evidence(request: CollectLandedEvidenceInput) -> IntakeResult:
-    config, _ = load_factory_config_with_name(request.target)
-    try:
+    """Collect one landed story's CI evidence, on a thread.
+
+    It downloads run artifacts through the forge, so on the worker's event loop
+    it would stop every other activity's heartbeat for as long as that takes.
+    """
+
+    def _collect() -> IntakeResult:
+        config, _ = load_factory_config_with_name(request.target)
         return intake_landed_evidence(
             journal_path().parent, request.packet_policy,
             resolve_forge_for_repo(repo_path=request.target), target=request.target,
@@ -68,6 +75,9 @@ async def collect_landed_evidence(request: CollectLandedEvidenceInput) -> Intake
             packet_id=f"{request.epic_id}:{request.node_id}:evidence:{request.epic_run_id}",
             forge_name=config.forge,
         )
+
+    try:
+        return await asyncio.to_thread(_collect)
     except IntakeUnfinished as error:
         raise ApplicationError(str(error), type="IntakeUnfinished") from error
 

@@ -518,12 +518,6 @@ def test_mismatched_version_tag_is_refused_before_upload(
 # --- T020 [P] [US3] no branch/PR/merge-group workflow can publish ------------
 
 
-_BRANCHLIKE_EVENT_TYPES = (
-    "pull_request",
-    "merge_group",
-)
-
-
 def _push_is_tag_only(push_config: Any) -> bool:
     """Return True if the push trigger is filtered to tags and never to branches."""
     if push_config is None or push_config is True:
@@ -542,51 +536,118 @@ def _push_is_tag_only(push_config: Any) -> bool:
     return True
 
 
+def _can_publish(workflow_text: str) -> bool:
+    """Whether a workflow names anything that could put a file on a package index.
+
+    By word, by index, by uploader, or by the OIDC permission that trusted
+    publishing exchanges for a credential.
+    """
+    return (
+        re.search(
+            r"\bpublish\b|pypi|\btwine\b|id-token:\s*write", workflow_text, re.IGNORECASE
+        )
+        is not None
+    )
+
+
 def _workflow_is_operator_tag_trigger_only(workflow_text: str) -> bool:
-    """Return True if the workflow's `on:` block permits only operator actions on a tag.
+    """Return True if every trigger in the workflow's `on:` block is an operator's act.
 
     Permitted triggers are:
     - ``push`` with a tag-only filter (e.g. ``on: push: tags: ["v*.*.*"]``)
     - ``workflow_dispatch`` (explicit operator invocation)
 
-    Forbidden triggers are branch/PR/merge-group events and any unfiltered push.
+    Everything else is refused, named here or not: a schedule or a
+    ``workflow_run`` publishes with no operator in the loop as surely as a
+    branch push does. A trigger block this cannot read is refused too.
     """
     try:
         workflow = yaml.safe_load(workflow_text)
-    except Exception:
+    except yaml.YAMLError:
         # If we cannot parse it, treat it as suspicious.
         return False
+    if not isinstance(workflow, dict):
+        return False
 
-    on_block = workflow.get("on")
-    if on_block is None and "true" in workflow:
-        # GitHub Actions normalizes `on:` as `true:` under PyYAML.
-        on_block = workflow["true"]
-    if on_block is None:
-        return True
+    # YAML 1.1, which PyYAML reads, makes an unquoted `on` the boolean True.
+    on_block = workflow.get("on", workflow.get(True))
     if isinstance(on_block, str):
-        on_block = {on_block: {}}
-    if not isinstance(on_block, dict):
+        on_block = [on_block]
+    if isinstance(on_block, list):
+        on_block = dict.fromkeys(on_block)
+    if not isinstance(on_block, dict) or not on_block:
         return False
 
-    # Branch-like events must never trigger a publishing workflow.
-    for event in _BRANCHLIKE_EVENT_TYPES:
-        if event in on_block:
-            return False
+    return all(
+        event == "workflow_dispatch" or (event == "push" and _push_is_tag_only(config))
+        for event, config in on_block.items()
+    )
 
-    # push is allowed only when it is tag-only.
-    if "push" in on_block and not _push_is_tag_only(on_block["push"]):
-        return False
 
-    # workflow_dispatch is an explicit operator action and is allowed.
-    if "workflow_dispatch" in on_block:
-        return True
+@pytest.mark.parametrize(
+    "trigger",
+    [
+        pytest.param("on:\n  push:\n    branches: [main]\n", id="branch-push"),
+        pytest.param("on:\n  push:\n    branches: [main]\n    tags: ['v*']\n", id="branch-and-tag-push"),
+        pytest.param("on:\n  push:\n", id="unfiltered-push"),
+        pytest.param("on: push\n", id="unfiltered-push-as-a-string"),
+        pytest.param("on: [push]\n", id="unfiltered-push-in-a-list"),
+        pytest.param("on: pull_request\n", id="pull-request"),
+        pytest.param("on: [pull_request, workflow_dispatch]\n", id="pull-request-beside-a-dispatch"),
+        pytest.param("on:\n  merge_group:\n  workflow_dispatch:\n", id="merge-group-beside-a-dispatch"),
+        pytest.param("on:\n  push:\n    tags: ['v*']\n  schedule:\n    - cron: '0 4 * * 1'\n", id="schedule-beside-a-tag-push"),
+        pytest.param("on:\n  workflow_call:\n", id="called-by-another-workflow"),
+        pytest.param("on:\n  workflow_run:\n    workflows: [test]\n", id="after-another-workflow"),
+        pytest.param("'on':\n  push:\n    branches: [main]\n", id="quoted-key-branch-push"),
+        pytest.param("", id="no-trigger-block"),
+        pytest.param("on:\n", id="empty-trigger-block"),
+    ],
+)
+def test_the_publish_guard_refuses_every_trigger_no_operator_fired(trigger: str) -> None:
+    """The guard has to be able to say no.
 
-    # A push trigger that is tag-only is also allowed.
-    if "push" in on_block:
-        return True
+    PyYAML reads an unquoted `on:` as the boolean `True`, so the guard once found
+    no trigger block in any real workflow and permitted all of them. Each text
+    here is written the way a workflow file writes it.
+    """
+    text = f"name: publish\n{trigger}jobs: {{}}\n"
+    assert _workflow_is_operator_tag_trigger_only(text) is False
 
-    # A workflow with no triggers at all is inert and therefore cannot publish.
-    return False
+
+@pytest.mark.parametrize(
+    "trigger",
+    [
+        pytest.param("on:\n  push:\n    tags: ['v[0-9]+.[0-9]+.[0-9]+']\n", id="tag-push"),
+        pytest.param("on: workflow_dispatch\n", id="dispatch-as-a-string"),
+        pytest.param("on: [workflow_dispatch]\n", id="dispatch-in-a-list"),
+        pytest.param("on:\n  workflow_dispatch:\n", id="dispatch"),
+        pytest.param(
+            "'on':\n  push:\n    tags: ['v*']\n  workflow_dispatch:\n",
+            id="quoted-key-tag-push-and-dispatch",
+        ),
+    ],
+)
+def test_the_publish_guard_permits_a_tag_push_and_a_dispatch(trigger: str) -> None:
+    """The other control: the two triggers an operator fires by hand."""
+    text = f"name: publish\n{trigger}jobs: {{}}\n"
+    assert _workflow_is_operator_tag_trigger_only(text) is True
+
+
+@pytest.mark.parametrize(
+    ("line", "can_publish"),
+    [
+        pytest.param("- uses: pypa/gh-action-pypi-publish@release/v1", True, id="action"),
+        pytest.param("- run: uv publish", True, id="uv"),
+        pytest.param("- run: twine upload dist/*", True, id="twine"),
+        pytest.param("  id-token: write", True, id="trusted-publishing"),
+        pytest.param("- run: uv run pytest -q", False, id="a-test-run"),
+    ],
+)
+def test_a_workflow_that_can_upload_is_recognised_by_what_it_uses(
+    line: str, can_publish: bool
+) -> None:
+    """The guard judges only the workflows this selects, so a miss is a pass."""
+    assert _can_publish(f"jobs:\n  job:\n    steps:\n    {line}\n") is can_publish
 
 
 def _release_workflow_event_block() -> dict[str, Any]:
@@ -707,19 +768,21 @@ def test_non_tag_and_ordinary_ci_events_are_unreachable_before_publishing() -> N
 
 def test_no_workflow_can_publish_on_branch_pr_or_merge_group() -> None:
     """FR-011/SC-005: publishing is reachable only from an operator action on a version tag."""
-    workflows = sorted(WORKFLOWS_DIR.glob("*.yml"))
+    workflows = sorted(
+        path for path in WORKFLOWS_DIR.iterdir() if path.suffix in (".yml", ".yaml")
+    )
     assert workflows, f"no workflows found in {WORKFLOWS_DIR}"
 
     forbidden: list[str] = []
     for path in workflows:
         text = path.read_text(encoding="utf-8")
-        if re.search(r"\bpublish\b", text, re.IGNORECASE):
+        if _can_publish(text):
             if not _workflow_is_operator_tag_trigger_only(text):
                 forbidden.append(str(path.relative_to(REPO_ROOT)))
 
     assert forbidden == [], (
         "publishing workflows must be triggered only by an operator action on a version tag; "
-        f"these can fire from branch/PR/merge-group: {forbidden}"
+        f"these can fire without one: {forbidden}"
     )
 
 

@@ -37,11 +37,12 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable, NamedTuple
 
 import pytest
+from temporalio.client import WorkflowQueryFailedError
 from temporalio.service import RPCError, RPCStatusCode
 
 import factory.cli.nouns as nouns
@@ -49,7 +50,7 @@ from factory.activities.agent_activities import ERGANE_ROOT_ENV, FACTORY_ROOT_EN
 from factory.cli.main import main as ergane_main
 from factory.cli.nouns.build import ARTIFACT_NAME, add_parser, workflow_id
 from factory.workgraph.worktree import branch_name, ensure
-from tests.target_repo import git, git_env
+from tests.target_repo import git, ref_exists
 
 EPIC_ID = "091-reset-is-keyed-by-the-epic-id"
 NODE_IDS = ("us1", "us2")
@@ -207,16 +208,6 @@ def _plant(
     )
 
 
-def _ref_exists(repo: Path, ref: str) -> bool:
-    completed = subprocess.run(
-        ["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", ref],
-        capture_output=True,
-        text=True,
-        env=git_env(),
-    )
-    return completed.returncode == 0
-
-
 def _archive_refs(repo: Path, epic_id: str) -> set[str]:
     refs = git(
         repo, "for-each-ref", "--format=%(refname)", "refs/heads"
@@ -232,14 +223,14 @@ def _assert_reset(target: ResetTarget, result: Run) -> None:
         assert not target.worktrees[node_id].exists()
         sidecar = target.factory_root / "worktrees" / EPIC_ID / f"{node_id}.json"
         assert not sidecar.exists()
-        assert not _ref_exists(target.repo, f"refs/heads/{branch_name(EPIC_ID, node_id)}")
+        assert not ref_exists(target.repo, f"refs/heads/{branch_name(EPIC_ID, node_id)}")
     assert _archive_refs(target.repo, EPIC_ID)
 
     # The right nodes, and only those: the neighbouring epic's node is intact
     # and was never reported on.
     assert target.decoy_worktree.exists()
     assert f"{DECOY_NODE_ID}:" not in result.stdout
-    assert _ref_exists(
+    assert ref_exists(
         target.repo, f"refs/heads/{branch_name(DECOY_EPIC_ID, DECOY_NODE_ID)}"
     )
     assert (
@@ -351,11 +342,11 @@ DECLARED_EXCLUSIONS = {
         "start — the id is derived from it, not the other way round (FR-010)."
     ),
     "salvage": (
-        "salvage keeps its graph path deliberately "
-        "(factory/cli/nouns/build.py, salvage_command's docstring): it needs no "
-        "Temporal at all, because the moment it is most needed is the moment a "
-        "terminated epic's workflow has already aged out. Keying it by epic id "
-        "would not change that, and the graph is the only artifact that survives."
+        "salvage's positional is named for the graph path it has always taken "
+        "(factory/cli/nouns/build.py, salvage_command's docstring). It accepts an "
+        "epic id too, through the resolver `reset` uses, and still needs no "
+        "Temporal at all: the moment it is most needed is the moment a "
+        "terminated epic's workflow has already aged out."
     ),
     "external-completion-count": (
         "external-completion-count takes no positional at all. It reports a "
@@ -484,3 +475,322 @@ def test_reset_archives_survivors_when_the_workflow_is_gone_from_temporal(
     assert again.code == 0, again.stderr
     for node_id in NODE_IDS:
         assert f"{node_id}: nothing to do" in again.stdout
+
+
+# --- an epic the roadmap dispatched has a spec and no compiled graph -------------
+#
+# The roadmap compiles its graph in memory and writes nothing back, so for every
+# epic it dispatched `reset <epic-id>` refused with "is not compiled here". The
+# operator's way round was to run `ergane spec derive -o` first, by hand.
+
+SPEC = """---
+state: ready
+---
+
+# Feature Specification: reset by id
+
+### User Story 1 - First (Priority: P1)
+
+**Acceptance Scenarios**:
+
+1. **Given** a thing, **When** it runs, **Then** it works.
+
+### User Story 2 - Second (Priority: P1)
+
+**Acceptance Scenarios**:
+
+1. **Given** a thing, **When** it runs, **Then** it works.
+
+## Functional Requirements
+
+- **FR-001**: The system MUST do the first thing.
+- **FR-002**: The system MUST do the second thing.
+
+## Work Graph
+
+```yaml
+US1:
+  depends_on: []
+  implements: [FR-001]
+US2:
+  depends_on: []
+  implements: [FR-002]
+```
+"""
+
+
+def _plant_uncompiled(
+    target_repo: Callable[..., Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> ResetTarget:
+    """`_plant`, as the roadmap leaves it: spec.md in the clone, no graph anywhere."""
+    target = _plant(target_repo, tmp_path, monkeypatch)
+    target.graph_path.unlink()
+    spec_dir = target.repo / "specs" / EPIC_ID
+    spec_dir.mkdir(parents=True)
+    (spec_dir / "spec.md").write_text(SPEC, encoding="utf-8")
+    return target._replace(
+        specs_root=spec_dir.parent, graph_path=spec_dir / ARTIFACT_NAME
+    )
+
+
+@pytest.mark.parametrize("typed", [EPIC_ID, workflow_id(EPIC_ID)])
+def test_reset_compiles_the_spec_of_an_epic_the_roadmap_dispatched(
+    typed: str,
+    run: Callable[..., Run],
+    tmp_path: Path,
+    target_repo: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    target = _plant_uncompiled(target_repo, tmp_path, monkeypatch)
+    client = _patch_client(monkeypatch, AbsentFromTemporal())
+
+    result = run("build", "reset", typed, "--specs-root", str(target.specs_root))
+
+    _assert_reset(target, result)
+    assert client.dialled == [workflow_id(EPIC_ID)]
+    # The clone was worked out, not declared, so the answer says which one: the
+    # wrong clone reports every node as "nothing to do".
+    source = result.stdout.splitlines()[0]
+    assert str(target.specs_root / EPIC_ID / "spec.md") in source
+    assert str(target.repo) in source
+    assert not target.graph_path.exists(), "reset is not `spec derive`"
+
+
+def test_a_compiled_graph_still_wins_over_the_spec(
+    run: Callable[..., Run],
+    tmp_path: Path,
+    target_repo: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The control: what `build start` compiled is what it ran, whatever the spec says."""
+    target = _plant(target_repo, tmp_path, monkeypatch)
+    (target.graph_path.parent / "spec.md").write_text("not a spec", encoding="utf-8")
+    _patch_client(monkeypatch, AbsentFromTemporal())
+
+    result = run("build", "reset", EPIC_ID, "--specs-root", str(target.specs_root))
+
+    _assert_reset(target, result)
+    assert "spec.md" not in result.stdout
+
+
+def test_a_spec_in_a_linked_worktree_finds_its_repository(
+    run: Callable[..., Run],
+    tmp_path: Path,
+    target_repo: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`.git` is a file there, which is what the nearest existing helper misses."""
+    target = _plant_uncompiled(target_repo, tmp_path, monkeypatch)
+    checkout = tmp_path / "operator-worktree"
+    git(target.repo, "worktree", "add", "--detach", str(checkout))
+    spec_dir = checkout / "specs" / EPIC_ID
+    spec_dir.mkdir(parents=True)
+    (spec_dir / "spec.md").write_text(SPEC, encoding="utf-8")
+    _patch_client(monkeypatch, AbsentFromTemporal())
+
+    result = run("build", "reset", EPIC_ID, "--specs-root", str(spec_dir.parent))
+
+    _assert_reset(target, result)
+    assert str(checkout) in result.stdout.splitlines()[0]
+
+
+def test_target_repo_names_the_clone_the_epic_was_built_in(
+    run: Callable[..., Run],
+    tmp_path: Path,
+    target_repo: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The operator reads the spec in one clone; the worker built it in another.
+
+    Without the flag the guess is the wrong clone, and it is refused while every
+    survivor is still where it was, naming the clone to pass.
+    """
+    target = _plant_uncompiled(target_repo, tmp_path, monkeypatch)
+    mine = target_repo("passing", name="operator-clone")
+    spec_dir = mine / "specs" / EPIC_ID
+    spec_dir.mkdir(parents=True)
+    (spec_dir / "spec.md").write_text(SPEC, encoding="utf-8")
+    _patch_client(monkeypatch, AbsentFromTemporal())
+    argv = ("build", "reset", EPIC_ID, "--specs-root", str(spec_dir.parent))
+
+    refused = run(*argv)
+
+    assert refused.code == 1
+    assert f"--target-repo {target.repo}" in refused.stderr
+    assert all(path.is_dir() for path in target.worktrees.values())
+    assert not _archive_refs(target.repo, EPIC_ID)
+
+    _assert_reset(target, run(*argv, "--target-repo", str(target.repo)))
+
+
+@pytest.mark.parametrize("source", ["compiled", "spec"])
+def test_an_epic_with_worktrees_in_two_clones_can_be_cleared(
+    source: str,
+    run: Callable[..., Run],
+    tmp_path: Path,
+    target_repo: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Relaunched against a second clone, with one node's old worktree left over.
+
+    Refusing the whole epic for either clone's sake refused it from both sides,
+    each naming the other, and there is no per-node form to fall back on.
+    """
+    plant = _plant if source == "compiled" else _plant_uncompiled
+    target = plant(target_repo, tmp_path, monkeypatch)
+    here, there = NODE_IDS
+    other = target_repo("passing", name="the-second-clone")
+    git(target.repo, "worktree", "remove", "--force", str(target.worktrees[there]))
+    git(target.repo, "branch", "-D", branch_name(EPIC_ID, there))
+    (target.factory_root / "worktrees" / EPIC_ID / f"{there}.json").unlink()
+    ensure(other, EPIC_ID, there, factory_root=target.factory_root)
+    _patch_client(monkeypatch, AbsentFromTemporal())
+    argv = ("build", "reset", EPIC_ID, "--specs-root", str(target.specs_root))
+
+    first = run(*argv)
+
+    assert first.code == 1
+    assert f"--target-repo {other}" in first.stderr
+    assert not target.worktrees[here].exists()
+    assert target.worktrees[there].is_dir(), "another clone's worktree was touched"
+    assert f"{there}: left alone" in first.stdout
+
+    second = run(*argv, "--target-repo", str(other))
+
+    assert second.code == 0, second.stderr
+    assert not target.worktrees[there].exists()
+    for repo, node_id in ((target.repo, here), (other, there)):
+        assert _archive_refs(repo, EPIC_ID)
+        assert not ref_exists(repo, f"refs/heads/{branch_name(EPIC_ID, node_id)}")
+
+
+class FinishedEpic(AbsentFromTemporal):
+    """Closed, and still answering `epic_status` with what it recorded, or not."""
+
+    def __init__(self, answer: Any) -> None:
+        super().__init__()
+        self.answer = answer
+
+    def get_workflow_handle(self, wf_id: str) -> Any:
+        self.dialled.append(wf_id)
+        answer = self.answer
+
+        class Handle:
+            async def describe(self) -> Any:
+                return SimpleNamespace(status=SimpleNamespace(name="TERMINATED"))
+
+            async def query(self, name: str, **_kwargs: Any) -> Any:
+                if isinstance(answer, BaseException):
+                    raise answer
+                return answer
+
+        return Handle()
+
+
+def test_a_guessed_repository_the_epic_was_not_built_in_is_refused(
+    run: Callable[..., Run],
+    tmp_path: Path,
+    target_repo: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No worktree survived, so only the epic can say that this is the wrong clone.
+
+    Its branches are still in the right one, and "nothing to do" hid them.
+    """
+    target = _plant_uncompiled(target_repo, tmp_path, monkeypatch)
+    for worktree in target.worktrees.values():
+        git(target.repo, "worktree", "remove", "--force", str(worktree))
+    mine = target_repo("passing", name="operator-clone")
+    spec_dir = mine / "specs" / EPIC_ID
+    spec_dir.mkdir(parents=True)
+    (spec_dir / "spec.md").write_text(SPEC, encoding="utf-8")
+    _patch_client(monkeypatch, FinishedEpic({"target_repo": str(target.repo)}))
+    argv = ("build", "reset", EPIC_ID, "--specs-root", str(spec_dir.parent))
+
+    refused = run(*argv)
+
+    assert refused.code == 1
+    assert f"--target-repo {target.repo}" in refused.stderr
+    assert "nothing to do" not in refused.stdout
+
+    named = run(*argv, "--target-repo", str(target.repo))
+
+    assert named.code == 0, named.stderr
+    for node_id in NODE_IDS:
+        assert not ref_exists(target.repo, f"refs/heads/{branch_name(EPIC_ID, node_id)}")
+    # A clone somebody named is not a guess, whatever the epic recorded.
+    assert run(*argv, "--target-repo", str(mine)).code == 0
+
+
+@pytest.mark.parametrize("answer", ["its-own", "unrecorded", "refused", "unreachable"])
+def test_a_guess_the_epic_does_not_contradict_stands(
+    answer: str,
+    run: Callable[..., Run],
+    tmp_path: Path,
+    target_repo: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    target = _plant_uncompiled(target_repo, tmp_path, monkeypatch)
+    answers = {
+        "its-own": {"target_repo": str(target.repo)},
+        "unrecorded": {"nodes": {}},
+        "refused": WorkflowQueryFailedError("refused"),
+        "unreachable": RPCError("late", RPCStatusCode.DEADLINE_EXCEEDED, b""),
+    }
+    _patch_client(monkeypatch, FinishedEpic(answers[answer]))
+
+    result = run("build", "reset", EPIC_ID, "--specs-root", str(target.specs_root))
+
+    _assert_reset(target, result)
+
+
+@pytest.mark.parametrize("verb", ["reset", "salvage"])
+def test_a_spec_that_cannot_supply_the_graph_is_refused_before_anything_is_touched(
+    verb: str,
+    run: Callable[..., Run],
+    tmp_path: Path,
+    target_repo: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _forbid_temporal(monkeypatch)
+    target = _plant_uncompiled(target_repo, tmp_path, monkeypatch)
+    spec = target.specs_root / EPIC_ID / "spec.md"
+    spec.write_text(SPEC.replace("[FR-002]", "[FR-404]"), encoding="utf-8")
+    # Inside a bare repository, where git can name no checkout wherever the test
+    # directory itself happens to sit.
+    bare = tmp_path / "bare.git"
+    git(tmp_path, "init", "--quiet", "--bare", str(bare))
+    nowhere = bare / "specs" / EPIC_ID
+    nowhere.mkdir(parents=True)
+    (nowhere / "spec.md").write_text(SPEC, encoding="utf-8")
+
+    broken = run("build", verb, EPIC_ID, "--specs-root", str(target.specs_root))
+    homeless = run("build", verb, EPIC_ID, "--specs-root", str(nowhere.parent))
+
+    assert broken.code == 1
+    assert str(spec) in broken.stderr and "FR-404" in broken.stderr
+    assert homeless.code == 1
+    assert "--target-repo" in homeless.stderr
+    assert all(path.is_dir() for path in target.worktrees.values())
+
+
+@pytest.mark.parametrize("typed", [EPIC_ID, workflow_id(EPIC_ID)])
+def test_salvage_reads_an_epic_the_roadmap_dispatched(
+    typed: str,
+    run: Callable[..., Run],
+    tmp_path: Path,
+    target_repo: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The verb the docs send you to first had the same missing file."""
+    _forbid_temporal(monkeypatch)
+    target = _plant_uncompiled(target_repo, tmp_path, monkeypatch)
+
+    result = run("build", "salvage", typed, "--specs-root", str(target.specs_root))
+
+    assert result.code == 0, result.stderr
+    for node_id in NODE_IDS:
+        assert branch_name(EPIC_ID, node_id) in result.stdout
+    assert not target.graph_path.exists()
