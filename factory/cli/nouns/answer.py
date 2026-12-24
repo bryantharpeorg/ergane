@@ -21,17 +21,11 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-from pathlib import Path
 from typing import Any
 
-from factory.activities.verify_activities import (
-    DEFAULT_VERIFICATION_DB_PATH,
-    ERGANE_VERIFICATION_DB_PATH_ENV,
-    FACTORY_VERIFICATION_DB_PATH_ENV,
-)
 from factory.cli.errors import EXIT_OK, EXIT_TRANSPORT, OperatorError
 from factory.cli.nouns import Noun
-from factory.env import resolve_env_path
+from factory.cli.verification_store import existing_verification_store
 from factory.notify.adapter import UNKNOWN_SENDER, resolve_adapter
 from factory.notify.service import BridgeOutcome, CallbackBridge
 from factory.notify.webhook import WEBHOOK_ADAPTER
@@ -81,8 +75,9 @@ async def _answer(correlation_id: str, text: str, identity: str) -> int:
         # answer. Recording it would park the node on nothing.
         raise OperatorError(f"{correlation_id}: an empty answer carries nothing")
 
+    store_path = existing_verification_store()
     client = await _open_client()
-    bridge = CallbackBridge(db_path=_store_path(), client=client)
+    bridge = CallbackBridge(db_path=store_path, client=client)
     outcome = await bridge.handle_relay(relay)
 
     code, template = _REPORT[outcome]
@@ -91,14 +86,6 @@ async def _answer(correlation_id: str, text: str, identity: str) -> int:
         print(message)
         return EXIT_OK
     raise OperatorError(message, code)
-
-
-def _store_path() -> Path:
-    return resolve_env_path(
-        ERGANE_VERIFICATION_DB_PATH_ENV,
-        FACTORY_VERIFICATION_DB_PATH_ENV,
-        DEFAULT_VERIFICATION_DB_PATH,
-    )
 
 
 def add_parser(subparsers: Any) -> None:

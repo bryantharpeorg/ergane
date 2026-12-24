@@ -1069,6 +1069,8 @@ def test_answer_refuses_a_missing_question(
     verification_db: Path,
 ) -> None:
     """FR-013: an unknown question id is an operator error."""
+    verify_connect(verification_db).close()
+
     result = run("build", "answer", EPIC_ID, "q999", "text")
 
     assert result.code == 1

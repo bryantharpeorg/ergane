@@ -114,9 +114,9 @@ that the judge received the entire diff. Where recorded, the `--json` output's
 A missing judge or missing historical measurement is unknown evidence.
 
 If the verification store does not exist, the current command prints a human
-absence message even with `--json`. An existing empty store produces an empty
-JSON attempt list. Consumers must distinguish those cases; neither establishes
-a completed or fully observed attempt.
+absence message, naming the path it looked at, even with `--json`. An existing
+empty store produces an empty JSON attempt list. Consumers must distinguish
+those cases; neither establishes a completed or fully observed attempt.
 
 ### `ergane build salvage <graph>`
 
@@ -160,8 +160,12 @@ choice.
 
 Both listings print each deadline with the time left of it, the way
 [`ergane escalations list`](escalations.md) does. A listing with nothing for the
-epic you named says which other epics do have something pending, so a mistyped id
-does not read as an all-clear.
+epic you named prints the store it read and which other epics do have something
+pending, so neither a mistyped id nor the wrong store reads as an all-clear.
+
+Listing never creates a store. When there is none at the path, `answer` and
+`resolve` refuse with exit 1, naming the path, where it came from and the
+[variable](env.md) that sets it.
 
 An escalation is a **fixed choice**, not free text — that is the difference from
 `answer`. See [escalations.md](escalations.md) for what the offered choices mean
@@ -205,7 +209,9 @@ result and the provenance string is recorded in the verification store.
 The durable count of accepted external completions: the total and the per-spec
 breakdown. **The target is zero.** A store that has never recorded a use answers
 `0` explicitly rather than as an empty table, so the number is always readable
-as a measurement rather than as missing data.
+as a measurement rather than as missing data. The answer names the store it was
+read from, or says that there was none there; `--json` carries that as
+`evidence_store`.
 
 ## See also
 

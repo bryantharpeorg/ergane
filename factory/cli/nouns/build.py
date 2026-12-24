@@ -35,6 +35,7 @@ import sqlite3
 import subprocess
 import sys
 from collections import Counter
+from contextlib import closing
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -58,10 +59,6 @@ QUERY_REFUSED: tuple[type[BaseException], ...] = (
 #: readable, so the read fails with the transport exit code.
 TRANSPORT_FAILED: tuple[type[BaseException], ...] = (RPCError,)
 
-from factory.activities.verify_activities import (
-    DEFAULT_VERIFICATION_DB_PATH,
-    VERIFICATION_DB_PATH_ENV,
-)
 # `EXIT_TRANSPORT` hoisted: `_reset_epic` has named it since it was written
 # without importing it, so a non-NOT_FOUND RPC failure on `describe` raised
 # `NameError` instead of the operator error it meant to.
@@ -75,9 +72,7 @@ from factory.cli.errors import (
 from factory.cli.expiry import expiry_phrase
 from factory.env import (
     ERGANE_ROOT_ENV,
-    ERGANE_VERIFICATION_DB_PATH_ENV,
     FACTORY_ROOT_ENV,
-    FACTORY_VERIFICATION_DB_PATH_ENV,
     resolve_env_path,
 )
 from factory.cli.landing import (
@@ -92,6 +87,12 @@ from factory.cli.promotion import (
     add_promotion_persona_flag,
     checked_promotion_persona,
     with_promotion_persona,
+)
+from factory.cli.verification_store import (
+    existing_verification_store,
+    store_missing,
+    store_reading,
+    verification_store_path as _verification_store_path,
 )
 from factory.config import (
     ConfigError,
@@ -1702,7 +1703,7 @@ def external_completion_count_command(args: argparse.Namespace) -> int:
         # No store means no use of the hatch: the count is 0, explicitly
         # measured by the absence of a counter (035-US3, FR-008).
         result = ExternalCompletionCount(total=0, by_spec={})
-        _print_external_completion_count(result, args.as_json)
+        _print_external_completion_count(result, args.as_json, path, present=False)
         return EXIT_OK
 
     try:
@@ -1717,7 +1718,7 @@ def external_completion_count_command(args: argparse.Namespace) -> int:
     finally:
         conn.close()
 
-    _print_external_completion_count(result, args.as_json)
+    _print_external_completion_count(result, args.as_json, path, present=True)
     return EXIT_OK
 
 
@@ -1750,7 +1751,8 @@ def attempts_command(args: argparse.Namespace) -> int:
         # Absent is "nothing has been recorded here", the same answer
         # `external-completion-count` gives — and, as there, a read never
         # creates the store it is reading.
-        print(_no_attempts_line(args.epic_id, path))
+        ids = _ids_looked_under(args.epic_id)
+        print(f"no verification has been recorded for epic {ids}: {store_missing(path)}")
         return EXIT_OK
 
     try:
@@ -1794,10 +1796,14 @@ def attempts_command(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _ids_looked_under(epic_id: str) -> str:
+    return " or ".join(f"'{name}'" for name in store_epic_ids(epic_id))
+
+
 def _no_attempts_line(epic_id: str, path: Path) -> str:
     """The empty answer, naming what was read so it can be disbelieved."""
-    ids = " or ".join(f"'{name}'" for name in store_epic_ids(epic_id))
-    return f"no verification has been recorded for epic {ids} (read {path})"
+    ids = _ids_looked_under(epic_id)
+    return f"no verification has been recorded for epic {ids} ({store_reading(path)})"
 
 
 #: What the judge-input token says when the row predates 092-US3, or when the
@@ -1973,11 +1979,11 @@ def why_command(args: argparse.Namespace) -> int:
         # produces, so the store rows read above are the only fact that
         # separates the two absences (127-US5, FR-010).
         if not history:
-            ids = " or ".join(f"'{name}'" for name in store_epic_ids(args.epic_id))
             raise OperatorError(
-                f"no epic '{args.epic_id}' is running here and the "
-                f"verification store at {path} holds no rows for {ids} "
-                f"({looked_for(args.epic_id)})"
+                f"no epic '{args.epic_id}' is running here "
+                f"({looked_for(args.epic_id)}) and the verification store holds "
+                f"no rows for {_ids_looked_under(args.epic_id)} "
+                f"({store_reading(path)})"
             ) from None
         # Rows outlived their execution: the store half above is the answer,
         # the ending is named absent rather than the whole reading refused
@@ -2249,8 +2255,10 @@ def _is_failure_to_explain(
     return any(result.verdict.value == "FAIL" for result in results)
 
 
-def _print_external_completion_count(result: ExternalCompletionCount, as_json: bool) -> None:
-    """Render the count, total and per-spec, with the target stated."""
+def _print_external_completion_count(
+    result: ExternalCompletionCount, as_json: bool, path: Path, *, present: bool
+) -> None:
+    """Render the count, total and per-spec, with the target and the store stated."""
     if as_json:
         print(
             json.dumps(
@@ -2259,6 +2267,10 @@ def _print_external_completion_count(result: ExternalCompletionCount, as_json: b
                     "by_spec": result.by_spec,
                     "measured": result.measured,
                     "target": result.target,
+                    "evidence_store": {
+                        "state": "available" if present else "absent",
+                        "path": str(path),
+                    },
                 },
                 indent=2,
             )
@@ -2272,15 +2284,8 @@ def _print_external_completion_count(result: ExternalCompletionCount, as_json: b
             lines.append(f"  {spec.ljust(width)}  {count}")
     else:
         lines.append("  no spec has used the external-completion hatch")
+    lines.append(f"  {store_reading(path) if present else store_missing(path)}")
     print("\n".join(lines))
-
-
-def _verification_store_path() -> Path:
-    return resolve_env_path(
-        ERGANE_VERIFICATION_DB_PATH_ENV,
-        FACTORY_VERIFICATION_DB_PATH_ENV,
-        DEFAULT_VERIFICATION_DB_PATH,
-    )
 
 
 async def _send_signal_with_args(
@@ -2325,14 +2330,6 @@ async def _send_signal(epic_id: str, signal_name: str) -> int:
     return EXIT_OK
 
 
-def _verification_store_path() -> Path:
-    return resolve_env_path(
-        ERGANE_VERIFICATION_DB_PATH_ENV,
-        FACTORY_VERIFICATION_DB_PATH_ENV,
-        DEFAULT_VERIFICATION_DB_PATH,
-    )
-
-
 def _names_epic(row_epic_id: str, epic_id: str) -> bool:
     """Whether a stored row belongs to the epic this argument names.
 
@@ -2343,15 +2340,26 @@ def _names_epic(row_epic_id: str, epic_id: str) -> bool:
     return workflow_id(row_epic_id) == workflow_id(epic_id)
 
 
-def _nothing_pending_line(
-    kind: str, epic_id: str, pending_elsewhere: Iterable[str]
-) -> str:
-    """The empty listing, naming the epics that do have something pending.
+def _read_pending(path: Path, kind: str, read: Callable[[sqlite3.Connection], Any]) -> Any:
+    """One listing read off the store, through the door that cannot write to it."""
+    try:
+        with closing(verify_connect_readonly(path)) as conn:
+            return read(conn)
+    except sqlite3.Error as error:
+        raise OperatorError(
+            f"cannot read pending {kind} from {path}: {error}", EXIT_TRANSPORT
+        ) from error
 
-    A mistyped id and an epic with nothing waiting would otherwise print the
-    same all-clear, and the question would expire behind it.
+
+def _nothing_pending_line(
+    kind: str, epic_id: str, path: Path, pending_elsewhere: Iterable[str]
+) -> str:
+    """The empty listing: the store it was read from, and who does have a wait.
+
+    A mistyped id, the wrong store and an epic with nothing waiting would
+    otherwise print the same all-clear, and the question would expire behind it.
     """
-    line = f"no pending {kind} for epic '{epic_id}'"
+    line = f"no pending {kind} for epic '{epic_id}' ({store_reading(path)})"
     counted = Counter(pending_elsewhere)
     if counted:
         named = ", ".join(f"{epic} ({n})" for epic, n in sorted(counted.items()))
@@ -2365,28 +2373,25 @@ def answer_command(args: argparse.Namespace) -> int:
 
 
 async def _answer(epic_id: str, question_id: str | None, text: str | None) -> int:
-    store_path = _verification_store_path()
+    store_path = existing_verification_store()
+    if question_id is None:
+        pending = _read_pending(store_path, "questions", pending_questions)
+        questions = [q for q in pending if _names_epic(q.epic_id, epic_id)]
+        if not questions:
+            elsewhere = (q.epic_id for q in pending)
+            print(_nothing_pending_line("questions", epic_id, store_path, elsewhere))
+            return EXIT_OK
+        now = datetime.now(timezone.utc)
+        for q in questions:
+            print(
+                f"{q.question_id}  {q.node_id}  "
+                f"expires {expiry_phrase(q.expires_at, now)}\n"
+                f"  {q.question_text}"
+            )
+        return EXIT_OK
+
     conn = verify_connect(store_path)
     try:
-        if question_id is None:
-            pending = pending_questions(conn)
-            questions = [q for q in pending if _names_epic(q.epic_id, epic_id)]
-            if not questions:
-                print(
-                    _nothing_pending_line(
-                        "questions", epic_id, (q.epic_id for q in pending)
-                    )
-                )
-                return EXIT_OK
-            now = datetime.now(timezone.utc)
-            for q in questions:
-                print(
-                    f"{q.question_id}  {q.node_id}  "
-                    f"expires {expiry_phrase(q.expires_at, now)}\n"
-                    f"  {q.question_text}"
-                )
-            return EXIT_OK
-
         record = get_question(conn, question_id)
         if record is None:
             raise OperatorError(
@@ -2814,29 +2819,26 @@ def _salvage_block(report: NodeSalvage) -> str:
 async def _resolve(
     epic_id: str, escalation_id: str | None, choice: str | None
 ) -> int:
-    store_path = _verification_store_path()
+    store_path = existing_verification_store()
+    if escalation_id is None:
+        pending = _read_pending(store_path, "escalations", pending_escalations)
+        escalations = [e for e in pending if _names_epic(e.epic_id, epic_id)]
+        if not escalations:
+            elsewhere = (e.epic_id for e in pending)
+            print(_nothing_pending_line("escalations", epic_id, store_path, elsewhere))
+            return EXIT_OK
+        now = datetime.now(timezone.utc)
+        for e in escalations:
+            choices = ", ".join(sorted(c.value for c in e.choices))
+            print(
+                f"{e.escalation_id}  {e.node_id}  "
+                f"expires {expiry_phrase(e.expires_at, now)}\n"
+                f"  choices: {choices}"
+            )
+        return EXIT_OK
+
     conn = verify_connect(store_path)
     try:
-        if escalation_id is None:
-            pending = pending_escalations(conn)
-            escalations = [e for e in pending if _names_epic(e.epic_id, epic_id)]
-            if not escalations:
-                print(
-                    _nothing_pending_line(
-                        "escalations", epic_id, (e.epic_id for e in pending)
-                    )
-                )
-                return EXIT_OK
-            now = datetime.now(timezone.utc)
-            for e in escalations:
-                choices = ", ".join(sorted(c.value for c in e.choices))
-                print(
-                    f"{e.escalation_id}  {e.node_id}  "
-                    f"expires {expiry_phrase(e.expires_at, now)}\n"
-                    f"  choices: {choices}"
-                )
-            return EXIT_OK
-
         record = get_escalation(conn, escalation_id)
         if record is None:
             raise OperatorError(

@@ -472,3 +472,119 @@ def test_both_id_forms_list_the_same_attestation_packets(
 
     assert read.code == 0, read.stderr
     assert [packet["packet_id"] for packet in json.loads(read.stdout)] == ["packet-one"]
+
+
+# --- an answer names the store it came from, and a read never makes one ----------
+#
+# With no variable set the store is `.factory/verification.db` under whatever
+# directory the shell is in. From the wrong one, `build answer` created an empty
+# store there, answered "no pending questions" out of it and exited 0; every later
+# read then found that stale store and trusted it.
+
+
+@pytest.fixture
+def undeclared(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A working directory with no store variable set; the default's own path."""
+    monkeypatch.delenv(ERGANE_VERIFICATION_DB_PATH_ENV, raising=False)
+    monkeypatch.delenv(FACTORY_VERIFICATION_DB_PATH_ENV, raising=False)
+    elsewhere = tmp_path / "some-worktree"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    return elsewhere / ".factory" / "verification.db"
+
+
+#: The two reads that used to create the store they were asked about, and the
+#: two that act on a row in it.
+STORE_ARGV = [
+    ("build", "answer", EPIC_ID),
+    ("build", "resolve", EPIC_ID),
+    ("build", "answer", EPIC_ID, "aaaa11112222", "yes"),
+    ("build", "resolve", EPIC_ID, "aaaa11112222", "KILL"),
+    ("answer", "aaaa11112222", "yes"),
+]
+
+
+@pytest.mark.parametrize(
+    "argv", STORE_ARGV,
+    ids=["list-questions", "list-escalations", "answer-one", "resolve-one", "answer"],
+)
+def test_a_store_that_is_not_there_is_refused_and_not_created(
+    argv: tuple[str, ...], run: Callable[..., Run], undeclared: Path, aged_out: None
+) -> None:
+    refused = run(*argv)
+
+    assert refused.code == 1, refused.stdout
+    assert str(undeclared) in refused.stderr
+    assert ERGANE_VERIFICATION_DB_PATH_ENV in refused.stderr
+    assert not undeclared.parent.exists(), "asking about a store created it"
+
+
+def test_a_declared_store_that_is_not_there_names_the_declaration(
+    run: Callable[..., Run], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    missing = tmp_path / "typo" / "verification.db"
+    monkeypatch.setenv(ERGANE_VERIFICATION_DB_PATH_ENV, str(missing))
+
+    refused = run("build", "answer", EPIC_ID)
+
+    assert refused.code == 1
+    assert f"{missing} (from {ERGANE_VERIFICATION_DB_PATH_ENV})" in refused.stderr
+    assert not missing.parent.exists()
+
+
+#: Every reading that can come back empty, and must then say where it looked.
+EMPTY_ARGV = [
+    ("build", "answer", EPIC_ID),
+    ("build", "resolve", EPIC_ID),
+    ("build", "attempts", EPIC_ID),
+    ("build", "external-completion-count"),
+]
+EMPTY = pytest.mark.parametrize("argv", EMPTY_ARGV, ids=lambda argv: argv[1])
+
+
+@EMPTY
+def test_an_empty_answer_from_a_default_store_says_it_may_be_the_wrong_one(
+    argv: tuple[str, ...], run: Callable[..., Run], undeclared: Path
+) -> None:
+    """The recorded recurrence: a stale store was already there, so nothing was
+    missing and only the path could have given it away."""
+    connect(undeclared).close()
+
+    read = run(*argv)
+
+    assert read.code == 0, read.stderr
+    assert f"read {undeclared}" in read.stdout
+    assert "may not be the store the worker writes" in read.stdout
+
+
+@EMPTY
+def test_an_empty_answer_from_a_declared_store_names_it_without_the_warning(
+    argv: tuple[str, ...], run: Callable[..., Run], store: Path
+) -> None:
+    read = run(*argv)
+
+    assert read.code == 0, read.stderr
+    assert f"read {store}" in read.stdout
+    assert "may not be" not in read.stdout
+
+
+def test_a_relative_declaration_is_printed_as_the_file_it_means(
+    run: Callable[..., Run], undeclared: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connect(undeclared).close()
+    monkeypatch.setenv(ERGANE_VERIFICATION_DB_PATH_ENV, ".factory/verification.db")
+
+    for argv in EMPTY_ARGV:
+        assert f"read {undeclared}" in run(*argv).stdout
+
+
+def test_the_completion_count_document_names_its_store(
+    run: Callable[..., Run], store: Path, undeclared: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    absent = json.loads(run("build", "external-completion-count", "--json").stdout)
+    monkeypatch.setenv(ERGANE_VERIFICATION_DB_PATH_ENV, str(store))
+    present = json.loads(run("build", "external-completion-count", "--json").stdout)
+
+    assert absent["evidence_store"] == {"state": "absent", "path": str(undeclared)}
+    assert present["evidence_store"] == {"state": "available", "path": str(store)}
+    assert not undeclared.parent.exists()

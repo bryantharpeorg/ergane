@@ -866,15 +866,53 @@ def test_pace_says_so_when_no_attempt_has_been_recorded(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An epic with no rows yet is reported as such, not omitted or crashed."""
-    monkeypatch.setenv(ERGANE_VERIFICATION_DB_PATH_ENV, str(tmp_path / "absent.db"))
-    monkeypatch.setenv(FACTORY_VERIFICATION_DB_PATH_ENV, str(tmp_path / "absent.db"))
+    """An epic with no rows yet is reported as such, not omitted or crashed.
+
+    The line names the store it read: an empty store in the wrong directory and
+    an epic that has finished no attempt are otherwise the same sentence.
+    """
+    empty = tmp_path / "empty.db"
+    verify_connect(empty).close()
+    monkeypatch.setenv(ERGANE_VERIFICATION_DB_PATH_ENV, str(empty))
+    monkeypatch.setenv(FACTORY_VERIFICATION_DB_PATH_ENV, str(empty))
     bare_floor(fake_temporal)
 
     result = invoke("status", str(specs_root))
 
     assert result.code == 0, result.stderr
-    assert "no attempt recorded" in section(result.stdout, "pace")
+    pace = section(result.stdout, "pace")
+    assert f"no attempt recorded for this epic yet (read {empty})" in pace
+
+
+def test_pace_does_not_call_an_absent_store_an_epic_with_no_attempts(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    specs_root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Nothing was read, so nothing is claimed: the note names the path instead."""
+    monkeypatch.delenv(ERGANE_VERIFICATION_DB_PATH_ENV, raising=False)
+    monkeypatch.delenv(FACTORY_VERIFICATION_DB_PATH_ENV, raising=False)
+    elsewhere = tmp_path / "some-worktree"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    bare_floor(fake_temporal)
+
+    human = invoke("status", str(specs_root))
+    machine = invoke("status", str(specs_root), "--json").json
+
+    absent = elsewhere / ".factory" / "verification.db"
+    assert human.code == 0, human.stderr
+    note = next(line for line in human.stdout.splitlines() if str(absent) in line)
+    assert note.startswith("note: ")
+    pace = section(human.stdout, "pace")
+    assert "no attempt recorded" not in pace
+    assert "attempts not read" in pace
+    assert "1 of 3 stories remaining" in pace, "the half Temporal answers survives"
+    assert machine["pace"][0]["attempts"] == []
+    assert machine["pace"][0]["attempts_read"] is False
+    assert any(str(absent) in text for text in machine["notes"])
+    assert not absent.parent.exists()
 
 
 # ============================================================================
