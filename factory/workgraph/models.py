@@ -656,6 +656,11 @@ CREDENTIAL_WORDS = (
     "401",
 )
 
+#: The same enrichment for a provider that refused every request for a limit. Read
+#: first: a limit is quoted with an account in it, and logging in again does not
+#: lift one.
+LIMIT_WORDS = ("(429)", "too many requests", "rate limit", "rate_limit", "usage limit")
+
 #: What every pre-agent note says first, whatever killed the process. Two facts,
 #: because the operator needs both: nothing was attempted of the story, and the
 #: gate results sitting beside this note were measured on a worktree no agent
@@ -690,6 +695,13 @@ PRE_AGENT_GENERAL_REMEDY = (
     "re-dispatching — nothing recorded for this attempt is a fact about the story."
 )
 
+#: The remedy when it names a limit, which nothing on the worker host lifts.
+PRE_AGENT_LIMIT_REMEDY = (
+    "the provider refused the requests for a limit. remedy: wait until the limit "
+    "eases, then try again — a new login or a repair on the worker host changes "
+    "nothing."
+)
+
 
 def pre_agent_note(detail: str = "", *, refused: bool = False) -> str:
     """What an operator is told about an attempt that never worked on its story.
@@ -708,19 +720,23 @@ def pre_agent_note(detail: str = "", *, refused: bool = False) -> str:
     quoted = " ".join(detail.split())
     if quoted:
         parts.append(f'the process\'s last words: "{quoted}"')
-    parts.append(
-        PRE_AGENT_AUTH_REMEDY
-        if refused or any(word in quoted.lower() for word in CREDENTIAL_WORDS)
-        else PRE_AGENT_GENERAL_REMEDY
-    )
+    words = quoted.lower()
+    if not refused and any(word in words for word in LIMIT_WORDS):
+        parts.append(PRE_AGENT_LIMIT_REMEDY)
+    elif refused or any(word in words for word in CREDENTIAL_WORDS):
+        parts.append(PRE_AGENT_AUTH_REMEDY)
+    else:
+        parts.append(PRE_AGENT_GENERAL_REMEDY)
     return " ".join(parts)
 
 
-def usage_window_note(detail: str = "", resumes_at: str = "") -> str:
+def usage_window_note(
+    detail: str = "", resumes_at: str = "", *, resets_at: str = ""
+) -> str:
     """What an operator is told about an attempt a spent usage window stopped.
 
-    Pure for the reason `pre_agent_note` is. `resumes_at` is empty once the wait
-    is over or when none is left to make.
+    Pure for the reason `pre_agent_note` is. `resumes_at` is empty when no wait
+    follows. `resets_at` is the provider's own time, for whoever then has to decide.
     """
     parts = [
         "the account's usage window is spent: the provider stopped this attempt, "
@@ -729,6 +745,8 @@ def usage_window_note(detail: str = "", resumes_at: str = "") -> str:
     quoted = " ".join(detail.split())
     if quoted:
         parts.append(f'the provider\'s words: "{quoted}"')
+    if resets_at:
+        parts.append(f"the provider says the window resets at {resets_at}.")
     if resumes_at:
         parts.append(f"the next attempt starts at {resumes_at}.")
     return " ".join(parts)

@@ -9,10 +9,12 @@ worse: they were used up even by an ending the ladder already knew not to charge
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
+from temporalio import activity
 from temporalio.testing import WorkflowEnvironment
 
 from factory.activities.agent_activities import (
@@ -30,7 +32,15 @@ from factory.verify.models import (
     VerificationConfig,
 )
 from factory.workgraph.adapter import AntigravityAdapter, ClaudeCodeAdapter
-from factory.workgraph.models import AdapterResult, EpicState, NodeState, pre_agent_note
+from factory.workgraph.models import (
+    PRE_AGENT_LIMIT_REMEDY,
+    AdapterResult,
+    AttemptContext,
+    EpicState,
+    NodeState,
+    pre_agent_note,
+)
+from factory.workgraph.workflow import EpicWorkflow
 
 from tests.held_world import patch_markers, replay, without_patches
 from tests.test_interpreter import (
@@ -41,18 +51,24 @@ from tests.test_interpreter import (
     env,  # noqa: F401 — shared Temporal fixture
     failing,
     gate_fail,
+    merged_snapshot,
     one_node,
     passing,
     run_epic,
     start_epic,
     wait_for_status,
 )
+from tests.test_landing_poller_failure_is_visible import _activity_name
 from tests.test_pause_is_not_a_kill import paused_with
 
 PATCH_ID = "a-rung-that-never-ran-is-not-spent-v1"
 
 #: What the subscription CLI printed on 2026-08-28, on both epics of the report.
 EXPIRED = "Failed to authenticate: OAuth session expired and could not be refreshed"
+
+#: What Claude Code and Codex print once their retries of a 429 are spent.
+LIMITED = "API Error: Request rejected (429) · litellm.RateLimitError: no capacity"
+CODEX_LIMITED = "exceeded retry limit, last status: 429 Too Many Requests"
 
 
 def refused(attempt: int) -> Attempt:
@@ -62,6 +78,34 @@ def refused(attempt: int) -> Attempt:
 
 def never_started(attempt: int) -> Attempt:
     return Attempt(gates=[gate_fail(attempt)], termination=Termination.PRE_AGENT_FAILURE)
+
+
+class SayingWorld(ScriptedWorld):
+    """A CLI that says `said` whenever an attempt did not run to its own end.
+
+    `note_at_launch` is what the status said of the story as each later attempt ran.
+    """
+
+    def __init__(self, *args: Any, said: str, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.said = said
+        self.note_at_launch: dict[int, str | None] = {}
+
+    def activities(self) -> list[Any]:
+        functions = {_activity_name(fn): fn for fn in super().activities()}
+        original = functions.pop("run_agent_attempt")
+
+        @activity.defn(name="run_agent_attempt")
+        async def launch(context: AttemptContext) -> AdapterResult:
+            if context.attempt > 1:
+                status = await self.handle.query(EpicWorkflow.epic_status)
+                self.note_at_launch[context.attempt] = status.nodes["us1"].attempt_note
+            result = await original(context)
+            if result.termination == Termination.COMPLETED:
+                return result
+            return replace(result, detail=self.said)
+
+        return [*functions.values(), launch]
 
 
 async def finished(env: WorkflowEnvironment, script: ScriptedWorld, **inputs: Any) -> Any:
@@ -113,6 +157,54 @@ async def test_a_login_that_stays_dead_pauses_the_epic_and_names_the_remedy(
     assert "max_pre_agent_failures = 4" in page.exhausted_bound
 
 
+async def test_the_note_about_a_refusal_ends_with_the_attempt_it_is_about(
+    env: WorkflowEnvironment,
+) -> None:
+    """It says to log in again and re-dispatch, which is wrong of a story that is fine."""
+    script = SayingWorld(
+        {"us1": [refused(1), refused(2), failing(3), passing()]}, client=env.client, said=EXPIRED,
+    )
+
+    status = await finished(env, script)
+
+    assert status.nodes["us1"].state == NodeState.MERGED
+    assert status.nodes["us1"].attempt_note is None
+    # While an attempt runs, nothing is said about the one before it.
+    assert script.note_at_launch == {2: None, 3: None, 4: None}
+
+
+async def test_a_refused_attempt_whose_tree_passed_carries_no_note(
+    env: WorkflowEnvironment,
+) -> None:
+    """The note says the gate results are about the environment. They passed it."""
+    script = ScriptedWorld(
+        {"us1": [Attempt(termination=Termination.AUTH_FAILURE)]}, client=env.client,
+    )
+
+    status = await finished(env, script)
+
+    assert status.nodes["us1"].state == NodeState.MERGED
+    assert status.nodes["us1"].attempt_note is None
+
+
+async def test_a_provider_that_keeps_refusing_for_a_limit_is_what_the_page_says(
+    env: WorkflowEnvironment,
+) -> None:
+    """It used to say only that the worker host needed a new login."""
+    script = SayingWorld(
+        {"us1": [never_started(n) for n in (1, 2, 3, 4)]}, client=env.client, press="KILL",
+        said=LIMITED,
+    )
+
+    await finished(env, script)
+
+    [page] = script.escalation_requests
+    assert LIMITED in page.history_summary
+    assert PRE_AGENT_LIMIT_REMEDY in page.history_summary
+    assert "limit" in page.exhausted_bound
+    assert "re-authenticate" not in f"{page.history_summary} {page.exhausted_bound}".lower()
+
+
 async def test_a_refused_attempt_keeps_the_answer_it_was_handed(
     env: WorkflowEnvironment,
 ) -> None:
@@ -143,6 +235,28 @@ async def test_a_refused_recovery_is_not_the_storys_attempt(
     node = status.nodes["us1"]
     assert node.history[-1].pre_agent is True
     assert "re-authenticate" in (node.terminal_reason or "")
+
+
+async def test_a_recovery_that_ran_after_all_takes_the_reason_away(
+    env: WorkflowEnvironment,
+) -> None:
+    """The story merged, and still said that its recovery did not run."""
+    script = SayingWorld(
+        {"us1": [passing(), refused(2), passing()]}, client=env.client, press="RETRY",
+        said=EXPIRED,
+    )
+    script.script_landing("us1", checks_failed_snapshot(), merged_snapshot())
+    script.script_sync("us1", clean=True, base_ref="c0ffee")
+
+    status = await finished(env, script)
+
+    node = status.nodes["us1"]
+    assert (node.state, node.recovery_cycles) == (NodeState.MERGED, 1)
+    assert node.terminal_reason is None
+    # Each usage record gives its own attempt's reason, or none.
+    assert script.teardown_for("us1", 2).launch_reason == EXPIRED
+    assert script.teardown_for("us1", 3).launch_reason is None
+    await replay(script)
 
 
 async def test_an_agent_that_ran_and_failed_is_still_charged(
@@ -300,3 +414,10 @@ def test_the_note_for_a_refusal_does_not_say_the_cli_never_started() -> None:
     assert "before producing a single token" not in note
     # The remedy does not depend on recognising the CLI's words.
     assert "re-authenticate" in pre_agent_note("", refused=True)
+
+
+@pytest.mark.parametrize("said", [LIMITED, CODEX_LIMITED])
+def test_a_limit_is_waited_out_and_not_logged_in_for(said: str) -> None:
+    assert PRE_AGENT_LIMIT_REMEDY in pre_agent_note(said)
+    # A CLI's own classification of its refusal still outranks the words.
+    assert "re-authenticate" in pre_agent_note(said, refused=True)

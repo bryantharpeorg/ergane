@@ -179,6 +179,9 @@ async def test_stops_in_a_row_reach_the_operator_and_silence_pauses(env: Any) ->
     [escalation] = script.escalation_requests
     assert escalation.default_choice == EscalationChoice.PAUSE_EPIC
     assert "usage window" in escalation.exhausted_bound
+    # No gate ran, so the history has nothing to say about what stopped them.
+    assert REFUSAL in escalation.history_summary
+    assert "the window resets at" in escalation.history_summary
     assert EscalationChoice.RETRY in escalation.choices
     assert status.nodes["us1"].ladder_ordinal == 0
 
@@ -232,6 +235,9 @@ async def test_a_stopped_recovery_starts_again_in_the_same_cycle(env: Any) -> No
         "", UNCHARGED_USAGE_WINDOW, "",
     ]
     assert 2 not in [salvage.attempt for salvage in script.salvages]
+    # The usage record says why that attempt ended, as one on the ladder does.
+    assert script.teardown_for("us1", 2).launch_reason == REFUSAL
+    assert script.teardown_for("us1", 3).launch_reason is None
 
 
 #: Attempt 1 passes and the queue rejects it, so the recovery starts at 2.
@@ -272,6 +278,7 @@ async def test_stops_in_a_row_in_a_recovery_pause_the_epic_and_say_why(
     assert "usage window" in page.exhausted_bound
     assert "max_recovery_cycles" not in page.exhausted_bound
     assert REFUSAL in page.history_summary
+    assert "the window resets at" in page.history_summary
 
 
 async def test_an_operators_retry_starts_the_stopped_recovery_again_at_once(env: Any) -> None:

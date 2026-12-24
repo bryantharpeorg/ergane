@@ -338,8 +338,9 @@ def exhausted_bound(
     next move turns on:
 
     - **The pre-agent bound** short-circuits first and means the latest attempts
-      took no rung at all: a dead credential, and more attempts buy nothing until
-      it is fixed.
+      took no rung at all: a dead credential, a provider's limit or a broken
+      toolchain, which this history cannot tell apart. More attempts buy nothing
+      until it is gone.
     - **The boundary bound** is the same kind of ending for a gate boundary that
       refused every gate before any command started (142-US2): no rung ran, and
       the remedy is the host's sandbox, not a credential.
@@ -376,8 +377,9 @@ def exhausted_bound(
             note=(
                 f"{pre_agent_failures_spent(history)} consecutive attempts ended "
                 "before the agent produced a token, or with its credential refused, "
-                f"so none of them spent a rung of the ladder{granted}. Re-authenticate "
-                "on the worker host; another attempt buys nothing until that is done"
+                f"so none of them spent a rung of the ladder{granted}. The cause is on "
+                "the worker host or at the provider: a refused login, a provider's "
+                "limit or a broken toolchain. Another attempt works once it is gone"
             ),
         )
 

@@ -21,6 +21,10 @@ from factory.workgraph.workflow import EpicWorkflow
 
 from tests.held_world import HeldWorld, patch_markers, replay, without_patches
 from tests.test_interpreter import (
+    ANSWER_TEXT,
+    PAUSE_SIGNAL,
+    QUESTION_BODY,
+    RESUME_SIGNAL,
     SETTLE_S,
     checks_failed_snapshot,
     env,  # noqa: F401 — shared Temporal fixture
@@ -31,6 +35,7 @@ from tests.test_interpreter import (
     start_epic,
     states,
     wait_for,
+    wait_for_status,
 )
 from tests.test_subscription_accounting import SUBSCRIPTION_REGISTRY
 
@@ -165,15 +170,88 @@ async def test_a_story_its_subscription_limit_holds_back_neither_starts_nor_spin
     assert set(states(final).values()) == {NodeState.MERGED}
 
 
-async def test_a_history_older_than_the_wake_still_replays(
-    env: WorkflowEnvironment, monkeypatch: pytest.MonkeyPatch,
+def ask_first(world: HeldWorld, node: str) -> None:
+    world.question_bodies[node] = QUESTION_BODY
+    world.question_answer = ANSWER_TEXT
+
+
+async def pause_and_resume(handle: Any) -> None:
+    await handle.signal(PAUSE_SIGNAL)
+    await handle.signal(RESUME_SIGNAL)
+
+
+@pytest.mark.parametrize("stop", ["answered-question", "pause-and-resume"])
+async def test_a_story_is_started_after_a_pause_that_is_over(
+    env: WorkflowEnvironment, stop: str,
 ) -> None:
-    """Recorded without the marker, `us3` waited for `us1`; the replay must too."""
+    """The pause waited for every running story, and went on waiting once it was over."""
     world = HeldWorld(
-        {"us1": [passing()], "us2": [passing()], "us3": [passing()]},
+        {"us1": [passing()], "us2": [passing(), passing()], "us3": [passing()]},
         client=env.client,
         held={("run_agent_attempt", "us1")},
     )
+    if stop == "answered-question":
+        ask_first(world, "us2")
+
+    async with start_epic(
+        env, world, graph=release_behind_a_merge(), max_concurrent_nodes=2,
+        landing_config=FAST_POLLS,
+    ) as handle:
+        try:
+            if stop == "pause-and-resume":
+                await wait_for(lambda: bool(world.holding), what="us1 to run")
+                await pause_and_resume(handle)
+            await wait_for(
+                lambda: "us3" in world.dispatched, what="us3 to start behind us2's merge"
+            )
+            during = await handle.query(EpicWorkflow.epic_status)
+        finally:
+            world.release()
+        final = await asyncio.wait_for(handle.result(), timeout=60)
+
+    assert during.epic_state == EpicState.RUNNING
+    assert during.nodes["us1"].state == NodeState.RUNNING
+    assert set(states(final).values()) == {NodeState.MERGED}
+    await replay(world)
+
+
+async def test_a_pause_still_dispatches_nothing(env: WorkflowEnvironment) -> None:
+    world = HeldWorld(
+        {"us1": [passing()], "us2": [passing()], "us3": [passing()]},
+        client=env.client,
+        held={("run_agent_attempt", "us1"), ("run_gates", "us2")},
+    )
+
+    async with start_epic(
+        env, world, graph=release_behind_a_merge(), max_concurrent_nodes=2,
+        landing_config=FAST_POLLS,
+    ) as handle:
+        await wait_for(lambda: len(world.holding) == 2, what="us1 and us2 to run")
+        await handle.signal(PAUSE_SIGNAL)
+        world.release()
+        await wait_for_status(
+            handle, lambda status: status.nodes["us2"].state == NodeState.MERGED, what="the merge"
+        )
+        await asyncio.sleep(SETTLE_S)
+        assert "us3" not in world.dispatched
+        await handle.signal(RESUME_SIGNAL)
+        final = await asyncio.wait_for(handle.result(), timeout=60)
+
+    assert set(states(final).values()) == {NodeState.MERGED}
+
+
+@pytest.mark.parametrize("asks", [False, True], ids=["merge", "answered-question"])
+async def test_a_history_older_than_the_wake_still_replays(
+    env: WorkflowEnvironment, monkeypatch: pytest.MonkeyPatch, asks: bool,
+) -> None:
+    """Recorded without the marker, `us3` waited for `us1`; the replay must too."""
+    world = HeldWorld(
+        {"us1": [passing()], "us2": [passing(), passing()], "us3": [passing()]},
+        client=env.client,
+        held={("run_agent_attempt", "us1")},
+    )
+    if asks:
+        ask_first(world, "us2")
     with monkeypatch.context() as older:
         without_patches(older, PATCH_ID)
         async with start_epic(

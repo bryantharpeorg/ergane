@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+from collections import Counter
 from collections.abc import Iterable
 from typing import Any
 
@@ -24,6 +25,8 @@ from tests.test_interpreter import ScriptedWorld, _node_of_pr
 from tests.test_landing_poller_failure_is_visible import _activity_name
 
 _DEFINITION = "__temporal_activity_definition"
+#: What the one call in `raises_on` says.
+RAISED = "the activity stopped for good (scripted)"
 
 
 def node_of(request: Any) -> str:
@@ -42,7 +45,8 @@ class HeldWorld(ScriptedWorld):
 
     A held activity is entered, records itself in `holding`, and stays open until
     `release()`. A failing one raises `failing[key]` every time it is tried, after
-    the scripted activity has recorded the request.
+    the scripted activity has recorded the request. `raises_on[key]` is the one call
+    that raises, past every retry, before anything is recorded.
     """
 
     def __init__(
@@ -51,11 +55,14 @@ class HeldWorld(ScriptedWorld):
         *,
         held: Iterable[tuple[str, str]] = (),
         failing: dict[tuple[str, str], str] | None = None,
+        raises_on: dict[tuple[str, str], int] | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(script, **kwargs)
         self.held = set(held)
         self.failing = dict(failing or {})
+        self.raises_on = dict(raises_on or {})
+        self._asked: Counter[tuple[str, str]] = Counter()
         self.holding: set[tuple[str, str]] = set()
         self._let_go = asyncio.Event()
 
@@ -67,13 +74,16 @@ class HeldWorld(ScriptedWorld):
 
     def _intercepted(self, fn: Any) -> Any:
         name = _activity_name(fn)
-        touched = {key[0] for key in (*self.held, *self.failing)}
+        touched = {key[0] for key in (*self.held, *self.failing, *self.raises_on)}
         if name not in touched:
             return fn
 
         @functools.wraps(fn)
         async def intercepted(request: Any) -> Any:
             key = (name, node_of(request))
+            self._asked[key] += 1
+            if self._asked[key] == self.raises_on.get(key):
+                raise ApplicationError(RAISED, type="WORKTREE_FAILED", non_retryable=True)
             if key in self.held and not self._let_go.is_set():
                 self.holding.add(key)
                 await self._let_go.wait()
