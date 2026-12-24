@@ -706,13 +706,18 @@ posture). `(PrSnapshot, Landing, LandingConfig, now)` in, `QueueOutcome | None` 
 | pending beyond `stall_after_s` with no state change | `STALLED` → escalation, never a silent stall (SC-002) |
 
 **A stall is asked about, not ended.** The first time a landing stalls while armed, `CLEAN` and
-not queued, the ride withdraws the merge request and makes it again, once. Any other stall, or
-a second one, pages with `RETRY` and the ending choices. `RETRY` restarts the window on the same
-pull request and spends no recovery cycle; an ending answer, or the hour of silence, records
-`STALLED` in the landing's history and tears down. When the pull request is not ready and not
-queued, the page also names any run on its head that failed without starting a job: GitHub
-reports checks per job, so a workflow file it could not start leaves no check for the poll to
-see.
+not queued, the ride withdraws the merge request and makes it again, once; if GitHub queued it
+in the meantime, it is left in the queue. Any other stall, or a second one, pages with `RETRY`
+and the ending choices. `RETRY` restarts the window on the same pull request and spends no
+recovery cycle; an ending answer, or the hour of silence, records `STALLED` in the landing's
+history and tears down. `RETRY` does not hide what the queue did while the page was open: the
+next poll reads a removal from that time as it would any other. A pull request that was closed
+and reopened before the press has its merge request made again.
+
+When the pull request is not ready and not queued, the page also names any run on its head that
+failed without starting a job. GitHub reports checks per job, so a workflow file it could not
+start leaves no check for the poll to see. It files that run under `push`, even on a branch the
+workflow's push trigger leaves out, and names it by the file's path.
 
 Reconciliation is **polling-only by design**: no webhook, no event subscription. Each poll
 is a pure function of what GitHub reports *now*, so a late landing is reconciled as `MERGED`

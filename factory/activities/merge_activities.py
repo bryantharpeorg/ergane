@@ -247,18 +247,28 @@ class PollLandingInput:
 
 @dataclass(frozen=True)
 class DisableAutoMergeInput:
-    """The PR to take out of the queue — the kill-cleanup path."""
+    """The PR whose landing request to take back.
+
+    `unless_queued` leaves a PR the forge has already queued where it is. It is
+    set when the request is about to be made again, never when a landing ends.
+    """
 
     pr_number: int
     target_repo: str
+    unless_queued: bool = False
 
 
 @dataclass(frozen=True)
 class DisableResult:
-    """Best-effort outcome: whether disabling failed, and why, if it did."""
+    """Best-effort outcome: whether disabling failed, and why, if it did.
+
+    `still_queued` answers `unless_queued`: the forge had queued the PR, so its
+    request stands and nothing has to be repeated.
+    """
 
     failed: bool
     reason: str
+    still_queued: bool = False
 
 
 @dataclass(frozen=True)
@@ -554,10 +564,12 @@ async def disable_auto_merge(request: DisableAutoMergeInput) -> DisableResult:
     """
     forge = _forge(repo_path=request.target_repo)
     try:
-        forge.withdraw_landing(request.pr_number)
+        still_queued = forge.withdraw_landing(
+            request.pr_number, unless_queued=request.unless_queued
+        )
     except ForgeError as exc:
         return DisableResult(failed=True, reason=exc.detail or str(exc))
-    return DisableResult(failed=False, reason="")
+    return DisableResult(failed=False, reason="", still_queued=still_queued)
 
 
 @activity.defn

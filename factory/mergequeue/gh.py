@@ -394,7 +394,7 @@ class GhClient:
             raise GhError(GH_REFUSED, f"required check observation: {error}") from error
         return {**pr, "statusCheckRollup": entries}
 
-    def withdraw_pr(self, pr_number: int) -> None:
+    def withdraw_pr(self, pr_number: int, *, unless_queued: bool = False) -> bool:
         """Stop GitHub from merging this PR, however it is being held (FR-008).
 
         GitHub holds a merge request in one of two places, and each has its own
@@ -406,15 +406,20 @@ class GhClient:
 
         A closed, merged or unrequested PR needs nothing. A read or a mutation
         that fails raises: the caller has to know the PR may still merge.
+
+        `unless_queued` only disarms. A PR found in the queue, on either read, is
+        left there and `True` says so: taking it out would cost it its place.
         """
         node_id, queued, armed = self._held_pr_observation(pr_number)
         if armed and not queued:
             self.disable_auto_merge(pr_number)
             node_id, queued, _ = self._held_pr_observation(pr_number)
-        if queued:
+        if queued and not unless_queued:
             self._graphql_reading(
                 "dequeue", "-f", f"id={node_id}", "-f", f"query={_DEQUEUE_PR_MUTATION}"
             )
+            queued = False
+        return queued
 
     def disable_auto_merge(self, pr_number: int) -> None:
         """Disarm auto-merge. No effect on a queued PR: `withdraw_pr` is the way out."""

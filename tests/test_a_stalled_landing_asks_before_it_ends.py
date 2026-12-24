@@ -9,12 +9,14 @@ pull request, and killed the node with no page. Two measured losses:
   the whole story rebuilt; queueing the same PR by hand landed it.
 - PR 715 of this repository: the workflow file failed to start, so GitHub
   reported a failed run with no jobs and *no check*. The poll reads checks, so
-  it saw nothing wrong until the window ran out.
+  it saw nothing wrong until the window ran out. GitHub filed that run under
+  `push` and named it by its file path, so the fixture here does too.
 
 What is held here: the first shape is re-armed once without asking; anything
 still stalled pages with `RETRY`; nothing is torn down before an answer; a
-failed run that produced no check is named on the page; and an ending answer
-still leaves `STALLED` in the landing's history.
+failed run that produced no check is named on the page; an ending answer still
+leaves `STALLED` in the landing's history; and what the queue did while the page
+was open still counts after `RETRY`.
 """
 
 from __future__ import annotations
@@ -29,18 +31,23 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 from temporalio.worker import Replayer, UnsandboxedWorkflowRunner
 
-from factory.activities.merge_activities import FetchCheckFailureInput
+from factory.activities.merge_activities import (
+    DisableAutoMergeInput, DisableResult, FetchCheckFailureInput, PollLandingInput,
+)
+from factory.mergequeue.classify import QueueDecision, QueueSignal, classify
 from factory.mergequeue.gh import GhClient
 from factory.mergequeue.github_forge import GithubForge
 from factory.mergequeue.models import (
-    CheckFailure, LandingConfig, LandingState, PrSnapshot, QueueOutcome,
+    CheckFailure, Landing, LandingConfig, LandingState, PrSnapshot, QueueEvent, QueueOutcome,
 )
+from factory.notify.service import SIGNAL_NAME
 from factory.workgraph import workflow as wm
 from factory.workgraph.models import EpicState, NodeState
 from tests.fake_gh import FakeGhResult
 from tests.test_interpreter import (
     KILL_SIGNAL, env, make_graph, make_node, merged_snapshot, one_node,  # noqa: F401
-    passing, pending_snapshot, run_epic, start_epic, wait_for, wait_for_status,
+    passing, pending_snapshot, run_epic, signal_parked, start_epic, wait_for,
+    wait_for_status,
 )
 from tests.test_landing_poller_failure_is_visible import (
     PollingWorld, _activity_name, bounded,
@@ -48,7 +55,8 @@ from tests.test_landing_poller_failure_is_visible import (
 from tests.test_temporal_payload_shape import decode_as, payload_missing, payload_of
 
 PATCH = "stalled-landing-pages-v1"
-WINDOW = LandingConfig(poll_interval_s=1, stall_after_s=5)
+#: Five polls long, and in minutes, so the real time an activity takes is no part of it.
+WINDOW = LandingConfig(poll_interval_s=60, stall_after_s=300)
 ALL_FOUR = ["RETRY", "KILL", "PAUSE_EPIC", "KILL_EPIC"]
 TEARDOWN = {"remove_worktree", "archive_and_clear_remote_branch"}
 
@@ -69,9 +77,11 @@ NEVER_STARTED = CheckFailure(
 class WaitingWorld(PollingWorld):
     """Each answer is dated by the (skipped) clock its poll was scheduled on."""
 
-    def __init__(self, *args: Any, evidence_fails: bool = False, **kwargs: Any) -> None:
+    def __init__(self, *args: Any, evidence_fails: bool = False, queued_meanwhile: bool = False,
+                 **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.evidence_fails = evidence_fails
+        self.queued_meanwhile = queued_meanwhile
 
     def _next_answer(self, node_id: str) -> Any:
         answer = super()._next_answer(node_id)
@@ -90,12 +100,23 @@ class WaitingWorld(PollingWorld):
                 raise ApplicationError("no reading (scripted)", non_retryable=True)
             return await inherited["fetch_check_failure"](request)
 
-        return [fn for name, fn in inherited.items() if name != "fetch_check_failure"] + [fetch]
+        @activity.defn(name="disable_auto_merge")
+        async def disable(request: DisableAutoMergeInput) -> DisableResult:
+            await inherited["disable_auto_merge"](request)
+            return DisableResult(failed=False, reason="", still_queued=world.queued_meanwhile)
+
+        replaced = {"fetch_check_failure", "disable_auto_merge"}
+        return [fn for name, fn in inherited.items() if name not in replaced] + [fetch, disable]
 
 
 def world(env: Any, *answers: PrSnapshot, press: str | None = None, **kwargs: Any) -> WaitingWorld:
     return WaitingWorld({"us1": [passing()], "us2": [passing()]}, client=env.client,
                         press=press, poll_answers={"us1": list(answers)}, **kwargs)
+
+
+async def replays(history: Any) -> None:
+    await Replayer(workflows=[wm.EpicWorkflow],
+                   workflow_runner=UnsandboxedWorkflowRunner()).replay_workflow(history)
 
 
 def riding(script: WaitingWorld) -> list[str]:
@@ -112,7 +133,9 @@ async def test_an_armed_clean_pr_the_forge_never_queued_is_re_armed_once(env):
     status = await bounded(run_epic(env, script, graph=one_node(), landing_config=WINDOW))
 
     assert riding(script)[:2] == ["disable_auto_merge", "enqueue_landing"]
-    assert len(script.disable_requests) == 1 and len(script.enqueue_requests) == 2
+    [asked] = script.disable_requests
+    assert asked.unless_queued, "a repeated request must not take a queued PR out"
+    assert len(script.enqueue_requests) == 2
     assert not script.escalation_requests
     node = status.nodes["us1"]
     assert node.state == NodeState.MERGED
@@ -132,6 +155,16 @@ async def test_a_pr_still_waiting_after_the_re_arm_pages_before_anything_is_remo
     summary = request.history_summary
     assert f"PR #{script._pr_number_for('us1')}" in summary and "armed" in summary
     assert "CLEAN" in summary
+
+
+async def test_a_pr_queued_just_before_the_re_arm_keeps_its_place(env):
+    """The poll read it as armed. By the time the factory asked, it was queued."""
+    script = world(env, *[ARMED] * 6, *[QUEUED] * 3, merged_snapshot(), queued_meanwhile=True)
+    status = await bounded(run_epic(env, script, graph=one_node(), landing_config=WINDOW))
+    assert len(script.disable_requests) == 1
+    # Nothing is asked for twice, and the queue gets a window of its own.
+    assert len(script.enqueue_requests) == 1 and not script.escalation_requests
+    assert status.nodes["us1"].state == NodeState.MERGED
 
 
 async def test_a_queued_pr_past_its_window_is_never_taken_out_by_the_factory(env):
@@ -160,11 +193,109 @@ async def test_retry_restarts_the_window_and_keeps_the_same_pull_request(env):
             status = await bounded(result)
 
     # Two pages, a whole window of polls apart: RETRY did not page on every beat.
-    assert polls >= 2 * WINDOW.stall_after_s
+    assert polls >= 2 * WINDOW.stall_after_s / WINDOW.poll_interval_s
     assert len(script.landing_requests) == len(script.enqueue_requests) == 1
     node = status.nodes["us1"]
     assert node.state == NodeState.MERGED and node.recovery_cycles == 0
     assert QueueOutcome.STALLED not in [o.outcome for o in node.landing_history]
+
+
+class RemovedUnderThePage(WaitingWorld):
+    """The queue lets go of us1 while its stall page is open, then `RETRY` is pressed."""
+
+    event = QueueEvent()
+    removed_at: str | None = None
+    pressed = False
+
+    def _next_answer(self, node_id: str) -> Any:
+        if len(self.enqueue_requests) >= 2:
+            return merged_snapshot()
+        now = activity.info().current_attempt_scheduled_time.isoformat()
+        if not self.escalation_requests:
+            return replace(QUEUED, observed_at=now)
+        self.removed_at = self.removed_at or now
+        return replace(
+            QUEUED, observed_at=now, in_merge_queue=False, queue_entry_state=None,
+            queue_removals=(replace(self.event, at=self.removed_at),))
+
+    def activities(self) -> list[Any]:
+        inherited = {_activity_name(fn): fn for fn in super().activities()}
+        world, real = self, inherited.pop("poll_landing")
+
+        @activity.defn(name="poll_landing")
+        async def poll_landing(request: PollLandingInput) -> PrSnapshot:
+            if world.removed_at is not None and not world.pressed:
+                world.pressed = True
+                page = world.env.client.get_workflow_handle(
+                    world.escalation_requests[0].workflow_id)
+                await page.signal(SIGNAL_NAME, args=[world.escalation_ids[0], "RETRY"])
+            return await real(request)
+
+        return [*inherited.values(), poll_landing]
+
+
+async def removed(env: Any, event: QueueEvent) -> tuple[RemovedUnderThePage, Any]:
+    script = RemovedUnderThePage(
+        {"us1": [passing(), passing()]}, client=env.client, press=None)
+    script.env, script.event = env, event
+    status = await bounded(run_epic(env, script, graph=one_node(), landing_config=WINDOW))
+    assert script.pressed and len(script.escalation_requests) == 1
+    await replays(await script.handle.fetch_history())
+    return script, status.nodes["us1"]
+
+
+async def test_a_tree_the_queue_rejected_under_the_page_is_not_queued_again(env):
+    script, node = await removed(
+        env, QueueEvent(kind="RemovedFromMergeQueueEvent", reason="failed_checks"))
+    assert node.landing_history[0].outcome == QueueOutcome.CHECKS_FAILED
+    # A recovery comes between the rejection and the next offer.
+    calls = riding(script)
+    assert calls.index("sync_landing_branch") < calls.index("enqueue_landing")
+    assert node.recovery_cycles == 1 and node.attempt == 2
+
+
+async def test_a_person_who_dequeued_it_under_the_page_is_not_overruled(env):
+    script, node = await removed(
+        env, QueueEvent(kind="RemovedFromMergeQueueEvent", reason="manual"))
+    assert len(script.enqueue_requests) == 1
+    assert node.state == NodeState.KILLED
+    assert [o.outcome for o in node.landing_history] == [QueueOutcome.DEQUEUED_BY_HUMAN]
+
+
+async def test_a_pr_reopened_as_the_page_asked_is_requested_again(env):
+    """Closing it dropped the merge request, so waiting alone would wait forever."""
+    script, node = await removed(
+        env, QueueEvent(kind="AutoMergeDisabledEvent", reason="closed", reason_code="closed"))
+    assert node.state == NodeState.MERGED
+    assert len(script.enqueue_requests) == 2 and not script.sync_requests
+
+
+START, EARLIER, ANSWERED, LATER = (f"2026-10-15T0{hour}:00:00Z" for hour in range(4))
+
+
+@pytest.mark.parametrize("code,at,answered,expected", [
+    ("closed", EARLIER, ANSWERED, QueueSignal.ARM_LOST),
+    # Nobody has answered for these, so they read as 258 reads them.
+    ("closed", LATER, ANSWERED, None),
+    ("closed", EARLIER, None, None),
+    ("manually_disabled", EARLIER, ANSWERED, None),
+])
+def test_only_a_close_that_a_retry_answered_is_requested_again(code, at, answered, expected):
+    snapshot = replace(
+        ARMED, auto_merge_requested=False, in_merge_queue=False, observed_at=LATER,
+        queue_removals=(QueueEvent("AutoMergeDisabledEvent", at, "words", code),))
+    landing = Landing("us1", "factory/x/us1", enqueued_at=START, stall_since=answered)
+    answer = classify(snapshot, landing, LandingConfig(stall_after_s=86400), now=LATER)
+    assert (answer.outcome if isinstance(answer, QueueDecision) else answer) == expected
+
+
+@pytest.mark.parametrize("since,expected", [
+    (None, QueueOutcome.STALLED), (EARLIER, QueueOutcome.STALLED), (ANSWERED, None),
+])
+def test_the_window_runs_from_the_last_retry(since, expected):
+    landing = Landing("us1", "factory/x/us1", enqueued_at=START, stall_since=since)
+    assert classify(replace(QUEUED, observed_at=LATER), landing,
+                    LandingConfig(stall_after_s=5400), now=LATER) == expected
 
 
 @pytest.mark.parametrize("press", ["KILL", None])
@@ -195,8 +326,7 @@ async def test_a_pause_parks_the_stalled_node_and_leaves_its_dependents(env):
         )
         assert status.nodes["us2"].state == NodeState.PENDING
         assert "archive_and_clear_remote_branch" not in script.sequence("us1")
-        await handle.signal(KILL_SIGNAL)
-        await bounded(result)
+        await signal_parked(handle, result, KILL_SIGNAL)
 
 
 # --- a run that produced no check ---------------------------------------------
@@ -244,9 +374,20 @@ class Actions:
 
 
 def run(run_id: int, name: str, conclusion: str | None, **fields: Any) -> dict[str, Any]:
-    return {"id": run_id, "name": name, "event": "pull_request", "conclusion": conclusion,
+    return {"id": run_id, "name": name, "path": f".github/workflows/{name}.yml",
+            "event": "pull_request", "conclusion": conclusion,
             "status": "completed" if conclusion else "in_progress",
             "html_url": f"https://github.com/acme/app/actions/runs/{run_id}", **fields}
+
+
+def never_started(run_id: int, file: str = "test") -> dict[str, Any]:
+    """A run GitHub made for a workflow file it could not read, as its API returns it.
+
+    The shape of run 36517034165: under `push` on a pull request's branch,
+    named by its path, tied to no pull request, and over with no jobs.
+    """
+    started = run(run_id, file, "failure", event="push", pull_requests=[])
+    return started | {"name": started["path"]}
 
 
 def evidence_from(runs: Any, jobs: dict[int, Any] | None = None) -> tuple[CheckFailure, ...]:
@@ -254,23 +395,30 @@ def evidence_from(runs: Any, jobs: dict[int, Any] | None = None) -> tuple[CheckF
     return forge.failing_check_evidence(715, (), head_revision="2a883140")
 
 
+NO_JOBS = {"jobs": []}
+ONE_JOB = {"jobs": [{"name": "test", "conclusion": "failure"}]}
+
+
 def test_only_a_failed_run_with_no_jobs_is_reported():
     assert evidence_from({"workflow_runs": [
-        run(1, "never started", "failure"),
-        run(2, "ordinary failure", "failure"),
+        never_started(36517034165),
+        run(2, "ordinary", "failure"),
         run(3, "green", "success"),
         run(4, "skipped", "skipped"),
-        run(5, "still running", None),
-        run(6, "another event", "failure", event="push"),
-    ]}, {1: {"jobs": []}, 2: {"jobs": [{"name": "test", "conclusion": "failure"}]}}) == (
-        CheckFailure("never started", "https://github.com/acme/app/actions/runs/1", "",
-                     NEVER_STARTED.note),
+        run(5, "running", None),
+        run(6, "on-push", "failure", event="push"),
+        run(7, "refused", "startup_failure"),
+    ]}, {36517034165: NO_JOBS, 7: NO_JOBS, 2: ONE_JOB, 6: ONE_JOB}) == (
+        CheckFailure("refused", "https://github.com/acme/app/actions/runs/7", "",
+                     NEVER_STARTED.note.replace("failure", "startup_failure")),
+        NEVER_STARTED,
     )
 
 
 def test_a_later_run_of_the_same_workflow_replaces_the_one_that_never_started():
+    """Once the file can be read, the run has the workflow's name, not its path's."""
     assert evidence_from({"workflow_runs": [
-        run(7, "test", "startup_failure"), run(8, "test", "success"),
+        never_started(7), run(8, "test", "success") | {"name": "Tests"},
     ]}) == ()
 
 
@@ -309,5 +457,4 @@ async def test_stalled_histories_replay_on_both_sides_of_the_patch(
     assert len(script.escalation_requests) == int(patched)
     history = await script.handle.fetch_history()
     monkeypatch.setattr(wm.workflow, "patched", original)
-    await Replayer(workflows=[wm.EpicWorkflow],
-                   workflow_runner=UnsandboxedWorkflowRunner()).replay_workflow(history)
+    await replays(history)

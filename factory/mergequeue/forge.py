@@ -242,11 +242,15 @@ class Forge(Protocol):
         from is neutral (FR-010) — that is the part that had to move."""
         ...
 
-    def withdraw_landing(self, proposal: int) -> None:
+    def withdraw_landing(self, proposal: int, *, unless_queued: bool = False) -> bool:
         """Take back the landing request, leaving the proposal open. A landing
         the factory has ended must stop trying to land, wherever the forge is
         holding the request, and the proposal is not the factory's to close.
-        Raises when the forge could not be read or would not withdraw it."""
+        Raises when the forge could not be read or would not withdraw it.
+
+        `unless_queued` is for a request that is only being repeated: one the
+        forge has begun to act on is left alone. True means it was, and the
+        proposal is still in the forge's queue."""
         ...
 
     def failing_check_evidence(

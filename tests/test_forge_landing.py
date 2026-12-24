@@ -360,6 +360,9 @@ WORKFLOW_IMPORTS = {
         # routes on and the result is a payload dataclass — neither reaches the
         # forge, which is what `SEAM_MODULES` below actually fences out.
         "LANDING_REF_CONFLICT", "OpenLandingPrResult",
+        # A withdrawal's answer, a payload type too: the re-arm asks it whether
+        # the forge had queued the PR meanwhile.
+        "DisableResult",
     },
     "factory.mergequeue.classify": {"classify"},
     "factory.mergequeue.models": {

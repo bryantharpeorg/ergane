@@ -211,10 +211,10 @@ class GithubForge:
         except GhError as error:
             raise _refused(error) from error
 
-    def withdraw_landing(self, proposal: int) -> None:
+    def withdraw_landing(self, proposal: int, *, unless_queued: bool = False) -> bool:
         """Out of the queue if it is queued, disarmed if it is armed (FR-008)."""
         try:
-            self.client.withdraw_pr(proposal)
+            return self.client.withdraw_pr(proposal, unless_queued=unless_queued)
         except GhError as error:
             raise _refused(error) from error
 
@@ -331,21 +331,24 @@ class GithubForge:
         """Runs on `revision` that ended badly without starting a job.
 
         GitHub reports checks per job, so a workflow file it could not start
-        leaves a failed run and no check: the rollup looks merely quiet. Only a
-        workflow's latest run counts, because a re-run replaces it.
+        leaves a failed run and no check: the rollup looks merely quiet. The
+        event is not asked about, because GitHub files such a run under `push`,
+        even on a branch the workflow's push trigger leaves out (run
+        36517034165). It also names it by its file path, having read no other
+        name. So a workflow is known here by its path, and only its latest run
+        counts.
         """
         try:
             latest: dict[str, dict[str, Any]] = {}
             for run in self.client.workflow_runs(revision):
-                if run.get("event") == "pull_request":
-                    _keep_latest(latest, run)
+                _keep_latest(latest, run, by="path")
             return tuple(
                 CheckFailure(
-                    name, str(run.get("html_url") or ""), "",
+                    str(run.get("name") or path), str(run.get("html_url") or ""), "",
                     f"the workflow run ended as {_stated(run.get('conclusion'))} with "
                     "no jobs, so no check was reported",
                 )
-                for name, run in sorted(latest.items())
+                for path, run in sorted(latest.items())
                 if run.get("status") == "completed"
                 and run.get("conclusion") not in _RUN_NEEDS_NO_REPORT
                 and not self.client.run_jobs(int(run["id"]))
@@ -522,9 +525,11 @@ def _refused(error: GhError) -> ForgeError:
 _RUN_NEEDS_NO_REPORT = frozenset({"success", "neutral", "skipped"})
 
 
-def _keep_latest(latest: dict[str, dict[str, Any]], run: dict[str, Any]) -> None:
-    """Hold `run` for its workflow name unless a greater run id is held already."""
-    workflow = str(run.get("name") or "")
+def _keep_latest(
+    latest: dict[str, dict[str, Any]], run: dict[str, Any], *, by: str = "name"
+) -> None:
+    """Hold `run` for its workflow unless a greater run id is held already."""
+    workflow = str(run.get(by) or run.get("name") or "")
     if workflow not in latest or int(run["id"]) > int(latest[workflow]["id"]):
         latest[workflow] = run
 

@@ -2114,6 +2114,31 @@ async def wait_for_status(
         await asyncio.sleep(0.05)
 
 
+async def calls_settled(handle: Any, *, held: int = 0) -> None:
+    """Wait until only `held` of the epic's activities are in flight.
+
+    For a test about to signal a kill. The time-skipping server can lose the
+    workflow task that cancels an activity just as it finishes, and the epic then
+    hangs, which says nothing about the kill.
+    """
+    async with asyncio.timeout(WAIT_TIMEOUT_S):
+        while len((await handle.describe()).raw_description.pending_activities) > held:
+            await asyncio.sleep(0.01)
+
+
+async def signal_parked(handle: Any, waiting: asyncio.Task[Any], signal: str) -> Any:
+    """Signal a paused epic that `waiting` was carrying forward, and see it end.
+
+    Awaiting a result lets the server skip time, and the same server can refuse
+    the workflow task a signal starts meanwhile. So that wait ends first.
+    """
+    waiting.cancel()
+    await asyncio.gather(waiting, return_exceptions=True)
+    await calls_settled(handle)
+    await handle.signal(signal)
+    return await asyncio.wait_for(handle.result(), 60)
+
+
 async def wait_for(
     predicate: Callable[[], bool], *, what: str, timeout: float = WAIT_TIMEOUT_S
 ) -> None:

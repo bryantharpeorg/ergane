@@ -157,6 +157,7 @@ with workflow.unsafe.imports_passed_through():
         LANDING_REF_CONFLICT,
         CompareTreesInput,
         DisableAutoMergeInput,
+        DisableResult,
         EnqueueLandingInput,
         FetchCheckFailureInput,
         OpenLandingPrInput,
@@ -2569,35 +2570,35 @@ class EpicWorkflow:
                 detail="epic killed",
             )
 
-    async def _ask_to_withdraw(self, graph: WorkGraph, record: NodeRecord) -> str | None:
-        """Ask the forge to drop its merge request; the reason if it did not.
+    async def _ask_to_withdraw(
+        self, graph: WorkGraph, record: NodeRecord, *, unless_queued: bool = False
+    ) -> DisableResult:
+        """Ask the forge to drop its merge request, and say what came of it.
 
         Best-effort: a forge that is down is no reason for the caller to fail
-        (FR-008).
+        (FR-008). A cancellation is not the forge's answer, so it is raised and
+        stops the caller. `unless_queued` leaves a PR the forge has queued alone.
         """
         try:
-            result = await workflow.execute_activity(
+            return await workflow.execute_activity(
                 disable_auto_merge,
                 DisableAutoMergeInput(
-                    pr_number=record.landing.pr_number, target_repo=graph.target_repo
+                    pr_number=record.landing.pr_number,
+                    target_repo=graph.target_repo,
+                    unless_queued=unless_queued,
                 ),
                 **_GIT,
             )
         except ActivityError as exc:
             if is_cancelled_exception(exc):
                 raise
-            return _failure_detail(exc)
-        return result.reason if result.failed else None
+            return DisableResult(failed=True, reason=_failure_detail(exc))
 
     async def _withdraw_landing(self, graph: WorkGraph, record: NodeRecord) -> None:
         """Withdraw a landing for good, and say so when it may still merge."""
-        refused = await self._ask_to_withdraw(graph, record)
-        if refused is not None:
-            _report_housekeeping(
-                record,
-                f"PR #{record.landing.pr_number} could not be withdrawn and may "
-                f"still merge: {refused}",
-            )
+        result = await self._ask_to_withdraw(graph, record)
+        if result.failed:
+            _report_unwithdrawn(record, result.reason)
 
     async def _withdraw_ended_landing(self, graph: WorkGraph, record: NodeRecord) -> None:
         """Withdraw a landing the factory is ending, before anything else ends.
@@ -5810,14 +5811,24 @@ class EpicWorkflow:
                 if _armed_but_never_queued(snapshot, record.landing):
                     # The forge holds the request and is not acting on it. Take it
                     # back and make it again, once, through 256's resend below.
-                    await self._ask_to_withdraw(graph, record)
+                    withdrawal = await self._ask_to_withdraw(
+                        graph, record, unless_queued=True
+                    )
+                    if withdrawal.still_queued:
+                        # The forge did act, after the poll read it. The PR keeps
+                        # its place, and the queue gets a window of its own.
+                        record.landing = replace(record.landing, stall_since=_now())
+                        continue
                     record.landing = replace(
                         record.landing, enqueue_unconfirmed=True, rearmed_once=True,
-                        enqueued_at=_now(),
+                        enqueued_at=_now(), stall_since=None,
                     )
                     outcome = None
                 elif await self._page_stalled(graph, record, snapshot):
-                    record.landing = replace(record.landing, enqueued_at=_now())
+                    # The window restarts and `enqueued_at` stays, because nothing
+                    # was requested again: a removal from the queue while the page
+                    # was open is still this request's, and the next poll reads it.
+                    record.landing = replace(record.landing, stall_since=_now())
                     continue
                 else:
                     if record.landing.state != LandingState.MERGED:
@@ -7174,6 +7185,7 @@ class EpicWorkflow:
         record.landing = replace(
             record.landing,
             enqueued_at=_now(),
+            stall_since=None,
             enqueue_unconfirmed=enqueued.rejected,
             enqueued_tip=opened.pushed_sha,
             # 069-US1: the world this re-offer was built for. Without moving it
@@ -7524,6 +7536,15 @@ def _report_housekeeping(record: NodeRecord, line: str) -> None:
     """Add one line to what an ending left behind, keeping the lines before it."""
     record.housekeeping_report = (
         f"{record.housekeeping_report}; {line}" if record.housekeeping_report else line
+    )
+
+
+def _report_unwithdrawn(record: NodeRecord, reason: str) -> None:
+    """Say that an ended landing's pull request is still the forge's to merge."""
+    _report_housekeeping(
+        record,
+        f"PR #{record.landing.pr_number} could not be withdrawn and may "
+        f"still merge: {reason}",
     )
 
 
