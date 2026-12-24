@@ -179,26 +179,26 @@ def test_scan_sends_no_authorization_header(
 def test_scan_defaults_to_loopback_only(transport_factory: Callable[..., FakeTransport]) -> None:
     transport = transport_factory(
         models={"http://127.0.0.1:4000": ["a"]},
-        dead={"http://192.168.1.5:4000"},
+        dead={"http://198.51.100.5:4000"},
     )
     results = scan_endpoints(transport=transport)
     scanned = {r.address for r in results}
     assert "http://127.0.0.1:4000" in scanned
-    assert "http://192.168.1.5:4000" not in scanned
+    assert "http://198.51.100.5:4000" not in scanned
 
 
 def test_scan_probes_non_loopback_when_named(
     transport_factory: Callable[..., FakeTransport],
 ) -> None:
     transport = transport_factory(
-        models={"http://192.168.1.5:4000": ["a"]},
+        models={"http://198.51.100.5:4000": ["a"]},
     )
     results = scan_endpoints(
-        addresses=["http://192.168.1.5:4000"],
+        addresses=["http://198.51.100.5:4000"],
         transport=transport,
     )
     assert len(results) == 1
-    assert results[0].address == "http://192.168.1.5:4000"
+    assert results[0].address == "http://198.51.100.5:4000"
     assert results[0].reachable is True
 
 
