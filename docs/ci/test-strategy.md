@@ -73,6 +73,14 @@ regression with `contents: read`. It retains raw inputs, verdict and hashes for
 30 days; PASS grants no release authority. PR/merge checks stay unchanged until
 221 activates routine admission; 222 consumes exact-candidate complete evidence.
 
+## Temporary files
+
+A session started without `--basetemp` makes its own `pytest-ergane-*` folder in
+the system temp directory and removes it when it ends, passed or failed. To look
+at what a failing test left behind, run it with `ERGANE_KEEP_PYTEST_TMP=1`, which
+prints the folder it kept, or name your own folder with `--basetemp`, which is
+never removed. A session killed outright leaves its folder behind.
+
 ## Planning-only required route
 
 An operator-approved exception lets the unchanged `test` job run

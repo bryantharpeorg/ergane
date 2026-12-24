@@ -32,13 +32,17 @@ exercised them. It describes and never decides — see its own docstring.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import math
 import os
 import re
+import shutil
+import sys
 import tempfile
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
@@ -798,6 +802,13 @@ def _docker_daemon_unavailable_in_tests(monkeypatch: pytest.MonkeyPatch) -> None
 LIVE_MARKER_PREFIX = "live_"
 
 
+#: What a session's own temp base is called under the system temp directory.
+SESSION_BASE_PREFIX = "pytest-ergane-"
+
+#: Set to `1` to keep that base after the session, for looking into a failure.
+KEEP_SESSION_BASE_ENV = "ERGANE_KEEP_PYTEST_TMP"
+
+
 def pytest_configure(config: pytest.Config) -> None:
     """Give each pytest session its own temp base outside pytest's numbered root.
 
@@ -805,9 +816,49 @@ def pytest_configure(config: pytest.Config) -> None:
     the numbered `pytest-of-...` history to remove its parent's base while that
     parent is still using it.  A uniquely prefixed base keeps the nested cleanup
     away from the live session without moving state outside the system tmp tree.
+
+    The session that made the base removes it on the way out.  pytest never
+    does: to it the base looks like one the caller named.  A base the caller
+    really named with `--basetemp` is theirs, and nothing here touches it.
     """
     if config.option.basetemp is None:
-        config.option.basetemp = tempfile.mkdtemp(prefix="pytest-ergane-")
+        base = tempfile.mkdtemp(prefix=SESSION_BASE_PREFIX)
+        config.option.basetemp = base
+        config.add_cleanup(partial(_remove_session_base, Path(base), os.getpid()))
+
+
+def _remove_session_base(base: Path, owner_pid: int) -> None:
+    """Remove one session's own temp base, and report rather than raise.
+
+    Bases that outlived their sessions filled the operator host's temp
+    filesystem five times between 2026-10-14 and 2026-12-05.  A forked child
+    inherits this callback along with the config, so only the process that made
+    the base acts on it.  A session that is killed outright still leaves its
+    base behind; nothing here sweeps up after another session.
+    """
+    if os.getpid() != owner_pid:
+        return
+    if os.environ.get(KEEP_SESSION_BASE_ENV) == "1":
+        print(f"{KEEP_SESSION_BASE_ENV}=1: kept {base}", file=sys.stderr)
+        return
+    shutil.rmtree(base, ignore_errors=True)
+    if not base.exists():
+        return
+    # What is left is usually a directory a test made read-only. Walking from
+    # the top restores each directory's own bits before it is read; a symlink
+    # is never followed, because its target is not this session's.
+    with contextlib.suppress(OSError):
+        base.chmod(0o700)
+    for folder, names, _files in os.walk(base):
+        for name in names:
+            path = os.path.join(folder, name)
+            if not os.path.islink(path):
+                with contextlib.suppress(OSError):
+                    os.chmod(path, 0o700)
+    shutil.rmtree(base, ignore_errors=True)
+    if base.exists():
+        print(f"could not remove all of this session's temp base: {base}", file=sys.stderr)
+
 
 #: The phrase each live registration uses to introduce its own precondition —
 #: `"live_epic: runs a live one-node epic; auto-skips unless Tier 1 env is set"`.
