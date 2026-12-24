@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import hashlib
+import io
 import json
 import zipfile
 from contextlib import asynccontextmanager
@@ -304,6 +305,19 @@ def test_a_rollup_with_every_packet_and_metric_is_complete(tmp_path: Path) -> No
     assert {status["status"] for status in manifest["completeness"].values()} == {"included"}
     assert result.rollup.totals_complete is True
     assert result.rollup.unknown_usage_contributors == 0
+
+
+def test_neither_a_rollup_nor_the_packets_inside_it_carry_the_checkout_path(tmp_path: Path) -> None:
+    from factory.attestation.spec_rollup import roll_up_spec
+
+    world = _target(tmp_path, (1, 2))
+    _seed(world)
+    result = roll_up_spec(world.root, world.target, SPEC)
+    assert result.export.manifest["target"] == world.repo.name
+    assert sorted(result.export.nested_bytes) == ["stories/us1.zip", "stories/us2.zip"]
+    archives = [result.export.archive.read_bytes(), *result.export.nested_bytes.values()]
+    for archive in map(zipfile.ZipFile, map(io.BytesIO, archives)):
+        assert all(str(tmp_path).encode() not in archive.read(name) for name in archive.namelist())
 
 
 async def test_a_rollup_without_usage_reaches_the_workflow_as_a_bool(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

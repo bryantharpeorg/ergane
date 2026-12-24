@@ -245,7 +245,12 @@ the packet names the irrecoverable gap rather than fabricating it.
 
 Packet directories are owner-only by default. Gate artifacts and attachments
 are checked for containment, regular-file type, aliases, size, and digest.
-Raw CLI transcripts and homes are excluded. Text rendering escapes active
+Raw CLI transcripts and homes are excluded. A packet or rollup names a target
+that is a checkout path by its folder name only, so `/srv/factory/targets/library`
+appears as `library`; the commands above still take the full target. Archives
+are immutable: one written before this rule still holds the full path, and so
+does a rollup that nests it. Export the story again, and then the rollup, before
+publishing either. Text rendering escapes active
 markup and redacts obvious private paths and credentials; opaque evidence is
 labeled opaque and is not redacted, so choose attachment contents deliberately.
 

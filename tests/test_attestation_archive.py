@@ -26,6 +26,7 @@ from factory.attestation.archive import (
     read_manifest,
     verify_packet,
 )
+from factory.attestation.attachments import AttachmentInput, attach_attachment
 from factory.attestation.journal import record_launch, record_scoring_evaluation
 from factory.attestation.models import JudgeEvaluationRecord, LaunchRecord, RungSelection
 from factory.usage.ledger import connect as connect_usage, upsert_record
@@ -236,6 +237,46 @@ def test_export_scopes_evidence_to_the_selected_subject(tmp_path: Path) -> None:
     export_packet(root, SUBJECT, output=root / "scoped.zip", selectors=(_selector(2),))
     report = _read_zip(root / "scoped.zip")[1]["report.md"].decode()
     assert "other" not in report and "9.99" not in report
+
+
+@pytest.mark.parametrize("target, label", [
+    ("/home/private/alice/repo", "repo"),
+    ("/srv/checkouts/repo", "repo"),
+    ("org/repo", "org/repo"),
+])
+def test_a_packet_names_its_target_and_never_a_host_path(tmp_path: Path, target: str, label: str) -> None:
+    root = tmp_path / "evidence"
+    root.mkdir()
+    journal, subject, content = root / "attestation.db", f"{target}:167/US3", b"integration passed\n"
+    record_launch(journal, dataclasses.replace(
+        _launch_record(invocation="builder", ordinal=1, outcome="succeeded"), target=target,
+    ))
+    record_scoring_evaluation(journal, dataclasses.replace(
+        _evaluation("builder", 1, "valid"), feedback=f"read {target}/src/app.py",
+    ))
+    attach_attachment(journal, AttachmentInput(
+        subject=subject, subject_revision="167-spec", tested_revision="merge-tree",
+        run_id="ci-1", delivery_id="branch-report", producer="ci", submitter="ci-bot",
+        claimed_status="pass", content_digest=hashlib.sha256(content).hexdigest(),
+        category="integration", relationship="branch", attempted_revision="head",
+    ), content)
+    captured = tmp_path / "coverage.txt"
+    captured.write_text("captured, but this root holds no artifact store\n")
+
+    result = export_packet(root, subject, selectors=(_capture_artifact(root, 1, captured),))
+
+    contents = _read_zip(result.archive)[1]
+    manifest = json.loads(contents["manifest.json"])
+    assert manifest["subject"] == f"{label}:167/US3"
+    assert contents["report.md"].decode().splitlines()[0] == f"# Attestation: {label}:167/US3"
+    attachment = manifest["entries"]["attachments/integration/branch-report"]["attachment"]
+    assert (attachment["subject"], attachment["target"]) == (f"{label}:167/US3", label)
+    assert contents["attachments/integration/branch-report"] == content
+    assert result.items[0].status == "refused" and "artifact store" in result.items[0].reason
+    for name, data in contents.items():
+        for private in (b"/home/", str(tmp_path).encode()):
+            assert private not in data, name
+    assert verify_packet(result.archive)["subject"] == manifest["subject"]
 
 
 def test_packet_reads_do_not_migrate_the_journal(tmp_path: Path) -> None:

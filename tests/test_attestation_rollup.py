@@ -258,6 +258,28 @@ def test_no_usage_history_is_a_false_flag_not_an_empty_tuple(tmp_path: Path) -> 
         assert json.loads(archive.read("report.md"))["totals_complete"] is False
 
 
+@pytest.mark.parametrize("target, label", [("/home/private/alice/one", "one"), (TARGET_A, TARGET_A)])
+def test_a_rollup_names_its_target_and_never_a_host_path(tmp_path: Path, target: str, label: str) -> None:
+    rollup = resolve_spec_rollup(
+        target=target,
+        spec_name=SPEC_NAME,
+        spec_revision=SPEC_REVISION,
+        spec_fingerprint=SPEC_FINGERPRINT,
+        executions=({
+            "execution_id": "epic-1",
+            "target": target,
+            "spec_name": SPEC_NAME,
+            "spec_revision": SPEC_REVISION,
+            "spec_fingerprint": SPEC_FINGERPRINT,
+            "stories": (_story("US1", "landed-1", "a" * 64, provenance="observed", execution="epic-1"),),
+        },),
+    )
+    result = export_spec_rollup(rollup, output=tmp_path / "rollup.zip")
+    assert result.manifest["target"] == verify_spec_rollup(result.archive)["target"] == label
+    with zipfile.ZipFile(result.archive) as archive:
+        assert all(b"/home/" not in archive.read(name) for name in archive.namelist())
+
+
 def test_cross_target_same_spec_name_is_excluded_and_ambiguous_selection_refused() -> None:
     target_a = {
         "execution_id": "epic-a",

@@ -117,6 +117,11 @@ class Subject:
     def value(self) -> str:
         return f"{self.target}:{self.epic_id}/{self.node_id}"
 
+    @property
+    def label(self) -> str:
+        """The subject as a packet spells it. The journal is still looked up by `target`."""
+        return f"{_target_label(self.target)}:{self.epic_id}/{self.node_id}"
+
 
 def parse_subject(value: str) -> Subject:
     if not value or ":" not in value or "/" not in value.partition(":")[2]:
@@ -131,6 +136,15 @@ def parse_subject(value: str) -> Subject:
     _safe_component(epic, "epic")
     _safe_component(node, "node")
     return Subject(target, epic, node)
+
+
+def _target_label(target: str) -> str:
+    """A target as a packet names it: a checkout's folder name, never its path on this host.
+
+    A packet is made to be handed on, and a private absolute path must not
+    travel in one. It also keeps the subject the same when a checkout moves.
+    """
+    return Path(target).name if target.startswith("/") else target
 
 
 def _safe_target(target: str) -> str:
@@ -280,7 +294,7 @@ def _find_artifacts(results: Sequence[VerificationResult], identity: Identity) -
 def _artifact_root(root: Path) -> Path:
     path = root / "artifacts"
     if not path.is_dir():
-        raise PacketError(f"missing artifact store: {path}")
+        raise PacketError("missing artifact store")
     return path
 
 
@@ -391,7 +405,7 @@ def _usage_rows(root: Path, launches: Sequence[dict[str, object]]) -> list[dict[
 def _report(root: Path, subject: Subject, results: Sequence[VerificationResult], launches: Sequence[dict[str, object]], evaluations: Sequence[dict[str, object]], completeness: Sequence[Item]) -> str:
     launches = [dataclasses.asdict(launch) for launch in launches]
     evaluations = [dataclasses.asdict(evaluation) for evaluation in evaluations]
-    lines = [f"# Attestation: {html.escape(subject.value)}", ""]
+    lines = [f"# Attestation: {html.escape(subject.label)}", ""]
     for launch in launches:
         lines.extend([
             f"- launch `{_redact(launch.get('invocation_id'))}`: outcome `{_redact(launch.get('outcome'))}`",
@@ -559,7 +573,9 @@ def export_packet(
             contents[name] = data
             used_names.add(name)
             item = Item(identity, "included", "accepted local report bytes", "opaque", name)
-            attachment_metadata[name] = dataclasses.asdict(attachment)
+            attachment_metadata[name] = {
+                **dataclasses.asdict(attachment), "subject": parsed.label, "target": _target_label(parsed.target),
+            }
         items.append(item)
 
     for category in sorted(set(required_categories) - {attachment.category for attachment in attachments}):
@@ -609,13 +625,13 @@ def export_packet(
     else:
         predecessor = packet_chain_head(directory)
         revision = hashlib.sha256(
-            f"{subject}\0{FORMAT}\0{subject_launch.spec_revision}\0{subject_launch.spec_fingerprint}\0{content_digest}\0{predecessor}".encode()
+            f"{parsed.label}\0{FORMAT}\0{subject_launch.spec_revision}\0{subject_launch.spec_fingerprint}\0{content_digest}\0{predecessor}".encode()
         ).hexdigest()
     manifest = {
         "schema_version": 1,
         "format": FORMAT,
         "generator_version": GENERATOR_VERSION,
-        "subject": subject,
+        "subject": parsed.label,
         "spec_revision": subject_launch.spec_revision,
         "spec_fingerprint": subject_launch.spec_fingerprint,
         "content_revision": revision,
@@ -736,7 +752,7 @@ def export_spec_rollup(
         "schema_version": 1,
         "format": SPEC_FORMAT,
         "generator_version": GENERATOR_VERSION,
-        "target": rollup.target,
+        "target": _target_label(rollup.target),
         "spec_name": rollup.spec_name,
         "spec_revision": rollup.spec_revision,
         "spec_fingerprint": rollup.spec_fingerprint,
