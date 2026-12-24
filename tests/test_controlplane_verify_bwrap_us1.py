@@ -188,9 +188,9 @@ def test_the_probe_fails_where_a_real_sandbox_launch_would() -> None:
     # whole, and the masked outer sandbox starts by itself. So a failure below is
     # the mask refusing the probe and nothing else.
     if nested.returncode != 0:
-        pytest.skip(f"a sandbox cannot start inside another here: {nested.stderr}")
+        pytest.skip(f"bwrap cannot start one sandbox inside another here: {nested.stderr}")
     if outer_alone.returncode != 0:
-        pytest.skip(f"/proc cannot be masked here: {outer_alone.stderr}")
+        pytest.skip(f"bwrap cannot mask /proc here: {outer_alone.stderr}")
 
     assert _run_nested(*masked, inner=probe).returncode != 0
 
