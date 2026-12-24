@@ -177,6 +177,12 @@ def _add_spec_parser(subparsers: Any) -> None:
         help="default branch to scan for landing attributions (default: read from manifest, else main)",
     )
     landed_cmd.add_argument(
+        "--no-fetch",
+        dest="no_fetch",
+        action="store_true",
+        help="read the landing branch as this clone last fetched it",
+    )
+    landed_cmd.add_argument(
         "--json",
         dest="as_json",
         action="store_true",

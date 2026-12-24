@@ -224,8 +224,11 @@ def landed_command(args: argparse.Namespace) -> int:
     """Print every landed fact for a spec, one per line.
 
     The output is deterministic, ordered by story key, and marks observed vs
-    attested provenance so an operator can audit the baseline. Unlanded stories
-    are silent — the grammar is the contract.
+    attested provenance so an operator can audit the baseline.
+
+    A read that failed is reported as one, with the transport code: every
+    declared story is "unconfirmed", never "unlanded", and no rescue is
+    suggested, because rescuing a story that landed unseen lands it twice.
     """
     spec_dir = Path(args.spec_dir)
     spec_path = spec_dir / SPEC_NAME
@@ -239,13 +242,6 @@ def landed_command(args: argparse.Namespace) -> int:
     # Resolution order: explicit flag, then manifest declaration, then today's
     # literal "main". The parser default must be None or the manifest can never win.
     default_branch = args.default_branch or landing_branch(repo)
-    try:
-        facts = landed_facts(repo, epic_id, default_branch=default_branch)
-    except Exception as error:
-        raise _OperatorError(
-            f"cannot read landed facts for {epic_id}: {error}"
-        ) from error
-
     # FR-017: for every story this spec declares that the reader found no
     # landing for, print the exact PR title and the exact trailer line a rescue
     # must carry, ready to paste. The story list comes from the spec text already
@@ -256,9 +252,28 @@ def landed_command(args: argparse.Namespace) -> int:
         for requirement in requirements
         if requirement.kind is RequirementKind.STORY
     ]
+    no_fetch = getattr(args, "no_fetch", False)
+    try:
+        facts = landed_facts(
+            repo, epic_id, default_branch=default_branch, fetch=not no_fetch
+        )
+    except Exception as error:
+        _print_unconfirmed(
+            default_branch,
+            [story_key for story_key, _title in declared],
+            str(error),
+            as_json=getattr(args, "as_json", False),
+        )
+        raise _OperatorError(
+            f"landings on {default_branch} could not be read, so nothing is "
+            f"confirmed about {epic_id}",
+            code=EXIT_TRANSPORT,
+        ) from error
 
     if getattr(args, "as_json", False):
-        document: dict[str, Any] = {"default_branch": default_branch, "facts": {}}
+        document: dict[str, Any] = {
+            "default_branch": default_branch, "degraded": None, "facts": {},
+        }
         for story_key, fact in sorted(facts.items()):
             document["facts"][story_key] = asdict(fact)
         document["unlanded"] = [
@@ -276,7 +291,10 @@ def landed_command(args: argparse.Namespace) -> int:
         ]
         print(json.dumps(document, indent=2))
     else:
-        print(f"default branch: {default_branch}")
+        print(
+            f"default branch: {default_branch}"
+            + (" (read without fetching)" if no_fetch else "")
+        )
         for story_key, fact in sorted(facts.items()):
             line = f"{story_key} landed at {fact.commit[:12]} ({fact.kind.value})"
             if fact.external_completion:
@@ -292,6 +310,23 @@ def landed_command(args: argparse.Namespace) -> int:
                 f"  trailer: {rescue_trailer(epic_id=epic_id, node_id=story_key.lower(), story_key=story_key)}"
             )
     return EXIT_OK
+
+
+def _print_unconfirmed(
+    default_branch: str, story_keys: Sequence[str], reason: str, *, as_json: bool
+) -> None:
+    """What `spec landed` says when it could not read the landing branch."""
+    if as_json:
+        print(json.dumps({
+            "default_branch": default_branch,
+            "degraded": reason,
+            "facts": {},
+            "unconfirmed": list(story_keys),
+        }, indent=2))
+        return
+    print(f"landings on {default_branch} could not be read: {reason}")
+    for story_key in story_keys:
+        print(f"{story_key} unconfirmed")
 
 
 def _rescue_pr_title(epic_id: str, story_key: str, story_title: str | None) -> str:

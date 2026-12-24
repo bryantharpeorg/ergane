@@ -11,7 +11,7 @@ ergane spec list      [<specs-root>] [--json]
 ergane spec validate  <spec-dir> [--target-repo PATH] [--specs-root DIR] [--json]
 ergane spec derive    <spec-dir> --target-repo PATH [--specs-root DIR] [-o FILE] [--delta] [--json]
 ergane spec new       <slug> --target-repo PATH [--specs-root DIR] [--title TEXT] [--fixes KEY]...
-ergane spec landed    <spec-dir> [--default-branch BRANCH] [--json]
+ergane spec landed    <spec-dir> [--default-branch BRANCH] [--no-fetch] [--json]
 ```
 
 ---
@@ -143,7 +143,16 @@ rather than by anyone's claim.
 | --- | --- | --- |
 | `<spec_dir>` | — | the feature directory holding `spec.md` |
 | `--default-branch` | read from the manifest, else `main` | branch to scan for landing attributions |
+| `--no-fetch` | fetch first | read the landing branch as this clone last fetched it |
 | `--json` | | print the landed facts as JSON instead of the human view |
+
+If the landing branch cannot be read (the fetch failed, the branch does not
+exist, the clone is shallow), the command says so, lists every story as
+`unconfirmed` and exits 3. Unconfirmed is not unlanded: no rescue is suggested,
+because a story that landed unseen would be landed twice. With `--json` the
+reason is the `degraded` field, which is `null` when the read succeeded. When
+only the remote is unreachable, `--no-fetch` answers from what the clone already
+holds.
 
 **The trap that has cost the most time here:** the default branch is *not*
 necessarily where the factory lands. When a repository's factory lands on a
