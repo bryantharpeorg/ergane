@@ -880,6 +880,29 @@ async def test_a_run_that_outlives_its_deadline_is_terminated_and_classified_tim
     )
 
 
+async def test_a_command_that_left_the_agents_group_ends_with_the_attempt(
+    adapter: ClaudeCodeAdapter,
+    attempt: Callable[..., AttemptContext],
+    worktree: Path,
+    factory_root: Path,
+    fake_home: Path,
+    stub_home_dir: Path,
+) -> None:
+    """`timeout` moves to a group of its own, as this job does. It outlived a stop, and
+    the stop then failed because something of the attempt was still running."""
+    write_control(
+        stub_home_dir, commands="set -m\nsleep 300 & echo $! > job.pid.new\nmv job.pid.new job.pid\nwait"
+    )
+
+    result = await adapter.run_attempt(
+        attempt(timeout_s=DEADLINE_S), factory_root=factory_root
+    )
+
+    assert result.termination == Termination.TIMEOUT
+    job = int((worktree / "job.pid").read_text())
+    await wait_until(lambda: not pid_alive(job), what="the job to be killed too")
+
+
 async def test_a_deadline_leaves_the_evidence_the_run_produced(
     adapter: ClaudeCodeAdapter,
     attempt: Callable[..., AttemptContext],

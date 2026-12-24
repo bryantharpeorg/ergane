@@ -30,6 +30,7 @@ from tests.test_interpreter import (
     WORKFLOW_ID,
     ScriptedWorld,
     all_passing,
+    calls_settled,
     env,  # noqa: F401 — shared Temporal fixture
     make_graph,
     make_node,
@@ -126,6 +127,22 @@ async def test_a_cancel_that_arrives_with_a_kill_steps_result_lets_the_kill_fini
             workflow_runner=UnsandboxedWorkflowRunner(),
         )
 
+    async def every_story_waits_in_the_queue(handle) -> bool:
+        """Read from the history, and one story starts at a time: the time-skipping
+        server now and then loses the workflow task of a worker without a cache when a
+        query or a second result arrives beside it, and the epic then hangs."""
+        tasks = [
+            event.event_type for event in (await handle.fetch_history()).events
+            if event.event_type in (
+                EventType.EVENT_TYPE_WORKFLOW_TASK_SCHEDULED,
+                EventType.EVENT_TYPE_WORKFLOW_TASK_STARTED,
+                EventType.EVENT_TYPE_WORKFLOW_TASK_COMPLETED,
+            )
+        ]
+        queued = len(script.enqueue_requests) == len(ids)
+        await calls_settled(handle)
+        return queued and tasks[-1] == EventType.EVENT_TYPE_WORKFLOW_TASK_COMPLETED
+
     async def finished(handle) -> int:
         return sum(
             event.event_type == EventType.EVENT_TYPE_ACTIVITY_TASK_COMPLETED
@@ -138,18 +155,13 @@ async def test_a_cancel_that_arrives_with_a_kill_steps_result_lets_the_kill_fini
                 EpicWorkflow.run,
                 EpicInput(
                     graph=make_graph([make_node(n, n.upper()) for n in ids]),
-                    proxy_url=PROXY_URL, max_concurrent_nodes=3,
+                    proxy_url=PROXY_URL, max_concurrent_nodes=1,
                 ),
                 id=WORKFLOW_ID, task_queue=TASK_QUEUE,
             )
-            await wait_for_status(
-                handle,
-                lambda status: len(status.nodes) == len(ids) and all(
-                    node.landing_state == LandingState.ENQUEUED
-                    for node in status.nodes.values()
-                ),
-                what="every story to be queued",
-            )
+            async with asyncio.timeout(30):
+                while not await every_story_waits_in_the_queue(handle):
+                    await asyncio.sleep(0.05)
             await handle.signal("kill_epic")
             await wait_for(lambda: bool(script.holding), what=f"the kill to reach {step}")
         before = await finished(handle)

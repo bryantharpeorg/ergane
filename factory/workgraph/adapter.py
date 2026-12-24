@@ -2233,7 +2233,7 @@ class SharedAttemptPolicy:
         _signal_group(process.pid, signal.SIGTERM)
         with contextlib.suppress(asyncio.TimeoutError, TimeoutError):
             await asyncio.wait_for(process.wait(), timeout=self._cli.grace_s)
-        _signal_group(process.pid, signal.SIGKILL)
+        _kill_session(process.pid)
         await process.wait()
 
     async def _prove_group_dead(self, pgid: int) -> bool:
@@ -2302,7 +2302,7 @@ class SharedAttemptPolicy:
         if pgid is None or not _group_alive(pgid):
             return
 
-        _signal_group(pgid, signal.SIGKILL)
+        _kill_session(pgid)
         await asyncio.sleep(0.01)
         if _group_alive(pgid):
             raise CredentialFenceFailure(
@@ -3429,22 +3429,38 @@ def _read_pgid(pids: Path) -> int | None:
 
 def _group_alive(pgid: int) -> bool:
     """Whether a non-zombie member of the process group remains."""
-    if pgid <= 0:
-        return False
+    return bool(_session_groups(pgid))
+
+
+def _session_groups(leader: int) -> set[int]:
+    """The process groups of everything still running in the session `leader` began.
+
+    More than its own group: `timeout` moves itself and its command to a new one,
+    and so does a shell with job control.
+    """
+    groups: set[int] = set()
+    if leader <= 0:
+        return groups
     for process_directory in Path("/proc").glob("[0-9]*"):
         try:
             fields = (process_directory / "stat").read_text(encoding="utf-8").rsplit(")", 1)
             if len(fields) != 2:
                 continue
             numbers = fields[1].split()
-            if len(numbers) < 4 or int(numbers[3]) != pgid:
+            if len(numbers) < 4 or int(numbers[3]) != leader:
                 continue
-            state = numbers[0]
-            if state != "Z":
-                return True
+            if numbers[0] != "Z":
+                groups.add(int(numbers[2]))
         except (OSError, ValueError):
             continue
-    return False
+    return groups
+
+
+def _kill_session(leader: int) -> None:
+    """SIGKILL the group `leader` heads, then whatever left it for a group of its own."""
+    _signal_group(leader, signal.SIGKILL)
+    for group in _session_groups(leader) - {leader}:
+        _signal_group(group, signal.SIGKILL)
 
 
 def _signal_group(pgid: int, sig: int) -> None:
