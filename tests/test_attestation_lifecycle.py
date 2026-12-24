@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import sqlite3
@@ -436,7 +437,13 @@ async def test_terminal_lifecycle_captures_then_finalizes_the_node_packet(
     capture = script.sequence("us1", without=("poll_usage",))
     assert capture.index("collect_packet_evidence") < capture.index("remove_worktree")
     assert capture.index("teardown_attempt:implementer") < capture.index("finalize_packet")
-    packets = [packet for packet in read_packets(evidence_root / "attestation.db") if packet.node_id == "us1"]
+    # An epic does not wait for a merged node's packet, so the worker may still be
+    # writing it here. One that is never finished stays "pending" and fails below.
+    for _ in range(100):
+        packets = [packet for packet in read_packets(evidence_root / "attestation.db") if packet.node_id == "us1"]
+        if all(packet.status != "pending" for packet in packets):
+            break
+        await asyncio.sleep(0.1)
     assert [(packet.status, packet.error) for packet in packets] == [("completed", None)]
     assert packets[0].outcome == "killed" if outcome == "failed" else ("merged" if expected_state is NodeState.MERGED else outcome)
     assert packets[0].revision and packets[0].archive_path and (evidence_root / packets[0].archive_path).is_file()
