@@ -62,6 +62,7 @@ is measured from when it opened, not from when you started looking at it.
 
 ## See also
 
+- [`ergane questions list`](questions.md) — the same reading of the free-text channel
 - [`ergane build resolve`](build.md) — record the choice
 - [`ergane build answer`](build.md) — the free-text channel, for questions rather than escalations
 - [`ergane answer`](answer.md) — answer by correlation id, over any transport

@@ -1,8 +1,8 @@
 """Starting an escalation, and asking Temporal what is waiting on the operator.
 
-041-US2. The client side of `EscalationWorkflow`: the two things a *process*
-does with one, kept out of the workflow module because neither runs in workflow
-scope and one of them cannot (`secrets` is not deterministic).
+041-US2. The client side of `EscalationWorkflow` and its question sibling: the
+things a *process* does with one, kept out of the workflow module because none
+runs in workflow scope and one of them cannot (`secrets` is not deterministic).
 
 - **`start_escalation`** mints the correlation id and uses it as the workflow
   id (FR-004, plan trap 3). A workflow id has to exist before `start_workflow`,
@@ -19,7 +19,11 @@ scope and one of them cannot (`secrets` is not deterministic).
   still waiting, and fourteen rows sat pending on 2026-08-14 with nothing behind
   them at all.
 
-The listing is two reads on purpose. Temporal's visibility index says which
+- **`open_questions`** is the same answer for `QuestionWorkflow`, which has no
+  query: the running workflows say what is waiting, and the store row each one
+  wrote supplies the words.
+
+The escalation listing is two reads on purpose. Temporal's visibility index says which
 escalations are running; each workflow's own query says what it is asking and
 until when. Visibility is eventually consistent and can name an execution that
 has already finished or never resolves, so the query is what decides — an
@@ -30,6 +34,10 @@ from __future__ import annotations
 
 import logging
 import secrets
+import sqlite3
+from contextlib import closing
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from temporalio.client import (
@@ -45,6 +53,8 @@ from factory.escalation.workflow import (
     EscalationWorkflow,
     OpenEscalation,
 )
+from factory.verify.models import QuestionRecord
+from factory.verify.store import connect_readonly, get_question_by_workflow_id
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +69,30 @@ logger = logging.getLogger(__name__)
 RUNNING_ESCALATIONS_QUERY = (
     'WorkflowType = "EscalationWorkflow" AND ExecutionStatus = "Running"'
 )
+
+#: The same question of the free-text channel, pinned for the same reasons.
+RUNNING_QUESTIONS_QUERY = (
+    'WorkflowType = "QuestionWorkflow" AND ExecutionStatus = "Running"'
+)
+
+
+@dataclass(frozen=True)
+class OpenQuestion:
+    """One running question, in the words of its row if a row could be read.
+
+    Everything but the id is `None` without one, and `note` then says where the
+    text was looked for. A question that lost its row is still a node parked on
+    a human, so it is reported rather than dropped.
+    """
+
+    question_id: str
+    epic_id: str | None = None
+    node_id: str | None = None
+    attempt: int | None = None
+    question: str | None = None
+    sent_at: str | None = None
+    expires_at: str | None = None
+    note: str | None = None
 
 
 def mint_correlation_id() -> str:
@@ -118,8 +152,12 @@ async def open_escalations(client: Any) -> tuple[OpenEscalation, ...]:
 
 async def _running_escalation_ids(client: Any) -> tuple[str, ...]:
     """The ids Temporal's visibility index reports as running escalations."""
+    return await _running_ids(client, RUNNING_ESCALATIONS_QUERY)
+
+
+async def _running_ids(client: Any, query: str) -> tuple[str, ...]:
     found: list[str] = []
-    async for execution in client.list_workflows(RUNNING_ESCALATIONS_QUERY):
+    async for execution in client.list_workflows(query):
         found.append(execution.id)
     return tuple(found)
 
@@ -169,5 +207,50 @@ def _as_open_escalation(document: Any) -> OpenEscalation:
             None
             if "choices" not in document
             else tuple(document["choices"] or ())
+        ),
+    )
+
+
+async def open_questions(client: Any, store_path: Path) -> tuple[OpenQuestion, ...]:
+    """Every question a running workflow is waiting on, soonest deadline first.
+
+    Reads the store and never creates it. One with no known deadline sorts
+    first: it may be the one about to close.
+    """
+    running = await _running_ids(client, RUNNING_QUESTIONS_QUERY)
+    found = [_as_open_question(store_path, workflow_id) for workflow_id in running]
+    return tuple(
+        sorted(found, key=lambda item: (item.expires_at or "", item.question_id))
+    )
+
+
+def _as_open_question(store_path: Path, workflow_id: str) -> OpenQuestion:
+    """One running question joined to the row that names its workflow.
+
+    By workflow id and not by question id: a question re-asked after a crash
+    adopts the row it already had, id included.
+    """
+    record: QuestionRecord | None = None
+    note = f"text not on record (looked in {store_path})"
+    if store_path.exists():
+        try:
+            with closing(connect_readonly(store_path)) as conn:
+                record = get_question_by_workflow_id(conn, workflow_id)
+        except sqlite3.Error as error:
+            note = f"text not on record (cannot read {store_path}: {error})"
+    if record is None:
+        return OpenQuestion(question_id=workflow_id, note=note)
+    return OpenQuestion(
+        question_id=record.question_id,
+        epic_id=record.epic_id,
+        node_id=record.node_id,
+        attempt=record.attempt,
+        question=record.question_text,
+        sent_at=record.sent_at,
+        expires_at=record.expires_at,
+        note=(
+            None
+            if record.resolution is None
+            else f"already recorded as {record.resolution}; its workflow is still running"
         ),
     )

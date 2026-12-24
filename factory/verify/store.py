@@ -1841,6 +1841,22 @@ def get_question(conn: sqlite3.Connection, question_id: str) -> QuestionRecord |
     return None if row is None else _question_from_row(row)
 
 
+def get_question_by_workflow_id(
+    conn: sqlite3.Connection, workflow_id: str
+) -> QuestionRecord | None:
+    """The question one workflow is waiting on, or None if it has no row.
+
+    An unanswered row first and then the latest: rows written before a question
+    had a workflow of its own carry their epic's id, so an id can name several.
+    """
+    row = conn.execute(
+        f"{_SELECT_QUESTION_SQL} WHERE workflow_id = ? "
+        "ORDER BY resolution IS NOT NULL, sent_at DESC, question_id LIMIT 1",
+        (workflow_id,),
+    ).fetchone()
+    return None if row is None else _question_from_row(row)
+
+
 def get_question_by_message_id(
     conn: sqlite3.Connection, message_id: int
 ) -> QuestionRecord | None:

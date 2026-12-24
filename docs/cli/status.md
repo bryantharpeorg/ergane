@@ -80,3 +80,4 @@ speculative merge rather than the branch.
 - [`ergane build status`](build.md) — one epic in full detail
 - [`ergane roadmap status`](roadmap.md) — the scheduler alone
 - [`ergane escalations list`](escalations.md) — what is waiting on you
+- [`ergane questions list`](questions.md) — what agents have asked

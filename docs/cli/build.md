@@ -181,6 +181,10 @@ Both listings print each deadline with the time left of it, the way
 epic you named prints the store it read and which other epics do have something
 pending, so neither a mistyped id nor the wrong store reads as an all-clear.
 
+Each of these verbs both lists and acts, so a permission rule that allows one
+allows both. [`ergane questions list`](questions.md) and
+[`ergane escalations list`](escalations.md) only read, and cover every epic.
+
 Listing never creates a store. When there is none at the path, `answer` and
 `resolve` refuse with exit 1, naming the path, where it came from and the
 [variable](env.md) that sets it.

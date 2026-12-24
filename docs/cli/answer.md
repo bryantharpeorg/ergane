@@ -43,5 +43,6 @@ answering is cheaper than ignoring.
 
 ## See also
 
+- [`ergane questions list`](questions.md) — every open question, with its id
 - [`ergane build answer`](build.md) — list and answer one epic's questions
 - [`ergane escalations list`](escalations.md) — the fixed-choice channel

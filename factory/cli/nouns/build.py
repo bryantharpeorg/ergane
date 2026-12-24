@@ -3184,7 +3184,10 @@ def add_parser(subparsers: Any) -> None:
     answer.add_argument(
         "question_id",
         nargs="?",
-        help="the question id to answer; omit to list pending questions",
+        help=(
+            "the question id to answer; omit to list pending questions "
+            "(`ergane questions list` is the read that cannot answer)"
+        ),
     )
     answer.add_argument(
         "text",
@@ -3201,7 +3204,10 @@ def add_parser(subparsers: Any) -> None:
     resolve.add_argument(
         "escalation_id",
         nargs="?",
-        help="the escalation id to resolve; omit to list pending escalations",
+        help=(
+            "the escalation id to resolve; omit to list pending escalations "
+            "(`ergane escalations list` is the read that cannot resolve)"
+        ),
     )
     resolve.add_argument(
         "choice",
