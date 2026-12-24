@@ -48,6 +48,20 @@ behavior. Preserve quality and the applicable selector, renderer, lifecycle,
 timeout, credential-exclusion, and no-residue checks. If a gate timed out,
 preserve both the earlier failed assertions and the timeout fact.
 
+When a story proves a test by breaking the code and watching the test go red, its
+tasks say what counts as a result. With pytest:
+
+1. Run the exact test ids on the unbroken code first. They must pass, and the
+   count must not be zero.
+2. Only exit status 1, with the named test reported FAILED, shows the test caught
+   the break. These prove nothing: 2 (a collection error, such as a break that
+   stops the module importing), 4 (test id not found), 5 (nothing collected), and
+   an ERROR in a fixture.
+3. Clear `__pycache__`, then run each break with `PYTHONDONTWRITEBYTECODE=1`.
+   Otherwise Python can run the old bytecode and the break never happens.
+4. Restore the code, including files git does not track, and see the same tests
+   pass again.
+
 ## Separate checks by boundary
 
 The record separates development, handoff, independent verification, and

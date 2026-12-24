@@ -248,6 +248,27 @@ def test_a_plan_never_names_a_decision_number_that_does_not_exist_yet() -> None:
     assert "constitution version" in guidance
 
 
+@pytest.mark.parametrize("skill", ["away-mode", SKILL])
+def test_a_mutation_only_counts_when_the_named_test_ran_and_failed(skill: str) -> None:
+    """`no tests ran` also exits nonzero, and is not a test catching a break."""
+    guidance = _canonical(skill)
+    for condition in (
+        "Run the exact test ids on the unbroken code first",
+        "Only exit status 1, with the named test reported FAILED",
+        "PYTHONDONTWRITEBYTECODE=1",
+        "including files git does not track",
+    ):
+        assert condition in guidance, f"{skill} does not say: {condition}"
+    # The numbers the text gives a reader are pytest's own.
+    for code, meaning in (
+        (pytest.ExitCode.INTERRUPTED, "2 (a collection error"),
+        (pytest.ExitCode.USAGE_ERROR, "4 (test id not found)"),
+        (pytest.ExitCode.NO_TESTS_COLLECTED, "5 (nothing collected)"),
+    ):
+        assert meaning.startswith(f"{int(code)} ")
+        assert meaning in guidance
+
+
 def test_capability_evidence_keeps_declared_available_executed_distinct() -> None:
     table = (
         REPO_ROOT / ".agents" / "skills" / SKILL / "references" / "capability-evidence.md"
