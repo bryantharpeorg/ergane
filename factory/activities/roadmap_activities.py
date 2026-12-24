@@ -364,7 +364,9 @@ def _fast_forward(root: Path, repo: Path) -> str:
     )
 
     # A linked worktree or a submodule sits under the clone and is not the clone.
-    checkouts = {_git(where, "rev-parse", "--show-toplevel") for where in (root, repo)}
+    # A root that is not there yet may be what the landing branch is about to add.
+    inside = root if root.exists() else root.parent
+    checkouts = {_git(where, "rev-parse", "--show-toplevel") for where in (inside, repo)}
     if len(checkouts) != 1:
         return f"it is not in the checkout at {repo}"
     base = resolve_landing_base(repo)
@@ -390,7 +392,9 @@ def _fast_forward(root: Path, repo: Path) -> str:
         return ""
     if _work_at_risk(repo, base.branch):
         return f"it is {behind} commit(s) behind {remote} and holds work that is not there"
-    _git(repo, "merge", "--quiet", "--ff-only", remote)
+    # Git takes an ignored file for one it may replace. It may be the operator's
+    # only copy, so with this option git refuses, as it does for an untracked one.
+    _git(repo, "merge", "--quiet", "--ff-only", "--no-overwrite-ignore", remote)
     logger.info(
         "roadmap corpus: moved %s forward %d commit(s) to %s", repo, behind, remote
     )

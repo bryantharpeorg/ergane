@@ -153,6 +153,36 @@ async def test_an_untracked_file_in_the_way_is_not_overwritten(clone: Path) -> N
     assert (clone / "notes.txt").read_text(encoding="utf-8") == "mine\n"
 
 
+async def test_an_ignored_file_in_the_way_is_not_overwritten(clone: Path) -> None:
+    """Git replaces an ignored file without a word unless it is told not to."""
+    elsewhere = clone.parent / "elsewhere"
+    (elsewhere / "local.env").write_text("theirs\n", encoding="utf-8")
+    _publish(elsewhere, SpecState.DEFERRED)
+    (clone / ".git" / "info" / "exclude").write_text("local.env\n", encoding="utf-8")
+    (clone / "local.env").write_text("mine\n", encoding="utf-8")
+    before = _standing(clone)
+
+    assert await _state_read(clone / "specs", clone) is SpecState.READY
+    assert _standing(clone) == before
+    assert (clone / "local.env").read_text(encoding="utf-8") == "mine\n"
+
+
+async def test_the_first_spec_to_land_is_read_where_there_was_no_specs_directory(
+    tmp_path: Path,
+) -> None:
+    """The directory arrives with the spec, so its absence cannot be a reason to wait."""
+    clone = _build(tmp_path)
+    elsewhere = tmp_path / "elsewhere"
+    git(elsewhere, "rm", "-r", "--quiet", "specs")
+    git(elsewhere, "commit", "--quiet", "-m", "no specs yet")
+    git(elsewhere, "push", "--quiet", "origin", BRANCH)
+    git(clone, "pull", "--quiet", "--ff-only", "origin", BRANCH)
+    assert not (clone / "specs").exists()
+    _publish(elsewhere, SpecState.READY)
+
+    assert await _state_read(clone / "specs", clone) is SpecState.READY
+
+
 async def test_a_branch_nobody_declared_is_not_followed(tmp_path: Path) -> None:
     """Without the declaration the branch is only what happens to be checked out."""
     clone = _build(tmp_path, MANIFEST)

@@ -161,8 +161,17 @@ without a pull. It does this only when all of these hold:
 - no tracked file has uncommitted changes, and no commit is missing from the
   remote.
 
-Otherwise it reads the files as they stand and logs why. To keep an edit of
-yours in force, leave it uncommitted or work on another branch.
+Otherwise it reads the files as they stand and logs why. It also stays put when
+the branch adds a file you already have there untracked or ignored, because
+moving would replace yours. To keep an edit of yours in force, leave it
+uncommitted or work on another branch.
+
+**An amended spec can change under an epic that is already building it.** An
+epic reads its prompt documents once, when it starts, but takes each story's
+acceptance criteria from the checkout when that story is dispatched. Because the
+checkout now follows the branch, an amendment merged while the epic runs reaches
+the judge of its later stories, while their prompts still carry the old text.
+Land the amendment after the epic ends, or end the epic first.
 
 ## See also
 
