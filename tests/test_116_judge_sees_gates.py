@@ -573,7 +573,62 @@ def test_a_bare_skip_count_says_that_no_test_was_named() -> None:
     assert "named none of them" in shown
 
 
-@pytest.mark.parametrize("tail", ["12 passed in 0.14s\n", "12 passed, 0 skipped\n", ""])
+def test_pytest_skips_are_found_in_coloured_output(tmp_path: Path) -> None:
+    """A colour code ends in a letter that touches the word it colours, so the
+    word has to be found, and shown, without it."""
+    suite = tmp_path / "test_guarded.py"
+    suite.write_text("import pytest\n@pytest.mark.skip(reason='no daemon here')\ndef test_live(): pass\n")
+    report = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-rs", "--color=yes", "-p", "no:cacheprovider",
+         "--rootdir", str(tmp_path), str(suite)],
+        cwd=tmp_path, capture_output=True, text=True,
+    )
+    assert report.returncode == 0, report.stdout + report.stderr
+    assert "\x1b[" in report.stdout
+
+    content = passing_tail(report.stdout)
+
+    shown = content[content.index(SKIP_BLOCK) : content.index(DIFF_HEADING)]
+    assert suite.name in shown and "no daemon here" in shown
+    assert "\x1b" not in shown
+
+
+def test_unittest_skips_are_found(tmp_path: Path) -> None:
+    (tmp_path / "test_guarded.py").write_text(
+        "import unittest\n"
+        "class Guarded(unittest.TestCase):\n"
+        "    @unittest.skip('no daemon here')\n"
+        "    def test_live(self): pass\n"
+    )
+    for flags, expected in ([], "skipped=1"), (["-v"], "no daemon here"):
+        report = subprocess.run(
+            [sys.executable, "-m", "unittest", *flags, "test_guarded"],
+            cwd=tmp_path, capture_output=True, text=True,
+        )
+        content = passing_tail(report.stdout + report.stderr)
+        assert expected in content[content.index(SKIP_BLOCK) : content.index(DIFF_HEADING)]
+
+
+@pytest.mark.parametrize("line, named", [
+    ("--- SKIP: TestLive (0.00s)", True),
+    ("test live::comes_up ... ignored", True),
+    ("ok 3 - comes up # SKIP no daemon here", True),
+    ("test result: ok. 5 passed; 0 failed; 2 ignored; 0 measured", False),
+])
+def test_other_runners_skips_are_found(line: str, named: bool) -> None:
+    content = passing_tail(f"starting\n    {line}\ndone\n")
+
+    shown = content[content.index(SKIP_BLOCK) : content.index(DIFF_HEADING)]
+    assert line in shown
+    assert ("named none of them" in shown) is not named
+    assert "starting" not in shown and "done" not in shown
+
+
+@pytest.mark.parametrize("tail", [
+    "12 passed in 0.14s\n", "12 passed, 0 skipped\n", "",
+    "OK (skipped=0)\n", "test result: ok. 5 passed; 0 failed; 0 ignored\n",
+    "All checks passed, 3 files ignored\n",
+])
 def test_a_gate_with_no_skips_reads_as_it_did(tail: str) -> None:
     assert SKIP_BLOCK not in passing_tail(tail)
     assert passing_tail(tail) == passing_tail("")
@@ -618,6 +673,8 @@ def test_the_instruction_says_a_skipped_test_did_not_run() -> None:
     # Narrow on purpose: a story that also has ordinary tests is not failed.
     assert "If other evidence shows the scenario, score it on that." in flat
     assert "the operator must run it where its guard is open" in flat
+    # The lines are found by their wording, so finding none proves nothing.
+    assert "a gate that lists none has not shown that every test ran" in flat
 
 
 def test_the_instruction_says_an_approximate_figure_is_not_a_limit() -> None:

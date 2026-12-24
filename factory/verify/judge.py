@@ -178,7 +178,9 @@ must fail, and you must not return PASS for that scenario while relegating the \
 same counterexample to feedback.
 
 A test the gate results list as skipped did not run, so its presence in the \
-diff is not evidence that the outcome happened. If other evidence shows the \
+diff is not evidence that the outcome happened. Skipped tests are found by the \
+wording a gate prints, so a gate that lists none has not shown that every test \
+ran. If other evidence shows the \
 scenario, score it on that. If the skipped test is the only evidence, the \
 scenario does not pass, and your feedback should say that the operator must run \
 it where its guard is open.
@@ -271,12 +273,23 @@ GATE_SECTION_PREAMBLE = (
 #: a cut as a cut rather than as a command that stopped talking.
 GATE_OUTPUT_TAIL_LIMIT = 2 * 1024
 
-#: What a line of a passing gate's output looks like when it reports a skip: a
-#: test runner's `SKIPPED <test>` line, or a `3 skipped` count. Best effort over
-#: whatever a target's gate prints: a runner that says it another way leaves the
-#: section as it was, and nothing is decided on the match.
-_SKIPPED_TEST_RE = re.compile(r"\bSKIPPED\b")
-_SKIP_COUNT_RE = re.compile(r"\b[1-9]\d* skipped\b", re.IGNORECASE)
+#: What a line of a passing gate's output looks like when it reports a skip. The
+#: first names a test: pytest's `SKIPPED`, go's `--- SKIP:`, unittest's
+#: `... skipped`, cargo's `... ignored`, or TAP's `ok 3 # SKIP`. The second gives a
+#: count: `3 skipped`, unittest's `skipped=3`, or cargo's `3 ignored`. Best effort
+#: over whatever a target's gate prints: a runner that says it another way leaves
+#: the section as it was, and `SYSTEM_PROMPT` says that silence proves nothing.
+_SKIPPED_TEST_RE = re.compile(
+    r"\bSKIPPED\b|--- SKIP:|\.\.\. (?:skipped|ignored)\b|^(?:not )?ok\b.*# ?(?i:skip)"
+)
+_SKIP_COUNT_RE = re.compile(
+    r"\b[1-9]\d* skipped\b|\bskipped=[1-9]|^test result:.*\b[1-9]\d* ignored\b",
+    re.IGNORECASE,
+)
+
+#: A terminal colour or style code. Its last letter touches the word it colours,
+#: which would hide `SKIPPED` from both patterns above.
+_TERMINAL_CODE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 #: Characters of one such line the section keeps, so that a single long line
 #: cannot spend the whole of `GATE_OUTPUT_TAIL_LIMIT`.
@@ -576,7 +589,10 @@ def _skip_blocks(output_tail: str, diff_text: str) -> list[str]:
     `GATE_OUTPUT_TAIL_LIMIT` and those are the skips a scenario can rest on. What
     is cut is counted, so a test the list does not name is not taken to have run.
     """
-    lines = [line.strip()[:_SKIP_LINE_LIMIT] for line in output_tail.splitlines()]
+    lines = [
+        line.strip()[:_SKIP_LINE_LIMIT]
+        for line in _TERMINAL_CODE_RE.sub("", output_tail).splitlines()
+    ]
     named = [line for line in lines if _SKIPPED_TEST_RE.search(line)]
     counts = [
         line for line in lines if _SKIP_COUNT_RE.search(line) and line not in named

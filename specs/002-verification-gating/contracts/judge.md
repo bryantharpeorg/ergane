@@ -37,7 +37,8 @@ closest dispatched scenario rather than be relegated only to PASS feedback.
 A test the gate results list as skipped did not run, so it is not evidence that an
 outcome happened. A scenario with other evidence is scored on that evidence; one
 resting only on the skipped test does not pass, and the feedback says the operator
-must run it where its guard is open.
+must run it where its guard is open. Skips are found by the wording a gate prints, so a
+gate that lists none has not shown that every test ran.
 
 Universal safety claims — for example "sanitized", "never", "every" and
 "unchanged" — cover every externally controlled field and every reachable branch
