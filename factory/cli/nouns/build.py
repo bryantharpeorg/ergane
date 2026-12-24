@@ -589,7 +589,8 @@ def render_status(
         lines.append(
             f"{node_id.ljust(id_width)}  {str(node['state']).ljust(state_width)}  "
             f"attempt {node['attempt']}{ladder_token}  {node['branch']}"
-            f"{_routing_token(node)}{_base_token(node, landing_head)}"
+            f"{_routing_token(node)}{_judge_token(node)}"
+            f"{_base_token(node, landing_head)}"
             f"{live_token}{external_token}{_reason_token(node)}"
             f"{_housekeeping_token(node)}{_forge_unavailable_token(node)}"
             f"{_queue_token(node)}{_rerun_token(node)}"
@@ -910,6 +911,28 @@ def _routing_token(node: Mapping[str, Any]) -> str:
     if not persona:
         return ""
     return f"  persona {persona}  model {node.get('model_alias', '')}"
+
+
+#: What both renderers say of an attempt no judge scored: its gates failed
+#: first, it paused on a question, or its agent never started.
+_JUDGE_NOT_RUN = "judge not run"
+
+
+def _judge_token(node: Mapping[str, Any]) -> str:
+    """What the judge answered on the node's newest finished attempt.
+
+    The attempt is named because the newest *finished* one is not the current
+    one while a retry runs: attempt 1's RETRY beside a node on attempt 2 would
+    otherwise read as attempt 2's answer. Absent when nothing is on record,
+    which is a node that has finished no attempt and an older worker's answer.
+    """
+    history = node.get("history")
+    if not history or "judge_outcome" not in history[-1]:
+        return ""
+    newest = history[-1]
+    outcome = newest["judge_outcome"]
+    answer = f"judge {outcome}" if outcome else _JUDGE_NOT_RUN
+    return f"  {answer} (attempt {newest['attempt']})"
 
 
 def _live_agent_token(figure: Mapping[str, Any] | None) -> str:
@@ -1798,10 +1821,16 @@ def render_attempts(epic_id: str, results: Sequence[VerificationResult]) -> str:
                 f"dispatch {seen[node_id]} of {totals[node_id]}  {group.dispatch}"
             )
         for result in group.results:
+            answer = (
+                _JUDGE_NOT_RUN
+                if result.judge is None
+                else f"judge {result.judge.outcome.value}"
+            )
             lines.append(
                 f"{result.node_id.ljust(id_width)}  attempt {result.attempt}  "
                 f"{str(result.form.value).ljust(form_width)}  "
-                f"{result.verdict.value}  {_judge_input_token(result.output_check)}"
+                f"{result.verdict.value}  {answer}  "
+                f"{_judge_input_token(result.output_check)}"
             )
             lines += _contradiction_lines(result)
     return "\n".join(lines)
@@ -3039,8 +3068,8 @@ def add_parser(subparsers: Any) -> None:
         help="what each of an epic's attempts was verified on",
         description=(
             "Read-only. One line per recorded verification: the node, the "
-            "attempt, the verdict, and how much of the diff the judge was "
-            "actually shown — abridged with its numbers, whole, or not "
+            "attempt, the verdict, what the judge answered, and how much of "
+            "the diff it was actually shown — abridged with its numbers, whole, or not "
             "recorded for rows written before the factory measured it. Reads "
             "the evidence store, so it needs no Temporal server: the row "
             "outlives the workflow, and the question is usually asked after "

@@ -85,6 +85,11 @@ operations can still contact GitHub; passing nodes are not enqueued for merge.
 The epic's node table: state, attempt number, branch, PR number, landing state,
 terminal reason, provenance, recovery cycles.
 
+Once a node has finished an attempt, its line also says what the judge answered
+on the newest finished one: `judge PASS (attempt 2)`, or `judge not run
+(attempt 1)` when that attempt never reached the judge. The attempt is named
+because it is the previous one while a retry is running.
+
 Per-node status includes the current `persona` and `model_alias` when available.
 Use the epic's frozen workflow input and recorded dispatch for its runner and
 credential-route provenance; do not infer either from your operator client's
@@ -97,8 +102,9 @@ an on-disk `workgraph.json` is not rewritten by the roadmap and can disagree.
 ### `ergane build attempts <epic-id>`
 
 Read-only, and needs no Temporal server. It reports stored verifications by node,
-attempt and dispatch, including the verdict and the diff check's recorded size
-decision: abridged, whole, or not recorded.
+attempt and dispatch, including the verdict, what the judge answered (or `judge
+not run`), and the diff check's recorded size decision: abridged, whole, or not
+recorded.
 
 The human `judge input` token describes that diff check. Gate evidence also
 uses space in the final judge prompt, so a `whole` token alone does not prove
