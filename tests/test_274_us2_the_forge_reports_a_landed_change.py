@@ -331,7 +331,7 @@ def test_every_new_client_method_issues_the_planned_argv() -> None:
     """Edit that fails this: any other endpoint or flag — the recorded argv
     differs; a method the argv contract cannot call — `_extract_argvs` raises."""
     gh = FakeGh()
-    gh.expect("api", stdout="{}")
+    gh.expect("api", stdout="{}", times=4)
     gh.expect("run", "download", "503")
     client = GhClient(repo=CLONE, runner=gh)
 

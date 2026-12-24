@@ -69,7 +69,8 @@ HEALTHY_JSON = '''{
   "parked": [],
   "max_concurrent_epics": 1,
   "max_concurrent_nodes": 1,
-  "paused": false
+  "paused": false,
+  "held_by": []
 }
 '''
 WEDGED_STDERR = (
@@ -257,9 +258,14 @@ def test_refusal_uses_only_first_line_or_exception_type(
 
 
 @pytest.mark.parametrize("as_json", [False, True])
-def test_healthy_output_is_byte_identical_without_describing_located_run(
+def test_healthy_output_is_byte_identical(
     fake_temporal: Callable[..., FakeTemporalClient], as_json: bool
 ) -> None:
+    """What a healthy run prints has not moved.
+
+    The human view describes the run it quotes, once, to learn whether it is
+    still alive; for a healthy one the answer adds nothing to the page.
+    """
     client = scheduled_floor(fake_temporal)
 
     result = invoke("roadmap", "status", SPECS_ROOT, *(["--json"] if as_json else []))
@@ -268,7 +274,7 @@ def test_healthy_output_is_byte_identical_without_describing_located_run(
     assert result.stdout == (HEALTHY_JSON if as_json else HEALTHY_HUMAN)
     assert result.stderr == ""
     assert client.queried == [(NEWEST_RUN, "roadmap_status")]
-    assert client.described == [BARE_ID]
+    assert client.described == ([BARE_ID] if as_json else [BARE_ID, NEWEST_RUN])
 
 
 @pytest.mark.parametrize("as_json", [False, True])

@@ -655,10 +655,11 @@ class RoadmapWorld:
 
     def _derive_full(self, request) -> Any:
         """Default derive seam: the full pre-delta graph, no git baseline."""
+        from factory.activities.roadmap_activities import spec_text_of
         from factory.workgraph.derive import derive_workgraph
 
         return derive_workgraph(
-            request.spec_text,
+            spec_text_of(request, request.epic_id),
             epic_id=request.epic_id,
             feature=request.feature,
             specs_root=request.specs_root,
@@ -1606,6 +1607,46 @@ async def test_capacity_accounts_for_an_operator_started_epic(
     # of the roadmap's own children in flight at once, because the operator's
     # epic held the other slot the whole time.
     assert in_flight[0] <= 2
+
+
+async def test_a_pass_that_finds_every_slot_taken_names_the_epics_holding_them(
+    env: WorkflowEnvironment, tmp_path: Path
+) -> None:
+    """An epic the roadmap did not start can hold its only slot for a day.
+
+    The run used to end having dispatched nothing, with `running` and `parked`
+    both empty, which reads as a roadmap that had nothing to do.
+    """
+    specs_root = build_corpus(tmp_path, {"001-alpha": dict(state=SpecState.READY)})
+    world = RoadmapWorld(open_epics=lambda: {"epic-042-old"})
+
+    status = await run_to_completion(env, world, str(specs_root))
+
+    assert status.held_by == ["epic-042-old"]
+    assert status.running == []
+    assert status.parked == []
+
+
+@pytest.mark.parametrize(
+    ("state", "bound"),
+    [
+        # A slot is free beside the open epic, so nothing is being kept waiting.
+        (SpecState.READY, 2),
+        # Every slot is taken and nothing wants one.
+        (SpecState.DRAFT, 1),
+    ],
+)
+async def test_a_pass_that_kept_nothing_waiting_names_nobody(
+    env: WorkflowEnvironment, tmp_path: Path, state: SpecState, bound: int
+) -> None:
+    specs_root = build_corpus(tmp_path, {"001-alpha": dict(state=state)})
+    world = RoadmapWorld(open_epics=lambda: {"epic-042-old"})
+
+    status = await run_to_completion(
+        env, world, str(specs_root), max_concurrent_epics=bound
+    )
+
+    assert status.held_by == []
 
 
 # ============================================================================

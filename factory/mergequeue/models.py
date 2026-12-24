@@ -63,9 +63,8 @@ class RequiredCheckFailure:
 class CheckFailure:
     """US2: one failing check's evidence.
 
-    `log_tail` is the last of `gh run view --log-failed` for the run id parsed
-    from `url`; `note` is empty when the tail was fetched, and states why it was
-    not fetched when `log_tail` is empty.
+    `log_tail` is the end of the failed log behind `url`; `note` is empty when the
+    tail was fetched, and states why it was not fetched when `log_tail` is empty.
     """
 
     name: str
@@ -254,7 +253,9 @@ class PrSnapshot:
     #: (FR-010). Defaulted so a pre-spec history deserializes — `__post_init__`.
     in_conflict: bool = False
     #: 069-US1: the head of the branch this proposal is offered against, as the
-    #: forge reports it at this poll. Compared with `Landing.enqueued_base` it
+    #: forge reports it at this poll. On GitHub that is the branch's own head,
+    #: read whenever a rejection is about to be judged (`GhClient.poll_pr`); a PR
+    #: with nothing wrong keeps the base it was opened on. Compared with `Landing.enqueued_base` it
     #: says whether the world moved under the tree the queue was testing. `None`
     #: is "this forge did not say", never "it did not move": an unknown base is
     #: classified as the node's own fault and charged as it always was.
@@ -307,11 +308,12 @@ class PrSnapshot:
             failing_required_checks=failing,
             observed_at=observed_at,
             required_check_failures=failures,
-            # 069-US1: `baseRefOid` is GitHub's spelling of "the head this PR is
-            # offered against, right now". Read here rather than derived, because
-            # the whole point is to compare the base the queue is testing with the
-            # base the node built on, and a value we computed ourselves would be
-            # our opinion of the world rather than the forge's report of it.
+            # 069-US1: `baseRefOid` is the base commit GitHub holds for this PR.
+            # It lags: GitHub refreshes it only when the PR's own head moves, so
+            # it still names the old base after a sibling has landed. `poll_pr`
+            # replaces it with the branch's head where the difference decides
+            # something. Read rather than derived either way, because a value we
+            # computed ourselves would be our opinion of the world.
             base_sha=_nullable_str(payload.get("baseRefOid")),
             merge_commit_sha=_nullable_str(
                 (payload.get("mergeCommit") or {}).get("oid")

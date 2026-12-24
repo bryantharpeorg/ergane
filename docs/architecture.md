@@ -136,7 +136,7 @@ Layout, all under the single `factory` package (D-004):
 | `factory/activities/roadmap_activities.py` | `clone_target` / `derive_spec` / `drift_for_spec` / `preflight_spec` / `onboard_target` / `count_open_epics` — the roadmap's pre-dispatch surface; `derive_spec` reads landed facts and pinned fingerprints inside the activity so workflow code never shells git |
 | `factory/activities/notify_activities.py` | `send_escalation` / `expire_escalation` / `settle_escalation` / `send_question` / `find_ferried_question` plus US4's `record_roadmap_failure` and `reset_roadmap_failures`: the evidence-first notification surface; roadmap failures are recorded before delivery is attempted so a down notifier loses only the message (FR-010). `settle_escalation` (041-US2) is `expire_escalation`'s mirror for the answered direction, so the row settles on the workflow's transition rather than on whichever channel happened to answer (FR-013) |
 | `factory/escalation/workflow.py` | `EscalationWorkflow` (041-US2): one human decision per workflow — ID = correlation id, delivery an activity through the US1 messenger adapter, expiry its own durable timer, answer via 008's `escalation_resolved` signal, result `ANSWERED(resolution, identity) \| EXPIRED`. Startable standalone by a caller with no epic or as a child by one that has; settles its own row on every terminal transition; `escalation_status` query is what `ergane escalations list` reads |
-| `factory/escalation/client.py` | the client side of the above: `mint_correlation_id` / `start_escalation` (the starter mints the id, because a workflow id must exist before `start_workflow`), and `open_escalations`, which enumerates running `EscalationWorkflow`s through Temporal's visibility index and asks each one what it is waiting for — never a store scrape (FR-008) |
+| `factory/escalation/client.py` | the client side of the above: `mint_correlation_id` / `start_escalation` (the starter mints the id, because a workflow id must exist before `start_workflow`), and `open_escalations`, which enumerates running `EscalationWorkflow`s through Temporal's visibility index and asks each one what it is waiting for — never a store scrape (FR-008). `open_questions` enumerates running `QuestionWorkflow`s the same way and joins each to its store row for the text, because that workflow has no query; a question an agent asked in flight has no workflow, so its pending row is listed while its epic runs and its node is still on the attempt that asked |
 | `factory/supervision/alert.py` | 042-US1: the out-of-band alert, and the one page in the system that is *not* an escalation. `StackAlert(service, condition, duration)` → `render_alert` → 041's messenger seam, directly: no Temporal client, no workflow, no row, no expected reply, a local log as its only record. It exists because an alert saying Temporal is down cannot be hosted by Temporal, which is also why 041 FR-002 made that seam a plain library. A failed send is data — logged, complained about on stderr, `exit_code` non-zero — never an exception, because a supervisor that crashes on a failed send has stopped supervising |
 | `factory/supervision/units.py` | 042-US2: the systemd user units, generated rather than shipped, because a static file cannot name the operator's install path. `resolve_layout` → `generated_files` → `install` / `uninstall`, with `ergane worker install` as the noun (`factory/cli/nouns/worker.py`). Carries three lessons from a host outage: `KillMode=control-group` so stopping a unit takes agents and their spawned test servers with it, a slice bounding memory and tasks so a leak cannot take the host, and a bounded restart rate so a flap cannot deepen an OOM storm. The probe's own unit and timer belong to 042-US4 with the probe itself: generated ahead of it they would name a module that does not exist yet, and Python's exit 1 on `ModuleNotFoundError` sits inside the `SuccessExitStatus=0 1` such a unit declares — the timer would read green while supervising nothing. Provenance is a digest recorded at install time, so uninstall removes exactly what it wrote and reports rather than deletes a same-named unit it did not; the in-flight-epic refusal is a read through the roadmap's own capacity query, imported lazily so the probe's import graph stays free of Temporal |
 | `factory/supervision/probe.py` | 042-US4: the timer's process — unit liveness, host memory headroom, reachability, and the orphaned-test-server reap that is the one thing it does which systemd cannot. One `Host` seam carries every reading, which is what lets the 2026-08-11 orphan class be tested against a *string* rather than a seeded population of the processes that killed the host. It reports and never remediates (FR-014, asserted over its own executable source); alerts are edge-triggered under a heartbeat; an alert nobody received exits 2, outside the `SuccessExitStatus=0 1` its unit declares |
@@ -231,6 +231,11 @@ US2:
   depends_on: [US1]
   implements: [FR-005, FR-006, FR-007, FR-008]
 ```
+
+The file `ergane spec derive` writes is a local build output. This repository
+ignores `specs/*/workgraph.json` (D-126), because a copy goes stale when the spec
+changes and names the target repository by a path on the machine that wrote it.
+Derive again rather than looking for one in git.
 
 Derivation is pure and cross-validated against the same criteria parser the verifier
 uses (§2): one node per story, id = lowercased story key, `requirement_keys` = the
@@ -644,7 +649,8 @@ enqueue, then poll-until-terminal:
    --<merge_method>`, the method from `LandingConfig`. A refused enqueue (queue disabled
    mid-flight, the spec edge case) is returned as rejection data, never raised — the
    workflow routes it to escalation.
-6. **`poll_landing`** — one `gh pr view --json …` → `PrSnapshot`, fed to the classifier. The
+6. **`poll_landing`** — one `gh pr view --json …`, plus a GraphQL read when the arm is gone or
+   a check has failed (below), → `PrSnapshot`, fed to the classifier. The
    poll loop runs as a workflow background task (`asyncio.ensure_future`), so two sibling
    nodes can both be enqueued and the queue, not the factory, orders them (US1-S4).
 
@@ -663,7 +669,15 @@ more expensive kind of idle. One cycle:
    persona; a `CONFLICT` (or a sync that conflicts) hands the cycle to the `debugger`
    persona with the conflicted files in the prompt (FR-006). The recovery attempt is an
    ordinary bracketed attempt (fresh key, persona in the alias, D-026) with the queue
-   rejection quoted into a landing-evidence prompt section.
+   rejection quoted into a landing-evidence prompt section. For `CHECKS_FAILED`,
+   `fetch_check_failure` adds each failing check's name, link and log tail, and those of
+   every other failed job in the same run, because a required check is often a job that only
+   sums up the others. When the queue's own build failed under a green head, no check is
+   named, and the evidence is that build's failed jobs. The queue's removal event names the
+   build, so an earlier rejection's log is never quoted for this one. GitHub publishes a log
+   some time after the job ends, and `gh` will not print it before the whole run has ended,
+   so a missing one is asked for again for up to 45 seconds, and the prompt says so if it
+   never comes.
 3. **Re-enqueue on PASS** — salvage, re-render the body, re-push, and re-enqueue the *same*
    PR (`open_landing_pr` reuses it), starting a fresh poll; `recovery_cycles += 1`.
 4. **Exhaustion** — a cycle that fails again, `recovery_cycles >= max_recovery_cycles`, a
@@ -784,6 +798,12 @@ what is wrong and what to change: a private repo, a missing merge queue, a decla
 with no matching required check, or a required check no gate declares. Deterministic only —
 an LLM judge never enters CI (FR-003).
 
+A forge that did not answer (a 5xx, a broken connection, a call that ran out of time) has
+said nothing about the repository, so the activity reads again, up to three more times
+inside its first minute, before it returns a failing profile. That finding then says that
+nothing was judged. A forge that answered with a refusal is believed the first time, and
+the terminal doors read once.
+
 ### 7.1 What keeps concurrent nodes from conflicting
 
 `max_concurrent_nodes > 1` (007) puts several agents on the tree at once. Four
@@ -816,14 +836,35 @@ sufficient:
    was computed against a possibly-stale base and proves little on its own — the
    merge-group build is the real gate.
 
-**What the poll reads about the queue.** GitHub reports a queued PR as
-`autoMergeRequest: null`, open, and clean for its entire ride, and queue membership is
-absent from `gh pr view`'s fields. So for an open PR that is not armed, the poll makes one
-GraphQL read of `isInMergeQueue`, `mergeQueueEntry.state` and the PR's recent queue-removal
-events (258). A removal is classified from its own reason instead of being waited out, and a
-PR that is still queued is left to the merge group's checks (D-128). A merge-group check
-attaches to the `gh-readonly-queue/…` ref and never appears in the PR's own rollup, which is
-why neither the ride nor an operator should read that rollup as the queue's verdict.
+**What `gh pr view` cannot say, and where the poll reads it instead.** GitHub
+reports a queued PR as `autoMergeRequest: null`, open, and clean for its entire
+ride, and it keeps a merge group's failed check on the `gh-readonly-queue/…` ref
+rather than on the PR's head, so an ejected PR looks like one still riding. The
+`baseRefOid` it reports is the base the PR was opened on: GitHub refreshes it
+only when the PR's own head moves, so a sibling landing during the wait does not
+change it. `GhClient.poll_pr` therefore makes a second, GraphQL read of the PR
+when either fact is needed, which is when the PR is open and either has lost its
+auto-merge request or has a failed check. That read answers three questions:
+
+- **Is it still in the queue?** An explicit no, with the latest removal event
+  since the enqueue, is an ejection, and the event's reason routes it (258). An
+  explicit yes leaves the PR to the merge group's checks, even when a check on its
+  own head is red (D-128). A queue that was not asked, or did not answer, is never
+  read as an ejection.
+- **Why was it removed?** `failed_checks` is `CHECKS_FAILED`, `manual` is
+  `DEQUEUED_BY_HUMAN`, and any other reason is quoted to the operator verbatim.
+- **Where is the base branch now?** `baseRef.target.oid` is its head. A
+  `CHECKS_FAILED` on a branch that has moved since the node was built is
+  `BASE_MOVED` and takes the free rebase (069); on one that has not, the node is
+  charged. A genuine defect that coincides with a sibling landing is therefore
+  answered in three steps. It gets the free rebase first. If its checks then fail
+  on a base that has not moved, D-086 archives the branch and reruns the whole
+  node from its first rung, once, and that rerun is not shown the CI log. Only a
+  later rejection is a charged recovery with the log in its prompt.
+  `max_free_rebases` bounds the free rebases and the rerun together.
+
+A read that fails is a failed poll, not an answer: it opens the
+forge-unavailable window and charges nobody.
 
 ## 8. Agents: the adapter seam
 

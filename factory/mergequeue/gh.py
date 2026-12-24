@@ -47,6 +47,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -54,6 +55,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Callable, Protocol, Sequence
 
+from factory.git_safety import safe_git_env
 from factory.mergequeue.models import CheckFailure, PrSnapshot, QueueEvent, _EXECUTION_CONCLUSIONS
 from factory.verify.gates import scrubbed_env
 
@@ -64,11 +66,11 @@ GH_REFUSED = "GH_REFUSED"
 GH_UNAVAILABLE = "GH_UNAVAILABLE"
 
 #: The `gh pr view` field set that `poll_landing` needs — exactly the classifier's
-#: inputs, nothing wider. `baseRefOid` is 069-US1's: the head this PR is offered
-#: against right now, which is what says whether a sibling landed under a tree
-#: the queue was already testing. Without it every rejection reads as the node's
-#: own fault and the free rebase never fires in production, however green the
-#: suite is.
+#: inputs, nothing wider. `baseRefOid` is 069-US1's: the base commit GitHub holds
+#: for this PR. GitHub refreshes it only when the PR's own head moves, so it does
+#: *not* say that a sibling landed while the PR waited; `_QUEUE_PR_QUERY` reads
+#: the branch's head for that, and this value stands in when the forge reports no
+#: branch.
 _VIEW_FIELDS = (
     "state,isDraft,mergedAt,mergeCommit,closedAt,mergeStateStatus,autoMergeRequest,"
     "statusCheckRollup,baseRefOid"
@@ -97,9 +99,13 @@ _REQUIRED_PR_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
   }
 }"""
 
+# What `gh pr view` cannot say about a waiting landing: whether the queue still
+# holds it, why it was removed, and where the base branch is now. `baseRef.target`
+# is the branch's head at this read; `baseRefOid` above is not.
 _QUEUE_PR_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
+      baseRef { target { oid } }
       isInMergeQueue
       mergeQueueEntry { state }
       timelineItems(last: 20, itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT, AUTO_MERGE_DISABLED_EVENT]) {
@@ -124,6 +130,22 @@ _DEQUEUE_PR_MUTATION = """mutation($id: ID!) {
   dequeuePullRequest(input: {id: $id}) { clientMutationId }
 }"""
 
+# The commit the merge queue was testing when it last removed a pull request. The
+# additions are listed beside the removals so that a pull request put back in the
+# queue, whose next removal has not been published, is not read as the last one's.
+_REJECTED_BUILD_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      timelineItems(last: 20, itemTypes: [ADDED_TO_MERGE_QUEUE_EVENT, REMOVED_FROM_MERGE_QUEUE_EVENT]) {
+        nodes {
+          ... on AddedToMergeQueueEvent { createdAt }
+          ... on RemovedFromMergeQueueEvent { createdAt beforeCommit { oid } }
+        }
+      }
+    }
+  }
+}"""
+
 #: The `_VIEW_FIELDS` entries this factory knowingly sends ahead of the oldest
 #: `gh` still in the wild — the ones a sufficiently old binary will not declare.
 #: `baseRefOid` reached `gh pr view` well after the rest of the set, so a host
@@ -139,6 +161,35 @@ _DEQUEUE_PR_MUTATION = """mutation($id: ID!) {
 #: a name here is therefore a claim that the field is real and merely new, and
 #: it is the only way to make the check tolerate its absence.
 _VERSION_SENSITIVE_VIEW_FIELDS = frozenset({"baseRefOid"})
+
+#: How long one `gh` command may run. `gh` sets no limit of its own, and a call
+#: that never returns holds its caller's thread for good. Well inside the two
+#: minutes the workflow allows a landing activity, so the refusal still has
+#: somebody waiting for it.
+GH_TIMEOUT_S = 60
+
+#: The same limit for `gh run download`, the one command that moves files rather
+#: than answers a question. Its caller allows ten minutes.
+GH_DOWNLOAD_TIMEOUT_S = 300
+
+#: What `gh` prints when a request got no answer: a 5xx from the server, the
+#: GraphQL endpoint's own form of one, or a connection that failed or was closed
+#: before the reply. `gh` states no such difference in its exit status, so this
+#: reads its text, and it decides one thing only: whether a read may be asked
+#: again. Text it does not recognise is a refusal, believed at once. No word here
+#: stands alone where a repository's name could supply it: `gh` quotes that too.
+_NO_ANSWER_RE = re.compile(
+    r"\bHTTP 5\d\d\b|Something went wrong while executing your query"
+    r"|error connecting to|\b(?:dial|read|write) tcp\b|no such host"
+    r"|connection re(?:fused|set)|TLS handshake|timed out|i/o timeout"
+    r"|timeout awaiting|Client\.Timeout|context deadline|unexpected EOF|: EOF$"
+    r"|http2: (?:client connection lost|server sent GOAWAY)|stream error: stream ID",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+#: What `gh` prints when the refusal it reports is GitHub's own. Like the pattern
+#: above it decides one thing only, and text it does not recognise changes nothing.
+_FROM_GITHUB_RE = re.compile(r"\bHTTP \d{3}\b|\bGraphQL: ")
 
 #: How much of a refused command's stderr is kept for the escalation to quote.
 _STDERR_TAIL_LIMIT = 2048
@@ -157,12 +208,20 @@ class GhError(RuntimeError):
 
     `kind` is one of the taxonomy constants; `stderr_tail` is the last of what
     `gh` printed, so `GH_REFUSED` is actionable without re-running the command.
+    `unanswered` is true when the request reached no answer at all (an outage, a
+    broken connection, a command that ran out of time), which says nothing about
+    what was asked. It is beside `kind` rather than one of its values because it
+    cuts across them: a `gh` that is not installed is `GH_UNAVAILABLE` and will
+    not be there on a second try either.
     """
 
-    def __init__(self, kind: str, message: str, stderr_tail: str = "") -> None:
+    def __init__(
+        self, kind: str, message: str, stderr_tail: str = "", *, unanswered: bool = False
+    ) -> None:
         super().__init__(message)
         self.kind = kind
         self.stderr_tail = stderr_tail
+        self.unanswered = unanswered
 
 
 @dataclass(frozen=True)
@@ -292,7 +351,13 @@ class GhClient:
         self._run("pr", "merge", str(pr_number), "--auto")
 
     def poll_pr(self, pr_number: int) -> PrSnapshot:
-        """Read the PR, resolving requiredness and an absent arm only as needed."""
+        """Read the PR, resolving requiredness and an absent arm only as needed.
+
+        Two landings need the second reading: one whose arm is gone, which may
+        have been ejected, and one with a failed check, whose cause depends on
+        where the base branch is now. A pull request that is armed and not
+        failing costs one call.
+        """
         payload = self._run_json("pr", "view", str(pr_number), "--json", _VIEW_FIELDS)
         rollup = payload.get("statusCheckRollup") or []
         # Terminal PR facts win without a second provider reading, just as
@@ -303,17 +368,27 @@ class GhClient:
         ):
             payload = self._required_pr_observation(pr_number)
         snapshot = PrSnapshot.from_gh_json(payload, observed_at=_now_utc())
+        unarmed = payload.get("autoMergeRequest") is None
         if (payload.get("state") == "OPEN" and payload.get("mergedAt") is None
-                and payload.get("autoMergeRequest") is None):
-            membership, entry_state, events = self._queue_pr_observation(pr_number)
-            snapshot = replace(snapshot, in_merge_queue=membership,
-                               queue_entry_state=entry_state, queue_removals=events)
+                and (unarmed or snapshot.failing_required_checks)):
+            membership, entry_state, events, base = self._queue_pr_observation(pr_number)
+            snapshot = replace(snapshot, base_sha=base or snapshot.base_sha)
+            if unarmed:
+                # Read only for an absent arm: an armed PR is not in the queue
+                # yet, and "not in the queue" is how an ejection is recognised.
+                snapshot = replace(snapshot, in_merge_queue=membership,
+                                   queue_entry_state=entry_state, queue_removals=events)
         return snapshot
 
     def _queue_pr_observation(
         self, pr_number: int
-    ) -> tuple[bool, str | None, tuple[QueueEvent, ...]]:
-        """One queue read. Partial or malformed evidence is a failed forge read."""
+    ) -> tuple[bool, str | None, tuple[QueueEvent, ...], str | None]:
+        """One queue read: membership, entry state, removals and the base's head.
+
+        Partial or malformed queue evidence is a failed forge read. The base's
+        head is `None` when the forge reports no branch, which leaves the caller
+        with the base `gh pr view` gave it.
+        """
         result = self._run_json(
             "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
             "-F", f"number={pr_number}", "-f", f"query={_QUEUE_PR_QUERY}",
@@ -351,7 +426,8 @@ class GhClient:
                 events.append(QueueEvent(kind, at, reason, code))
         except (KeyError, TypeError, ValueError) as error:
             raise GhError(GH_REFUSED, f"queue observation: {error}") from error
-        return membership, entry_state, tuple(events)
+        base = ((pr.get("baseRef") or {}).get("target") or {}).get("oid")
+        return membership, entry_state, tuple(events), None if base is None else str(base)
 
     def _required_pr_observation(self, pr_number: int) -> dict[str, Any]:
         """Read requiredness without trusting optional rollup entries or stale joins.
@@ -494,7 +570,40 @@ class GhClient:
     def run_failed_log(self, run_id: str) -> str:
         """The failing-step log for one run, bounded to the per-check limit."""
         result = self._run("run", "view", str(run_id), "--log-failed")
-        return _tail(result.stdout, _FAILED_LOG_PER_CHECK_LIMIT)
+        return _failure_tail(result.stdout)
+
+    def job_failed_log(self, job_id: int) -> str:
+        """The same log for one job of a run. A run's own log is every failed
+        job's in turn, so its tail is only ever the last one's.
+
+        `gh` starts every line with the job's name and the step's, and a step
+        without a name of its own is named by its whole command. Both are dropped
+        here, because repeating them can fill the limit by itself. `gh` refuses
+        this log until the job's whole run has ended.
+        """
+        result = self._run("run", "view", "--job", str(job_id), "--log-failed")
+        return _failure_tail(_LOG_LINE_ORIGIN_RE.sub("", result.stdout))
+
+    def rejected_queue_build(self, pr_number: int) -> str | None:
+        """The commit the merge queue was testing when it last removed this PR.
+
+        The queue builds each entry on a commit of its own, and its checks attach
+        there and never to the PR's head. The removal event names that commit,
+        which is what tells this rejection's build from an earlier one's.
+        `None` when the PR's latest queue event is not a removal that names one.
+        """
+        result = self._run_json(
+            "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
+            "-F", f"number={pr_number}", "-f", f"query={_REJECTED_BUILD_QUERY}",
+        )
+        try:
+            nodes = result["data"]["repository"]["pullRequest"]["timelineItems"]["nodes"]
+            latest = max(nodes, key=lambda event: event["createdAt"], default={})
+            return (latest.get("beforeCommit") or {}).get("oid")
+        except (AttributeError, KeyError, TypeError) as error:
+            raise GhError(
+                GH_REFUSED, "queue removal: GraphQL error or invalid response"
+            ) from error
 
     # --- 069-US3 reset cleanup (FR-010) --------------------------------------
 
@@ -552,11 +661,24 @@ class GhClient:
         `isInOrganization` is added here (US2, FR-008) so the wiring precondition
         can decide merge-queue eligibility from owner type and visibility together
         without a second `gh` invocation.
+
+        This is the first command that resolves the remote, so it is where a
+        remote `gh` cannot resolve is refused, with what to do about it. A refusal
+        that came from GitHub is past that: `gh` resolved the remote to ask.
         """
-        payload = self._run_json(
-            "repo", "view", "--json",
-            "nameWithOwner,visibility,isInOrganization,defaultBranchRef"
-        )
+        try:
+            payload = self._run_json(
+                "repo", "view", "--json",
+                "nameWithOwner,visibility,isInOrganization,defaultBranchRef"
+            )
+        except GhError as error:
+            asked = error.unanswered or _FROM_GITHUB_RE.search(error.stderr_tail)
+            remedy = "" if asked else _remote_remedy(self._repo)
+            if error.kind != GH_REFUSED or not remedy:
+                raise
+            raise GhError(
+                error.kind, f"{error}\n{remedy}", f"{error.stderr_tail.rstrip()}\n{remedy}"
+            ) from error
         if not isinstance(payload, dict):
             raise GhError(
                 GH_REFUSED, "gh repo view returned an unexpected JSON shape"
@@ -770,6 +892,7 @@ class GhClient:
             raise GhError(
                 GH_UNAVAILABLE,
                 f"could not run gh {' '.join(args)} in {self._repo}: {exc}",
+                unanswered=isinstance(exc, subprocess.TimeoutExpired),
             ) from exc
         return self._classify(list(args), completed)
 
@@ -798,17 +921,27 @@ class GhClient:
             raise GhError(GH_AUTH, f"gh {args}: not authenticated", tail)
         if "404" in lower or "not found" in lower:
             raise GhError(GH_NOT_FOUND, f"gh {args}: not found", tail)
-        raise GhError(GH_REFUSED, f"gh {args} refused: {tail}", tail)
+        raise GhError(
+            GH_REFUSED, f"gh {args} refused: {tail}", tail,
+            unanswered=_NO_ANSWER_RE.search(stderr) is not None,
+        )
 
     def _subprocess_runner(self, argv: Sequence[str], cwd: str) -> _Completed:
-        """The real runner: spawn `gh` in the target clone with a scrubbed env."""
+        """The real runner: spawn `gh` in the target clone with a scrubbed env.
+
+        A command that outlives its limit is killed and raises
+        `subprocess.TimeoutExpired`, which `_run` reports as `GH_UNAVAILABLE`:
+        the forge did not answer, and nothing is known about the repository.
+        """
         env = scrubbed_env() | {"GIT_TERMINAL_PROMPT": "0"}
+        downloading = tuple(argv[:2]) == ("run", "download")
         completed = subprocess.run(
             ["gh", *argv],
             capture_output=True,
             text=True,
             cwd=cwd,
             env=env,
+            timeout=GH_DOWNLOAD_TIMEOUT_S if downloading else GH_TIMEOUT_S,
         )
         return _Completed(
             stdout=completed.stdout,
@@ -1121,6 +1254,51 @@ def _json_body(payload: dict[str, Any]):
             pass
 
 
+#: The names `gh` knows this forge by in a remote, with nothing configured.
+_GITHUB_HOSTS = frozenset({"github.com", "www.github.com", "ssh.github.com"})
+
+#: The host of a remote URL, in either form git takes: `scheme://[user@]host/`
+#: or `[user@]host:path`. A local path has neither.
+_REMOTE_HOST_RE = re.compile(r"^(?:[\w+.-]+://(?:[^/]*@)?([^/:]+)|(?:[^/:]*@)?([^/:]+):)")
+
+
+def _remote_remedy(repo: str) -> str:
+    """How to make `repo`'s remote readable to `gh`, or `""` when it already is.
+
+    Decided from the remotes as git holds them, before any rewrite, because that
+    is what `gh` reads. Only the host is quoted: a remote URL can carry a
+    credential.
+    """
+    try:
+        listed = subprocess.run(
+            ["git", "-C", repo, "config", "--local", "-z",
+             "--get-regexp", r"^remote\..*\.url$"],
+            capture_output=True,
+            text=True,
+            env=scrubbed_env() | {"GIT_TERMINAL_PROMPT": "0"} | safe_git_env(),
+            timeout=_CAPABILITY_TIMEOUT_S,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    hosts: dict[str, str] = {}
+    for entry in listed.stdout.split("\0"):
+        key, _, url = entry.partition("\n")
+        found = _REMOTE_HOST_RE.match(url)
+        if found is not None:
+            name = key.removeprefix("remote.").removesuffix(".url")
+            hosts[name] = (found[1] or found[2]).lower()
+    if not hosts or _GITHUB_HOSTS & set(hosts.values()):
+        return ""
+    remote = "origin" if "origin" in hosts else next(iter(hosts))
+    return (
+        f"`{remote}` names the host `{hosts[remote]}`. gh reads .git/config itself: it "
+        "ignores url.insteadOf, and it resolves an SSH host alias only through a "
+        "readable ~/.ssh/config, which the engine container does not have. If that "
+        f"host is an alias for github.com, run: git remote set-url {remote} "
+        "https://github.com/<owner>/<repo>.git"
+    )
+
+
 def _entries(payload: Any, key: str) -> list[dict[str, Any]]:
     """The object entries listed under `key` in an Actions listing's payload.
 
@@ -1133,6 +1311,31 @@ def _entries(payload: Any, key: str) -> list[dict[str, Any]]:
     return [entry for entry in listed if isinstance(entry, dict)]
 
 
+#: How the Actions runner marks the end of a failed command in a job's log, then
+#: how it marks any error. The second also marks what an action says went wrong,
+#: such as an upload that found no file because the command before it failed.
+_RUNNER_FAILURE_MARKS = ("##[error]Process completed with exit code", "##[error]")
+
+#: What `gh run view --log-failed` puts before each line: job, tab, step, tab.
+_LOG_LINE_ORIGIN_RE = re.compile(r"^[^\t\n]*\t[^\t\n]*\t", re.MULTILINE)
+
+
+def _failure_tail(log: str) -> str:
+    """The end of a failed log, measured from the failure rather than the end.
+
+    The steps that run after a failure (uploads, clean-up) print more than the
+    limit holds, so a plain tail can hold none of the failure. A log carrying no
+    error mark keeps its plain tail.
+    """
+    failed_at = next(
+        (at for mark in _RUNNER_FAILURE_MARKS if (at := log.rfind(mark)) != -1), -1
+    )
+    if failed_at != -1:
+        end_of_line = log.find("\n", failed_at)
+        log = log if end_of_line == -1 else log[: end_of_line + 1]
+    return _tail(log, _FAILED_LOG_PER_CHECK_LIMIT)
+
+
 def _tail(text: str, limit: int = _STDERR_TAIL_LIMIT) -> str:
     encoded = text.encode("utf-8")
     if len(encoded) <= limit:
@@ -1141,10 +1344,13 @@ def _tail(text: str, limit: int = _STDERR_TAIL_LIMIT) -> str:
     return window.decode("utf-8", errors="ignore")
 
 
-_RUN_ID_RE = __import__("re").compile(r"/actions/runs/(\d+)")
+_RUN_ID_RE = re.compile(r"/actions/runs/(\d+)")
+
+#: The job a check run links to, which is the job that check reports.
+_JOB_ID_RE = re.compile(r"/actions/runs/\d+/job/(\d+)")
 
 #: US2: extract the PR number from the URL `gh pr create` prints on stdout.
-_PR_NUMBER_RE = __import__("re").compile(r"/pull/(\d+)")
+_PR_NUMBER_RE = re.compile(r"/pull/(\d+)")
 
 
 def _parse_run_id(link: str) -> str | None:
@@ -1153,6 +1359,12 @@ def _parse_run_id(link: str) -> str | None:
     if match is None:
         return None
     return match.group(1)
+
+
+def _parse_job_id(link: str) -> int | None:
+    """The job id of a GitHub Actions job link, if it is one."""
+    match = _JOB_ID_RE.search(link)
+    return None if match is None else int(match.group(1))
 
 
 def _pr_number_from_url(url: str) -> int | None:

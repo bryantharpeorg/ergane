@@ -12,7 +12,7 @@ state: landed
 
 **Created**: 2026-07-24
 
-**Status**: Draft
+**Status**: Landed (the frontmatter `state` is the record)
 
 **Input**: Component 1 of the Ergane factory (D-014 attribution mechanics, D-021 pivot):
 attribute every LLM token and dollar to the WorkGraph node that spent it — token

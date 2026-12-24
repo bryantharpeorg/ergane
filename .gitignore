@@ -21,6 +21,12 @@ __pycache__/
 # or `.factory/` rule matched, so one `git add -A` would have committed it.
 .factory-detector/
 
+# Compiled from spec.md by `ergane spec derive`, never authored (D-025, D-126).
+# It names the target repository by a path on this machine, so a committed copy
+# is wrong everywhere else. `workgraph-remainder.json` records and the graphs
+# under tests/fixtures/ are not covered.
+/specs/*/workgraph.json
+
 # Belt and braces ahead of a public release. Every runtime store lives under an
 # ignored root today, so these are latent rather than active — but a stray
 # `foo.db` at the repo root was not covered by anything above, and a secrets

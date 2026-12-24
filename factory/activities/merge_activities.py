@@ -26,6 +26,11 @@ The activities are one landing's life, in the plan's order:
   holds it armed or queued. Best-effort: a failure is reported as data, because
   the proposal may then still land. The name is the one recorded histories use.
 
+Every one of them waits for the forge on a thread (`asyncio.to_thread`), with the
+forge built inside that thread. The forge spawns a subprocess and waits for it,
+and the worker has one event loop: a slow answer taken on that loop stops every
+other activity's heartbeat, including those of agents that are working.
+
 No activity ever removes a branch (FR-008): the branch is the target's to land,
 and this module never issues a branch-removal command — the string the
 structural guard greps for must never appear in its command surface.
@@ -45,14 +50,16 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from dataclasses import dataclass
+import threading
+import time
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Callable
+from typing import Awaitable, Callable
 
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
-from factory.mergequeue.forge import Forge, ForgeError, resolve_forge_for_repo
+from factory.mergequeue.forge import Forge, ForgeError, Proposal, resolve_forge_for_repo
 from factory.mergequeue.messages import pr_title, render_pr_body
 from factory.mergequeue.models import CheckFailure, PrSnapshot, TargetRepoProfile
 from factory.mergequeue.onboard import InitFacts, evaluate_init_facts, evaluate_repo
@@ -354,8 +361,38 @@ _client_factory: Callable[..., Forge] = lambda *, repo_path: resolve_forge_for_r
 )
 
 
+#: How long onboarding waits before each further read of a forge that did not
+#: answer. Every epic start and roadmap dispatch reads the forge here first, so
+#: without these one failed request ends the epic before anything is dispatched.
+ONBOARD_READ_BACKOFF_S = (5, 15, 30)
+
+#: No further read starts later than this into the activity. A forge call that
+#: hangs is ended after a minute, so the last one still finishes inside the two
+#: minutes the workflow allows, and the finding that says what happened is the
+#: activity's answer rather than a bare timeout.
+ONBOARD_LAST_READ_S = 55
+
+#: The clock and the wait those two are measured with, replaceable by a test.
+_onboard_clock: Callable[[], float] = time.monotonic
+_onboard_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
+
+
 def _forge(*, repo_path: str) -> Forge:
     return _client_factory(repo_path=repo_path)
+
+
+#: One lock per proposal, held while its landing is asked for or withdrawn.
+_landing_request_locks: dict[tuple[str, int], threading.Lock] = {}
+
+
+def _landing_request_lock(target_repo: str, pr_number: int) -> threading.Lock:
+    """What makes a withdrawal wait for a request the forge is still answering.
+
+    A kill cancels the workflow's wait for `enqueue_landing`, not the forge call
+    behind it, and asks for the withdrawal at once. Side by side on two threads,
+    the withdrawal could finish first and leave a killed landing armed.
+    """
+    return _landing_request_locks.setdefault((target_repo, pr_number), threading.Lock())
 
 
 def _landing_body_dir() -> Path:
@@ -503,27 +540,19 @@ async def open_landing_pr(request: OpenLandingPrInput) -> OpenLandingPrResult:
             ) from exc
         raise ApplicationError(str(exc), type=PUSH_FAILED) from exc
 
-    forge = _forge(repo_path=request.target_repo)
-
-    existing = forge.find_proposal(request.branch)
-    if existing is not None:
-        return OpenLandingPrResult(
-            number=existing.number,
-            url=existing.url,
-            pushed_sha=pushed_sha,
+    def _find_or_open() -> Proposal:
+        forge = _forge(repo_path=request.target_repo)
+        return forge.find_proposal(request.branch) or forge.open_proposal(
             base=resolved.branch,
-            base_source=resolved.source,
+            head=request.branch,
+            title=request.title,
+            body_file=request.body_file,
         )
 
-    created = forge.open_proposal(
-        base=resolved.branch,
-        head=request.branch,
-        title=request.title,
-        body_file=request.body_file,
-    )
+    proposal = await asyncio.to_thread(_find_or_open)
     return OpenLandingPrResult(
-        number=created.number,
-        url=created.url,
+        number=proposal.number,
+        url=proposal.url,
         pushed_sha=pushed_sha,
         base=resolved.branch,
         base_source=resolved.source,
@@ -540,11 +569,15 @@ async def enqueue_landing(request: EnqueueLandingInput) -> EnqueueResult:
     the spec edge case — comes back as `EnqueueResult(rejected=True, reason=…)`,
     never as a raised crash, so the workflow routes it to escalation.
     """
-    forge = _forge(repo_path=request.target_repo)
+
+    def _request() -> None:
+        with _landing_request_lock(request.target_repo, request.pr_number):
+            _forge(repo_path=request.target_repo).request_landing(
+                request.pr_number, declared_method=request.merge_method
+            )
+
     try:
-        forge.request_landing(
-            request.pr_number, declared_method=request.merge_method
-        )
+        await asyncio.to_thread(_request)
     except ForgeError as exc:
         return EnqueueResult(rejected=True, reason=exc.detail or str(exc))
     return EnqueueResult(rejected=False, reason="")
@@ -553,7 +586,11 @@ async def enqueue_landing(request: EnqueueLandingInput) -> EnqueueResult:
 @activity.defn
 async def poll_landing(request: PollLandingInput) -> PrSnapshot:
     """One observation of the proposal — the classifier's input (FR-009)."""
-    return _forge(repo_path=request.target_repo).observe_proposal(request.pr_number)
+
+    def _observe() -> PrSnapshot:
+        return _forge(repo_path=request.target_repo).observe_proposal(request.pr_number)
+
+    return await asyncio.to_thread(_observe)
 
 
 @activity.defn
@@ -566,11 +603,15 @@ async def disable_auto_merge(request: DisableAutoMergeInput) -> DisableResult:
     the forge's availability, and a landing that could not be withdrawn is a fact
     the workflow surfaces, not a crash it dies on.
     """
-    forge = _forge(repo_path=request.target_repo)
+
+    def _withdraw() -> bool:
+        with _landing_request_lock(request.target_repo, request.pr_number):
+            return _forge(repo_path=request.target_repo).withdraw_landing(
+                request.pr_number, unless_queued=request.unless_queued
+            )
+
     try:
-        still_queued = forge.withdraw_landing(
-            request.pr_number, unless_queued=request.unless_queued
-        )
+        still_queued = await asyncio.to_thread(_withdraw)
     except ForgeError as exc:
         return DisableResult(failed=True, reason=exc.detail or str(exc))
     return DisableResult(failed=False, reason="", still_queued=still_queued)
@@ -648,8 +689,9 @@ async def fetch_check_failure(request: FetchCheckFailureInput) -> tuple[CheckFai
     Runs on a thread via `asyncio.to_thread` so the forge's I/O never blocks the
     worker's event loop (trap 4). How the evidence is gathered was GitHub detail
     living in an activity and is the forge's since US3; what survives here is the
-    promise the workflow depends on — one record per requested name, degraded
-    with the absence stated rather than raised.
+    promise the workflow depends on — at least one record per requested name,
+    degraded with the absence stated rather than raised. A landing the queue
+    rejected on its own build names no check, and its evidence is that build's.
     """
 
     def _fetch() -> tuple[CheckFailure, ...]:
@@ -694,7 +736,22 @@ def onboard_target_repo(
     render the *same* parity findings rather than two implementations that agree
     today. It travels the read-failure path too: a repo with no remote at all is
     precisely the repo whose local findings must still render.
+
+    The forge is read once here. The dispatch gate, `validate_target_repo`, reads
+    again when the forge did not answer; an operator at a terminal can do so
+    themselves.
     """
+    return _read_and_judge(forge, target_repo, init_facts=init_facts)[0]
+
+
+def _read_and_judge(
+    forge: Forge,
+    target_repo: str,
+    *,
+    init_facts: "InitFacts | None" = None,
+) -> tuple[TargetRepoProfile, ForgeError | None]:
+    """One reading of the repository and its verdict, and the forge's refusal if
+    that is what the verdict was made of."""
     manifest_path, _ = resolve_manifest_path(target_repo)
 
     try:
@@ -726,7 +783,7 @@ def onboard_target_repo(
             manifest_error=manifest_error, declared_gates=declared_gates,
             error=error, init_facts=init_facts,
             account_execution=account_execution,
-        )
+        ), error
 
     try:
         policy = forge.landing_policy(repository.default_branch)
@@ -738,7 +795,7 @@ def onboard_target_repo(
             address=repository.address, manifest_error=manifest_error,
             declared_gates=declared_gates, error=error, init_facts=init_facts,
             account_execution=account_execution,
-        )
+        ), error
 
     return evaluate_repo(
         repo=repository.address or target_repo,
@@ -750,7 +807,7 @@ def onboard_target_repo(
         account_execution=account_execution,
         factory_yaml_error=manifest_error,
         init_facts=init_facts,
-    )
+    ), None
 
 
 def _profile_from_forge_failure(
@@ -832,8 +889,47 @@ async def validate_target_repo(request: ValidateTargetRepoInput) -> TargetRepoPr
     """US3's preflight activity: gather facts through the seam and judge (FR-010).
 
     The thin wrapper: resolves the forge through the injectable `_client_factory`
-    seam and hands it to `onboard_target_repo`, which both this activity and the
-    offline CLI share. Tests replace the seam with one over a `FakeGh`; the CLI
-    resolves a forge against the clone the operator points at.
+    seam and hands it to the judgment `onboard_target_repo` makes, which both this
+    activity and the offline CLI share. Tests replace the seam with one over a
+    `FakeGh`; the CLI resolves a forge against the clone the operator points at.
+
+    A failing profile ends the epic, so a forge that did not answer is asked again
+    before one is returned: it said nothing about the repository. A forge that
+    answered with a refusal is believed the first time.
     """
-    return onboard_target_repo(_forge(repo_path=request.target_repo), request.target_repo)
+    began = _onboard_clock()
+    waits = iter(ONBOARD_READ_BACKOFF_S)
+    reads = 0
+    while True:
+        # A fresh forge each time: one may cache the half it did manage to read.
+        profile, refusal = await asyncio.to_thread(
+            lambda: _read_and_judge(
+                _forge(repo_path=request.target_repo), request.target_repo
+            )
+        )
+        reads += 1
+        if refusal is None or not refusal.unanswered:
+            return profile
+        elapsed = _onboard_clock() - began
+        wait = next(waits, None)
+        if wait is None or elapsed + wait > ONBOARD_LAST_READ_S:
+            return _unanswered_profile(profile, refusal, reads=reads, elapsed_s=elapsed)
+        await _onboard_sleep(wait)
+
+
+def _unanswered_profile(
+    profile: TargetRepoProfile, refusal: ForgeError, *, reads: int, elapsed_s: float
+) -> TargetRepoProfile:
+    """`profile` with its read failure stated as the forge's, not the repository's."""
+    detail = (
+        f"the forge did not answer after {reads} read{'' if reads == 1 else 's'} over "
+        f"{elapsed_s:.0f} s; nothing was judged about the repository, start again "
+        f"when it answers ({refusal.kind}: {refusal.detail or refusal})"
+    )
+    return replace(
+        profile,
+        findings=tuple(
+            replace(finding, detail=detail) if finding.check == "repo_read" else finding
+            for finding in profile.findings
+        ),
+    )

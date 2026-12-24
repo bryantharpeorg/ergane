@@ -50,7 +50,7 @@ depends_on_landed: [033-ergane-install, 041-escalation-workflow]
 
 **Created**: 2026-08-13
 
-**Status**: Draft
+**Status**: Landed (the frontmatter `state` is the record)
 
 **Input**: Operator direction from the 2026-08-11 provisioning session —
 Temporal in `managed` mode means "ergane installs a recommended way", and

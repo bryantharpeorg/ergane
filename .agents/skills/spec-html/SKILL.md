@@ -49,7 +49,8 @@ scratch path beside the trio.
 - **The validator's verdict**, with every finding's layer, message, and severity;
   every skipped layer's reason; and the checked sequence. This is
   `factory.spec.validate_spec`, not a second implementation.
-- **Coverage**, computed: FRs with no task, stories against the graph, tasks done.
+- **Coverage**, computed: FRs no task cites and no story implements, stories
+  against the graph, tasks done.
 - **Provenance**, collapsed. The frontmatter comment block is where a spec records
   why it is held, and it is usually the longest thing in the file — worth keeping,
   worth folding away.

@@ -58,7 +58,7 @@ from factory.attestation.rollup import RollupError
 from factory.attestation.spec_rollup import roll_up_spec
 from factory.config import Persona, load_personas, with_target_personas
 from factory.mergequeue.models import TargetRepoProfile
-from factory.roadmap.models import LandedKind, LandedStatus
+from factory.roadmap.models import SPEC_NAME, LandedKind, LandedStatus
 from factory.supervision.worker_readiness import freeze_builder_requirements
 from factory.usage.litellm_client import LiteLLMClient
 from factory.workgraph.derive import DerivationError, Rejection, contention_advice
@@ -323,6 +323,84 @@ def _refresh_to_default(target_repo: str) -> CloneResult:
     return result
 
 
+#: How long the corpus read waits for the remote. The whole read has two minutes,
+#: and a run cannot start without it, so a slow remote has to lose.
+_CORPUS_FETCH_TIMEOUT_S = 30
+
+
+def follow_landing_branch(specs_root: str, target_repo: str) -> None:
+    """Bring the roadmap's own clone up to the landing branch before it is read.
+
+    `clone_target` does this too, but only for a spec that is already being
+    dispatched. The states that decide what to dispatch are read from the same
+    checkout, so on an idle roadmap nothing that landed was ever seen.
+
+    This moves strictly less than that refresh does. It is a fast-forward, made
+    only when the specs root is in `target_repo`'s own checkout, the manifest
+    declared the branch, that branch is checked out, and nothing on it is
+    missing from the remote. Anything else, a git error included, is logged and
+    the checkout is read as it stands: an operator's edit still counts, and no
+    git trouble may cost the run its corpus.
+    """
+    root = Path(specs_root)
+    if not target_repo or not root.resolve().is_relative_to(Path(target_repo).resolve()):
+        return
+    try:
+        reason = _fast_forward(root, Path(target_repo))
+    except Exception as error:
+        reason = str(error)
+    if reason:
+        logger.info("roadmap corpus: %s is read as it stands: %s", root, reason)
+
+
+def _fast_forward(root: Path, repo: Path) -> str:
+    """Fast-forward `repo` to its landing branch, or say why it was left alone."""
+    from factory.workgraph.worktree import (
+        LANDING_BASE_MANIFEST,
+        _commits_behind,
+        _default_branch,
+        _git,
+        resolve_landing_base,
+    )
+
+    # A linked worktree or a submodule sits under the clone and is not the clone.
+    # A root that is not there yet may be what the landing branch is about to add.
+    inside = root if root.exists() else root.parent
+    checkouts = {_git(where, "rev-parse", "--show-toplevel") for where in (inside, repo)}
+    if len(checkouts) != 1:
+        return f"it is not in the checkout at {repo}"
+    base = resolve_landing_base(repo)
+    if base.source != LANDING_BASE_MANIFEST:
+        return f"no landing branch is declared ({base.detail})"
+    checked_out = _default_branch(repo)
+    if checked_out != base.branch:
+        return f"{checked_out} is checked out, not {base.branch}"
+
+    # One branch and no tags: a tag the remote moved fails a whole fetch.
+    _git(
+        repo,
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        "origin",
+        f"refs/heads/{base.branch}",
+        timeout_s=_CORPUS_FETCH_TIMEOUT_S,
+    )
+    remote = f"origin/{base.branch}"
+    behind = _commits_behind(repo, "HEAD", remote)
+    if not behind:
+        return ""
+    if _work_at_risk(repo, base.branch):
+        return f"it is {behind} commit(s) behind {remote} and holds work that is not there"
+    # Git takes an ignored file for one it may replace. It may be the operator's
+    # only copy, so with this option git refuses, as it does for an untracked one.
+    _git(repo, "merge", "--quiet", "--ff-only", "--no-overwrite-ignore", remote)
+    logger.info(
+        "roadmap corpus: moved %s forward %d commit(s) to %s", repo, behind, remote
+    )
+    return ""
+
+
 #: The clone seam — production refreshes a real clone; tests hand back a
 #: scripted result so the activity never spawns git.
 _clone_runner: Callable[[str], CloneResult] = _refresh_to_default
@@ -357,15 +435,30 @@ class DeriveInput:
 
     The deriver is pure and is handed text (FR-011), so the epic id, feature,
     specs root and target repo — the four identity fields — are the caller's.
-    No credential; the spec text is read by the workflow's `read_roadmap`
-    surface, not carried here.
+    No credential. `spec_text` is only set by a roadmap run older than
+    `spec_text_of`, which says how the text is found.
     """
 
-    spec_text: str
     epic_id: str
     feature: str
     specs_root: str
     target_repo: str
+    spec_text: str = ""
+
+
+def spec_text_of(
+    request: DeriveInput | DriftInput | LandedInput, spec_dir: str
+) -> str:
+    """The spec one of these requests is about, read where the files are.
+
+    An activity's input stays in the workflow's history, so a caller names the
+    document instead of sending it. A run started before that still sends its
+    text, and then the text it sent is the one it gets an answer about.
+    """
+    if request.spec_text:
+        return request.spec_text
+    path = Path(request.specs_root) / spec_dir / SPEC_NAME
+    return path.read_text(encoding="utf-8")
 
 
 @activity.defn
@@ -415,6 +508,7 @@ def _derive_from_git(request: DeriveInput) -> WorkGraph:
     from factory.workgraph.contention import contention_messages, declared_contention
     from factory.workgraph.landed import landed_facts
 
+    spec_text = spec_text_of(request, request.epic_id)
     facts = landed_facts(
         request.target_repo,
         request.epic_id,
@@ -429,10 +523,10 @@ def _derive_from_git(request: DeriveInput) -> WorkGraph:
         }
         for story_key, fact in facts.items()
     }
-    contention = declared_contention(request.target_repo, spec_text=request.spec_text)
+    contention = declared_contention(request.target_repo, spec_text=spec_text)
     tasks_text = _tasks_text(request.specs_root, request.epic_id)
     delta = derive_delta(
-        request.spec_text,
+        spec_text,
         baseline=baseline,
         epic_id=request.epic_id,
         feature=request.feature,
@@ -449,7 +543,7 @@ def _derive_from_git(request: DeriveInput) -> WorkGraph:
     if contention.mode is None and tasks_text is not None:
         messages = contention_messages(
             delta.graph,
-            *contention_advice(request.spec_text, delta.graph, tasks_text),
+            *contention_advice(spec_text, delta.graph, tasks_text),
             contention,
         )
         if messages:
@@ -506,7 +600,8 @@ class DriftInput:
 
     target_repo: str
     spec_dir: str
-    spec_text: str
+    spec_text: str = ""
+    specs_root: str = ""
 
 
 #: The drift seam — production computes from git; tests script a boolean so the
@@ -520,7 +615,8 @@ class LandedInput:
 
     target_repo: str
     spec_dir: str
-    spec_text: str
+    spec_text: str = ""
+    specs_root: str = ""
 
 
 #: The landed-read seam — production reads the landing branch; scheduler tests
@@ -551,6 +647,9 @@ def _landed_from_git(request: LandedInput) -> LandedStatus | None:
 
     repo_path = Path(request.target_repo)
     default = landing_branch(repo_path)
+    # Outside the `try`: an unreadable spec is a failure to report, and `None`
+    # below would say only that the history had no answer.
+    spec_text = spec_text_of(request, request.spec_dir)
     try:
         facts = landed_facts(
             request.target_repo,
@@ -560,7 +659,7 @@ def _landed_from_git(request: LandedInput) -> LandedStatus | None:
         )
         declared = tuple(
             requirement.key
-            for requirement in parse_spec(request.spec_text)
+            for requirement in parse_spec(spec_text)
             if requirement.kind is RequirementKind.STORY
         )
     except Exception:
@@ -668,8 +767,9 @@ def _drift_from_git(request: DriftInput) -> bool:
     if not facts:
         return False
 
+    spec_text = spec_text_of(request, request.spec_dir)
     current_by_key = {
-        story_key: fingerprint_for(request.spec_text, story_key)
+        story_key: fingerprint_for(spec_text, story_key)
         for story_key in facts
     }
     for story_key, fact in facts.items():

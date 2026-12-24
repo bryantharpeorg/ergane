@@ -57,6 +57,29 @@ does not migrate workflow history. Do not point two running Temporal servers at
 one file or copy a live SQLite database as an upgrade step. A history migration
 requires a separately planned, quiescent backup/restore and recovery check.
 
+## Remotes: HTTPS to github.com, never an SSH alias
+
+A repository the container builds needs an `origin` that names `github.com` over
+HTTPS. The container has no SSH agent and no `~/.ssh`, so an SSH remote cannot
+authenticate there. A host alias such as `git@github-personal:owner/repo.git`
+fails earlier still: `gh` reads `.git/config` itself, ignores `url.insteadOf`,
+and resolves an alias only through a readable `~/.ssh/config`. On the host, in
+each registered clone:
+
+```bash
+git remote set-url origin https://github.com/<owner>/<repo>.git
+```
+
+`ergane init --check`, `ergane repo onboard` and every epic start refuse such a
+remote on the `repo_read` line and print this command.
+
+The generated project does not deliver a GitHub credential. `~/.config/gh` is not
+mounted, and the factory passes only a fixed list of variables to `gh` and git,
+which does not include `GH_TOKEN` or `GITHUB_TOKEN`: exporting a token into the
+engine does not authenticate its landings. `ergane install --verify` runs
+`gh auth status` with the whole environment, so it can pass where the factory's
+own `gh` is not logged in.
+
 ## Confinement artifacts
 
 Two files define the container's sandbox contract:
@@ -107,6 +130,41 @@ can extend the image with:
 FROM ghcr.io/bryantharpeorg/ergane:X.Y.Z
 RUN apt-get update && apt-get install -y libpq-dev
 ```
+
+**Nothing installed under `HOME` reaches a gate.** Each gate runs with its own
+new, empty `HOME` (a tmpfs), which is gone when the gate ends. So a browser, an
+SDK or a global package that the image build, the agent or an earlier gate put
+there is missing when the gate runs, however often it is installed again. This
+is the same on a native worker. Put it in one of three places instead. A browser
+that Playwright downloads is the example here.
+
+1. **In the image, under `/usr`.** The sandbox shows a gate the image's `/usr`,
+   read-only. Install to `/usr/local/ms-playwright`, and name that path in the
+   gate command too:
+   `PLAYWRIGHT_BROWSERS_PATH=/usr/local/ms-playwright npx playwright test`.
+   An `ENV` line in the Dockerfile is not enough, because a gate is passed only a
+   short, fixed list of the worker's variables.
+2. **In the worktree, git-ignored.** The worktree does reach the gate. Name the
+   path in the gate command here as well. The download is repeated for every new
+   worktree.
+3. **In a directory the target declares under `caches:`.** The sandbox mounts it
+   writable and sets the variable for you, so the gate command stays plain:
+
+```yaml
+version: 1
+runtime: bwrap
+gates:
+  test: npx playwright test
+caches:
+  - path: ~/.cache/ms-playwright
+    env: PLAYWRIGHT_BROWSERS_PATH
+```
+
+A declared cache has three limits. Its path must be under the home directory of
+the user the worker runs as. The directory must already exist there: when it does
+not, the gate still runs, without the cache, and only the worker's log says so.
+And inside the container it lasts only as long as the container, unless you mount
+it.
 
 The tag `X.Y.Z` is always equal to the CLI version; the startup handshake
 refuses to run a mismatched engine and prints both remedies — the exact

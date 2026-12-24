@@ -115,7 +115,11 @@ def conforming_gh(
     required_checks: Iterable[str] = ("test",),
     squash_title: str | None = "PR_TITLE",
 ) -> FakeGh:
-    """A scripted `gh` describing a repo that satisfies the 003 checks."""
+    """A scripted `gh` describing a repo that satisfies the 003 checks.
+
+    Every answer is a standing one: these are facts about a repository, true
+    however many doors read it, and several tests here read it through two.
+    """
     fake = FakeGh()
     fake.expect_json(
         "repo",
@@ -125,11 +129,13 @@ def conforming_gh(
             "visibility": visibility,
             "defaultBranchRef": {"name": branch},
         },
+        times=None,
     )
     fake.expect_json(
         "api",
         f"repos/{owner_repo}",
         payload={"squash_merge_commit_title": squash_title},
+        times=None,
     )
     checks = [{"context": name} for name in required_checks]
     fake.expect_json(
@@ -139,6 +145,7 @@ def conforming_gh(
             {"type": "merge_queue", "parameters": {}},
             {"type": "required_status_checks", "parameters": {"required_status_checks": checks}},
         ],
+        times=None,
     )
     return fake
 

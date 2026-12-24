@@ -102,7 +102,8 @@ so an unattested finished epic silently blocks whatever depended on it.
 ### 3. Answer what the agents ask
 
 ```bash
-uv run ergane build answer <epic>        # pending questions, or answer one
+uv run ergane questions list             # what agents have asked; only reads
+uv run ergane answer <question-id> "<text>"
 uv run ergane escalations list           # what is waiting on a human
 ```
 
@@ -200,6 +201,17 @@ operator wakes up to a decision queue, not a mystery.
 - **A green suite is evidence, not proof.** A fully green run has shipped a
   command that could not start. If a fix matters, prove it by control or
   mutation — break the thing on purpose and watch the test go red.
+  With pytest, what counts as a result:
+  1. Run the exact test ids on the unbroken code first. They must pass, and the
+     count must not be zero.
+  2. Only exit status 1, with the named test reported FAILED, shows the test caught
+     the break. These prove nothing: 2 (a collection error, such as a break that
+     stops the module importing), 4 (test id not found), 5 (nothing collected), and
+     an ERROR in a fixture.
+  3. Clear `__pycache__`, then run each break with `PYTHONDONTWRITEBYTECODE=1`.
+     Otherwise Python can run the old bytecode and the break never happens.
+  4. Restore the code, including files git does not track, and see the same tests
+     pass again.
 - **The merge-group build is the gate.** A pull request's own green check tests
   the branch, not the speculative merge, and those are different trees.
 - **Report what you ran, not what you were told.** An agent's report is a claim.

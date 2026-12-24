@@ -336,12 +336,23 @@ async def _apply(desired: RoadmapSchedule) -> ScheduleStep:
     # overwritten.  The comparison is against the root recorded on the schedule,
     # not the local filesystem — a local-only check cannot see a stranger's repo.
     if live.target_repo != desired.target_repo:
+        remedy = ""
+        if _is_missing_here(live.target_repo):
+            # The disk decides only what is suggested. Whose schedule it is has
+            # been settled above, and nothing here writes to it.
+            slug = desired.schedule_id.removeprefix(SCHEDULE_ID_PREFIX)
+            remedy = (
+                ". That path does not exist on this host: if it is where this "
+                "repository was before it moved, or was on another host, run "
+                f"`ergane repo forget {slug}` and then `ergane init` here to "
+                "make the schedule again"
+            )
         return ScheduleStep(
             FAILED,
             desired.schedule_id,
             f"refused: schedule {desired.schedule_id} is recorded for "
             f"{live.target_repo}, not this repository ({desired.target_repo}); "
-            "another repository already owns this schedule id",
+            f"another repository already owns this schedule id{remedy}",
         )
 
     moved = disagreements(desired, live)
@@ -352,6 +363,18 @@ async def _apply(desired: RoadmapSchedule) -> ScheduleStep:
     return ScheduleStep(
         UPDATED, desired.schedule_id, "reconciled to the manifest — " + "; ".join(moved)
     )
+
+
+def _is_missing_here(path: str) -> bool:
+    """Whether `path` is known not to exist on this host.
+
+    It was recorded by someone else and may be under a directory this user cannot
+    look into. That is not knowing, so it is not missing.
+    """
+    try:
+        return not Path(path).exists()
+    except OSError:
+        return False
 
 
 def read_schedule(schedule_id: str) -> RoadmapSchedule | None:

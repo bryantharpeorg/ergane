@@ -17,7 +17,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from factory.activities.merge_activities import onboard_target_repo
+from factory.mergequeue.gh import (
+    GH_AUTH,
+    GH_NOT_FOUND,
+    GH_REFUSED,
+    GH_UNAVAILABLE,
+    GhError,
+)
 from factory.mergequeue.github_forge import GithubForge
 from factory.mergequeue.models import Finding
 from tests.fake_forge import FakeForge, RepositoryModel
@@ -157,6 +166,8 @@ class GithubRepositoryModel:
     required_checks: tuple[str, ...] = FIXTURE_GATES
     is_in_organization: bool = False
     organization_plan_name: str | None = None
+    organization_plan_refusal: GhError | None = None
+    hosts_a_queue: bool = True
 
     def repo_view(self) -> dict[str, Any]:
         return {
@@ -167,12 +178,16 @@ class GithubRepositoryModel:
         }
 
     def organization_plan(self, owner_repo: str) -> str | None:
+        if self.organization_plan_refusal is not None:
+            raise self.organization_plan_refusal
         return self.organization_plan_name
 
     def merge_settings(self, owner_repo: str) -> dict[str, Any]:
         return {"squash_merge_commit_title": self.squash_merge_commit_title}
 
     def rules_for_branch(self, owner_repo: str, branch: str) -> list[dict[str, Any]]:
+        if not self.hosts_a_queue:
+            return []
         checks = [{"context": c} for c in self.required_checks]
         return [
             {"type": "merge_queue", "parameters": {}},
@@ -232,6 +247,91 @@ def test_private_enterprise_organization_is_merge_queue_eligible(
         True,
         "repo is private in an organization on GitHub Enterprise Cloud",
     )
+
+
+# --- a plan the token cannot read ----------------------------------------------
+#
+# GitHub returns an organization's plan only to its owners. A member's token reads
+# the organization and finds no plan in it, or is refused, and a Free
+# organization's owner reads the literal "free". So an absent plan is unread, not
+# Free, and the queue rule on the landing branch is the fact that decides.
+
+
+def _private_organization(**state: Any) -> GithubRepositoryModel:
+    return GithubRepositoryModel(visibility="PRIVATE", is_in_organization=True, **state)
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [None, GhError(GH_REFUSED, "refused"), GhError(GH_NOT_FOUND, "not found")],
+    ids=["not-returned", "refused", "not-found"],
+)
+def test_a_plan_the_token_cannot_read_is_a_warning_and_the_branch_decides(
+    refusal: GhError | None, tmp_path: Path
+) -> None:
+    repo = build_target_repo(tmp_path / "target")
+    model = _private_organization(organization_plan_refusal=refusal)
+
+    profile = onboard_target_repo(GithubForge(model), str(repo))
+
+    eligibility = profile.findings[0]
+    assert (eligibility.check, eligibility.mark) == ("visibility", "WARN")
+    assert "plan was not returned to this token" in eligibility.detail
+    assert "Enterprise Cloud" in eligibility.detail
+    assert "account_execution" not in {finding.check for finding in profile.findings}
+    assert profile.passed is True, [f for f in profile.findings if f.blocking]
+
+
+def test_an_unread_plan_does_not_admit_a_branch_with_no_queue(tmp_path: Path) -> None:
+    """The control that makes the warning safe: a plan that cannot host a queue
+    leaves no queue rule to read, and that still refuses the repository."""
+    repo = build_target_repo(tmp_path / "target")
+
+    profile = onboard_target_repo(
+        GithubForge(_private_organization(hosts_a_queue=False)), str(repo)
+    )
+
+    assert profile.passed is False
+    blocking = {f.check: f.detail for f in profile.findings if f.blocking}
+    assert "gated_landing" in blocking
+    # A run that never lands ignores that one. This is the one that refuses it.
+    assert "no approved account_execution declaration" in blocking["account_execution"]
+
+
+@pytest.mark.parametrize("plan", ["free", "team"])
+def test_a_plan_that_was_read_and_is_not_enterprise_still_refuses(
+    plan: str, tmp_path: Path
+) -> None:
+    repo = build_target_repo(tmp_path / "target")
+
+    profile = onboard_target_repo(
+        GithubForge(_private_organization(organization_plan_name=plan)), str(repo)
+    )
+
+    assert profile.findings[0] == Finding("visibility", False, D007_REMEDY)
+    assert _failing(profile) == {"visibility", "account_execution"}
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        GhError(GH_AUTH, "nobody is logged in"),
+        GhError(GH_UNAVAILABLE, "no gh here"),
+        GhError(GH_REFUSED, "the server was unavailable", unanswered=True),
+    ],
+    ids=["no-credential", "no-gh", "no-answer"],
+)
+def test_a_plan_read_that_failed_for_another_reason_is_a_failed_read(
+    refusal: GhError, tmp_path: Path
+) -> None:
+    """A forge that did not answer said nothing about this token's rights."""
+    repo = build_target_repo(tmp_path / "target")
+    model = _private_organization(organization_plan_refusal=refusal)
+
+    profile = onboard_target_repo(GithubForge(model), str(repo))
+
+    assert profile.passed is False
+    assert profile.findings[0].check == "repo_read"
 
 
 # --- US2-S3 / FR-006: the judgment names no forge's own configuration ---------

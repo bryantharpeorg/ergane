@@ -1349,8 +1349,12 @@ async def test_fetch_check_failure_returns_per_check_evidence(
             ],
         },
     )
+    fake.expect_json(
+        "api", "repos/{owner}/{repo}/actions/runs/101/jobs?per_page=100",
+        payload={"jobs": [{"id": 202, "name": "test", "conclusion": "failure"}]},
+    )
     fake.expect(
-        "run", "view", "101", "--log-failed",
+        "run", "view", "--job", "202", "--log-failed",
         stdout="FAILED tests/test_calc.py::test_add\nmore\n",
     )
     monkeypatch.setattr(merge_activities, "_client_factory", _client_factory(fake, Path(TARGET)))
@@ -1398,10 +1402,16 @@ async def test_fetch_check_failure_degrades_on_gh_error(
             ],
         },
     )
-    fake.expect(
-        "run", "view", "101", "--log-failed",
-        stderr="gh: HTTP 503", returncode=1,
+    fake.expect_json(
+        "api", "repos/{owner}/{repo}/actions/runs/101/jobs?per_page=100",
+        payload={"jobs": [{"id": 202, "name": "test", "conclusion": "failure"}]},
     )
+    fake.expect(
+        "run", "view", "--job", "202", "--log-failed",
+        stderr="gh: HTTP 503", returncode=1,
+        times=None,  # an outage: every time it is asked, however often that is
+    )
+    monkeypatch.setattr("factory.mergequeue.github_forge.EVIDENCE_WAITS_S", (0, 0))
     monkeypatch.setattr(merge_activities, "_client_factory", _client_factory(fake, Path(TARGET)))
 
     from factory.activities.merge_activities import (

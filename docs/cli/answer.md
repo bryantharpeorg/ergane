@@ -15,8 +15,9 @@ ergane answer <correlation-id> <text> [--as WHO]
 ## When to use this rather than `build answer`
 
 Use `ergane answer` when the question reached you **over a transport** — a chat
-message, a notification — and that delivery quoted a correlation id. You do not
-need to know which epic it came from; the id resolves it.
+message, a notification — and that delivery quoted a correlation id, or when
+[`ergane questions list`](questions.md) printed one. You do not need to know which
+epic it came from; the id resolves it.
 
 Use [`ergane build answer <epic-id>`](build.md) when you are already looking at
 an epic and want to see its pending questions listed.
@@ -43,5 +44,6 @@ answering is cheaper than ignoring.
 
 ## See also
 
+- [`ergane questions list`](questions.md) — every open question, with its id
 - [`ergane build answer`](build.md) — list and answer one epic's questions
 - [`ergane escalations list`](escalations.md) — the fixed-choice channel

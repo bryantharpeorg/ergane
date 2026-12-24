@@ -13,9 +13,11 @@ path into it.
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import Any, AsyncIterator
 
 import pytest
+from temporalio.client import WorkflowFailureError
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import UnsandboxedWorkflowRunner, Worker
 
@@ -30,7 +32,7 @@ from factory.mergequeue.forge import (
     WiringRefused,
     WiringStep,
 )
-from factory.mergequeue.models import CheckFailure, Finding, PrSnapshot
+from factory.mergequeue.models import CheckFailure, Finding, PrSnapshot, Severity
 from factory.workgraph.models import EpicState, NodeState
 from factory.workgraph.workflow import EpicInput, EpicWorkflow
 from factory.escalation.workflow import EscalationWorkflow
@@ -197,6 +199,43 @@ async def test_halting_mode_never_touches_the_forge_seam(
 
     assert status.epic_state == EpicState.COMPLETED
     assert status.nodes["us1"].state == NodeState.PASSED
+
+
+# --- which onboarding findings a halting epic is refused by ---------------------
+
+PLAN_UNREAD = Finding("visibility", False, "the plan was not returned", Severity.WARNING)
+TITLE = Finding("landing_title", False, "a landing takes another title")
+LOCAL = Finding("factory_yaml", False, "manifest failed to load")
+
+
+async def test_a_warning_alone_does_not_refuse_a_halting_epic(
+    env: WorkflowEnvironment,
+) -> None:
+    """The landing finding is ignored here, and what is left refuses nothing."""
+    script = ScriptedWorld(all_passing(), client=env.client)
+    script.onboard_profile = replace(
+        script.onboard_profile, findings=(PLAN_UNREAD, TITLE), passed=False
+    )
+
+    status = await _run_halt_epic_to_result(env, script)
+
+    assert status.nodes["us1"].state == NodeState.PASSED
+
+
+@pytest.mark.parametrize("findings,halting", [
+    ((PLAN_UNREAD, TITLE, LOCAL), True), ((PLAN_UNREAD, TITLE), False),
+], ids=["halting-with-a-local-failure", "landing"])
+async def test_a_warning_beside_a_failure_changes_nothing(
+    findings: tuple[Finding, ...], halting: bool, env: WorkflowEnvironment
+) -> None:
+    script = ScriptedWorld(all_passing(), client=env.client)
+    script.onboard_profile = replace(script.onboard_profile, findings=findings, passed=False)
+
+    with pytest.raises(WorkflowFailureError) as refused:
+        await _run_halt_epic_to_result(env, script, halt_after_pass=halting)
+
+    assert findings[-1].detail in str(refused.value.cause)
+    assert script.attempts == []
 
 
 # --- T018 [US3-S2, FR-014] output states landing was not attempted -------------

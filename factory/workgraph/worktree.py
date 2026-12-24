@@ -1167,6 +1167,43 @@ def _repo_identity(cwd: Path) -> tuple[Path, Path] | None:
     return Path(lines[0]).resolve(), Path(lines[1]).resolve()
 
 
+def checkout_root(path: Path) -> Path | None:
+    """The top of the checkout holding `path`, or `None` when git finds none.
+
+    A linked worktree answers with its own top, which serves every ref operation
+    the clone would: they share one ref store.
+    """
+    identity = _repo_identity(path)
+    return None if identity is None else identity[0]
+
+
+def same_clone(one: Path | str, other: Path | str) -> bool:
+    """Whether two checkouts share one ref store, a clone and its worktrees included.
+
+    A path git finds no repository at is nobody's clone, not even its own.
+    """
+    first, second = _repo_identity(Path(one)), _repo_identity(Path(other))
+    return first is not None and second is not None and first[1] == second[1]
+
+
+def surviving_worktree(
+    target_repo: Path | str,
+    epic_id: str,
+    node_id: str,
+    *,
+    factory_root: Path | str = DEFAULT_FACTORY_ROOT,
+) -> WorktreeOwnership | None:
+    """Who owns the worktree this node left behind, or `None` when it left none.
+
+    `reset` asks before it touches anything: git removes a worktree only from
+    the clone that registered it, and by then the tree's state is committed.
+    """
+    path = worktree_path(factory_root, epic_id, node_id)
+    if not path.is_dir():
+        return None
+    return _worktree_ownership(Path(target_repo), path)
+
+
 def _owning_clone(path: Path, common_dir: Path) -> Path:
     """The clone whose `.git` holds this worktree's registration.
 
@@ -2114,6 +2151,7 @@ def _git(
     *args: str,
     env_extra: dict[str, str] | None = None,
     refusal: Callable[[str], str] | None = None,
+    timeout_s: float = GIT_TIMEOUT_S,
 ) -> str:
     """Run one git command in `cwd`, returning stdout; raise `WorktreeError` on failure.
 
@@ -2142,7 +2180,7 @@ def _git(
             capture_output=True,
             text=True,
             env=env,
-            timeout=GIT_TIMEOUT_S,
+            timeout=timeout_s,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         raise WorktreeError(f"git {' '.join(args)} failed in {cwd}: {exc}") from exc

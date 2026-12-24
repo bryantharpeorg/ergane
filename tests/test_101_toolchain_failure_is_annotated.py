@@ -347,7 +347,8 @@ def test_the_unmatched_detail_is_returned_as_the_same_object() -> None:
     has ever run took this path.
     """
     assert annotate_install_advice(ORDINARY_TAIL) is ORDINARY_TAIL
-    assert annotate_install_advice("") is ""
+    empty = ""
+    assert annotate_install_advice(empty) is empty
     assert matched_install_signature(ORDINARY_TAIL) is None
 
 

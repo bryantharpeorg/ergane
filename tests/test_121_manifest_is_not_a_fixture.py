@@ -469,6 +469,77 @@ def test_a_node_that_commits_a_manifest_edit_is_still_refused(tmp_path: Path) ->
     assert MANIFEST_NAME in refusal, refusal
 
 
+@pytest.fixture
+def node_past_an_operator_edit(tmp_path: Path) -> tuple[Path, Path]:
+    """A node dispatched just after an operator's manifest edit landed.
+
+    The edit is on origin only. Nothing moves a dispatch clone's local landing
+    branch, so it stays on the commit before the edit while `ensure` fetches and
+    pins the node to origin's tip. Returns the node worktree and the clone.
+    """
+    from factory.workgraph import worktree as worktrees
+    from tests.target_repo import DEFAULT_BRANCH, build_target_repo, git
+
+    origin = build_target_repo(tmp_path / "origin", variant="passing")
+    clone = tmp_path / "clone"
+    git(origin, "clone", "--quiet", str(origin), str(clone))
+
+    with (origin / MANIFEST_NAME).open("a", encoding="utf-8") as manifest:
+        manifest.write("# raised by the operator\n")
+    git(origin, "commit", "--quiet", "-a", "-m", "operator: edit the manifest")
+    landed = git(origin, "rev-parse", "HEAD").strip()
+
+    prepared = worktrees.ensure(clone, "121", "us3", factory_root=tmp_path / "runtime")
+    worktree = Path(prepared.path)
+    assert git(worktree, "rev-parse", "HEAD").strip() == landed
+    assert git(clone, "rev-parse", f"refs/heads/{DEFAULT_BRANCH}").strip() != landed
+    return worktree, clone
+
+
+def test_an_operators_landed_edit_is_not_blamed_on_the_node(
+    node_past_an_operator_edit: tuple[Path, Path],
+) -> None:
+    """A node that changed nothing passes, however stale the clone's own branch is."""
+    worktree, clone = node_past_an_operator_edit
+
+    assert _worktree_manifest_is_untouched(worktree, clone) is None
+
+
+@pytest.mark.parametrize("committed", [False, True])
+def test_a_nodes_own_edit_is_refused_in_the_same_stale_clone(
+    node_past_an_operator_edit: tuple[Path, Path], committed: bool
+) -> None:
+    """The control: finding the right base must not excuse a real edit."""
+    from tests.target_repo import git
+
+    worktree, clone = node_past_an_operator_edit
+    base = git(worktree, "rev-parse", "HEAD").strip()
+    with (worktree / MANIFEST_NAME).open("a", encoding="utf-8") as manifest:
+        manifest.write("# raised by the node\n")
+    if committed:
+        git(worktree, "commit", "--quiet", "-a", "-m", "node edits the manifest")
+
+    refusal = _worktree_manifest_is_untouched(worktree, clone)
+    assert refusal is not None
+    assert MANIFEST_NAME in refusal
+    # It names what it compared against, so a reader can tell whose edit it is.
+    assert base[:12] in refusal
+    assert "refs/remotes/origin/main" in refusal
+
+
+def test_a_landing_branch_with_no_ref_at_all_is_a_named_refusal(tmp_path: Path) -> None:
+    """Neither origin's copy nor a local one: refused by name, never waved through."""
+    from factory.workgraph import worktree as worktrees
+    from tests.target_repo import DEFAULT_BRANCH, build_target_repo, git
+
+    repo = build_target_repo(tmp_path / "target", variant="passing")
+    prepared = worktrees.ensure(repo, "121", "us4", factory_root=tmp_path / "runtime")
+    git(repo, "branch", "-m", DEFAULT_BRANCH, "renamed")
+
+    with pytest.raises(worktrees.WorktreeError, match=DEFAULT_BRANCH):
+        _worktree_manifest_is_untouched(Path(prepared.path), repo)
+
+
 def test_this_repositorys_node_worktree_agrees_with_the_landing_branch() -> None:
     """The release gate's operator-approved delta is the sole manifest exception.
 
@@ -486,12 +557,7 @@ def test_this_repositorys_node_worktree_agrees_with_the_landing_branch() -> None
     refusal = _worktree_manifest_is_untouched(REPO_ROOT, REPO_ROOT)
     if refusal is None:
         return
-    base = subprocess.run(
-        ["git", "-C", str(REPO_ROOT), "merge-base", "HEAD", declared.branch],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
+    base, _ = _branch_point(REPO_ROOT, declared.branch)
     committed = subprocess.run(
         ["git", "-C", str(REPO_ROOT), "show", f"{base}:{MANIFEST_NAME}"],
         capture_output=True,
@@ -528,6 +594,44 @@ def test_this_repositorys_node_worktree_agrees_with_the_landing_branch() -> None
     expected = expected.replace('  test: "uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400"\n', '  test: "uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600"\n', 1)
     assert (REPO_ROOT / MANIFEST_NAME).read_text(encoding="utf-8") == expected
     assert refusal is not None and MANIFEST_NAME in refusal
+
+
+def _branch_point(worktree: Path, branch: str) -> tuple[str, str]:
+    """The landing-branch commit `worktree` was cut from, and the ref that says so.
+
+    `ensure` pins a node to origin's landing branch as it has just fetched it,
+    and nothing moves the clone's own branch of that name, so the local ref can
+    lag behind commits the node already contains. Read alone, it blamed a node
+    for an operator's landed edit. A repository with no origin has only the
+    local ref. Where both exist, the later of the two merge bases is the branch
+    point, and origin's wins if neither contains the other.
+
+    Raises `WorktreeError` when neither ref shares a commit with the worktree.
+    """
+    from factory.workgraph.worktree import WorktreeError
+
+    def _git(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["git", "-C", str(worktree), *args], capture_output=True, text=True
+        )
+
+    refs = (f"refs/remotes/origin/{branch}", f"refs/heads/{branch}")
+    points = [
+        (answer.stdout.strip(), ref)
+        for ref in refs
+        if (answer := _git("merge-base", "HEAD", ref)).returncode == 0
+    ]
+    if not points:
+        raise WorktreeError(
+            f"no commit in {worktree} is on {branch}, the landing branch it declares: "
+            f"tried {' and '.join(refs)}"
+        )
+    first, last = points[0], points[-1]
+    if first[0] != last[0]:
+        behind = _git("merge-base", "--is-ancestor", first[0], last[0])
+        if behind.returncode == 0:
+            return last
+    return first
 
 
 def _worktree_manifest_is_untouched(worktree: Path, repo: Path) -> str | None:
@@ -576,7 +680,7 @@ def _worktree_manifest_is_untouched(worktree: Path, repo: Path) -> str | None:
             "from must be readable"
         )
 
-    base = _git("merge-base", "HEAD", declared.branch)
+    base, ref = _branch_point(worktree, declared.branch)
     committed = subprocess.run(
         ["git", "-C", str(repo), "show", f"{base}:{MANIFEST_NAME}"],
         capture_output=True,
@@ -586,14 +690,14 @@ def _worktree_manifest_is_untouched(worktree: Path, repo: Path) -> str | None:
     if committed.returncode != 0:
         raise WorktreeError(
             f"{MANIFEST_NAME} is not in {base}, the commit on "
-            f"{declared.branch} this worktree branched from: {committed.stderr.strip()}"
+            f"{ref} this worktree branched from: {committed.stderr.strip()}"
         )
 
     here = (worktree / MANIFEST_NAME).read_text(encoding="utf-8")
     if here == committed.stdout:
         return None
     return (
-        f"the node worktree's {MANIFEST_NAME} differs from {declared.branch}'s copy "
+        f"the node worktree's {MANIFEST_NAME} differs from {ref}'s copy "
         f"at the commit this worktree was pinned to ({base[:12]}); a dispatched "
         f"node may not edit the manifest — revert it in {worktree / MANIFEST_NAME}"
     )

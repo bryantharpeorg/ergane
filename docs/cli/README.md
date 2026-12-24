@@ -54,6 +54,7 @@ teardown at the end.
 | `status` | what the whole floor is doing right now | [status.md](status.md) |
 | `build` | start, watch and signal an epic | [build.md](build.md) |
 | `escalations` | what is waiting on you | [escalations.md](escalations.md) |
+| `questions` | what agents have asked and nobody has answered | [questions.md](questions.md) |
 | `answer` | answer an operator question by its correlation id | [answer.md](answer.md) |
 | `doctor` | run all registered probes | [doctor.md](doctor.md) |
 | `findings` | manage the findings ledger | [findings.md](findings.md) |
@@ -75,12 +76,14 @@ teardown at the end.
 | Compile a spec into a work graph | `ergane spec derive <spec-dir>` |
 | Validate, derive, review, then dispatch | `ergane build ship <spec-dir>` |
 | What is waiting on me? | `ergane escalations list` |
-| Answer a question an agent asked | `ergane build answer <epic-id>` |
+| What have agents asked? | `ergane questions list` |
+| Answer a question an agent asked | `ergane answer <question-id> "<text>"` |
 | What defects are open? | `ergane findings list` |
 | What did an epic cost? | `ergane usage --by epic` |
 | Is my environment wired correctly? | `ergane env --sources`, `ergane install --verify` |
-| Why did a node fail its verification? | `ergane build attempts <epic-id>` |
-| An epic is gone and the work is not | `ergane build salvage <graph>` |
+| Why did a node fail its verification? | `ergane build why <epic-id>` |
+| What was each of an epic's attempts verified on? | `ergane build attempts <epic-id>` |
+| An epic is gone and the work is not | `ergane build salvage <epic-id>` |
 
 ## Exit codes
 
@@ -106,7 +109,8 @@ JSON is the machine contract and the human view is rendered from the same data.
 Script against the JSON.
 
 **Read-only verbs say so.** `status`, `env`, `usage`, `findings list`,
-`escalations list`, `build salvage`, `build attempts`, `repo list`, and
+`escalations list`, `questions list`, `build salvage`, `build attempts`,
+`build why`, `repo list`, and
 `--check` on `init` and `uninstall` write nothing, signal nothing,
 and create nothing.
 

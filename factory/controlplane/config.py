@@ -38,8 +38,8 @@ KNOWN_LL_MODES = ("gateway", "direct")
 #: name if registered; these two are always available.
 KNOWN_MEMORY_BACKENDS = ("hindsight", "none")
 
-#: Allowed temporal modes (FR-004).  "managed" is recognized as a token but
-#: refused until 042 lands.
+#: Allowed temporal modes (FR-004).  "managed" has Ergane run a local server
+#: under systemd, so it takes no address or namespace (see `_read_temporal`).
 KNOWN_TEMPORAL_MODES = ("external", "managed")
 
 #: Adapters registered for escalation (FR-004).  `telegram` is 008's reference
