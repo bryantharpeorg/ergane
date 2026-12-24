@@ -905,19 +905,25 @@ def landed_story_findings(graph: WorkGraph) -> list[PreflightFinding]:
             )
         ]
 
+    def unchanged(story_key: str) -> tuple[bool, str | None]:
+        """Whether the spec still says what it said at the landing, or why not known."""
+        try:
+            pinned = fingerprint(
+                repo, facts[story_key].commit, graph.feature, story_key
+            ).digest
+            current = fingerprint_for(spec_text, story_key).digest
+        except unreadable as error:
+            return False, str(error)
+        problem = None if pinned is not None else "its spec is not in that commit"
+        return pinned == current, problem
+
     landed: dict[str, str] = {}
     notes: list[PreflightFinding] = []
     for node in graph.nodes:
-        fact = facts.get(node.story_key)
-        if fact is None:
+        if node.story_key not in facts:
             continue
-        where = f"{node.story_key} (landed at {fact.commit[:12]})"
-        try:
-            pinned = fingerprint(repo, fact.commit, graph.feature, node.story_key).digest
-            current = fingerprint_for(spec_text, node.story_key).digest
-            problem = None if pinned is not None else "its spec is not in that commit"
-        except unreadable as error:
-            problem = str(error)
+        where = f"{node.story_key} (landed at {facts[node.story_key].commit[:12]})"
+        same, problem = unchanged(node.story_key)
         if problem is not None:
             notes.append(
                 PreflightFinding(
@@ -926,12 +932,16 @@ def landed_story_findings(graph: WorkGraph) -> list[PreflightFinding]:
                     detail=f"cannot tell whether {where} has changed since: {problem}",
                 )
             )
-        elif pinned == current:
+        elif same:
             landed[node.story_key] = where
     if not landed:
         return notes
 
-    if landed.keys() >= set(_story_keys(parse_spec(spec_text))):
+    # Asked of the whole spec: a graph cut down by hand may leave landed stories out.
+    if all(
+        key in landed or (key in facts and unchanged(key) == (True, None))
+        for key in _story_keys(parse_spec(spec_text))
+    ):
         # A delta would be empty, so naming one sends the operator to a dead end.
         remedy = "Nothing in this spec remains to build."
     else:

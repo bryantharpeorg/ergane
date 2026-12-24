@@ -216,6 +216,19 @@ def test_a_landed_graph_still_points_at_the_stories_it_leaves_out(
     assert "--delta" in result.stderr
 
 
+def test_a_cut_down_graph_names_no_delta_when_the_whole_spec_has_landed(
+    client: RecordingClient, run: Any, repo: Path, tmp_path: Path  # noqa: F811
+) -> None:
+    """The graph holds US1 alone, and the US2 it leaves out is landed as well."""
+    _git(repo, "commit", "--quiet", "--allow-empty", "-m", f"{FEATURE}/us2: US2 (#2)")
+
+    result = run("build", "start", _graph(repo, tmp_path, only="us1"))
+
+    assert result.code == 1, result.stderr
+    assert "Nothing in this spec remains to build." in result.stderr
+    assert "--delta" not in result.stderr
+
+
 @pytest.mark.parametrize("flags", [(), ("--rebuild-landed",)])
 def test_ship_does_not_load_an_older_graph_when_the_delta_is_empty(
     client: RecordingClient, run: Any, repo: Path, flags: tuple[str, ...]  # noqa: F811
