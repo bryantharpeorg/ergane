@@ -124,6 +124,7 @@ def test_historical_event_round_trip_keeps_all_times_distinct(
     assert event.observed_at == OBSERVED_AT
     assert event.ingested_at == INGESTED_AT
     assert event.ingested_at != event.observed_at
+    assert event.refs == ["factory/old.py:1"]
 
 
 def test_duplicate_historical_observation_is_idempotent(
@@ -296,8 +297,8 @@ def test_connect_migrates_a_v1_store(
     finally:
         conn.close()
 
-    assert version == SCHEMA_VERSION == 2
-    assert {"observation_id", "observed_at", "ingested_at"} <= columns
+    assert version == SCHEMA_VERSION == 3
+    assert {"observation_id", "observed_at", "ingested_at", "refs"} <= columns
 
 
 def test_analysis_only_ingest_rehearses_and_never_opens_the_operational_store(

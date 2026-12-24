@@ -7,7 +7,7 @@ The ledger is the factory's memory of what has gone wrong. It is what makes
 evidence a constitutional rule is promoted on.
 
 ```
-ergane findings list    [--db PATH] [--severity SEV] [--status STATUS] [--json]
+ergane findings list    [--db PATH] [--severity SEV] [--status STATUS] [--repo PATH] [--json]
 ergane findings report  [--db PATH] --key KEY --category CAT --severity SEV --summary TEXT [--refs REF] [--notes TEXT] [--source SRC]
 ergane findings report  [--db PATH] --batch FILE
 ergane findings resolve [--db PATH] --key KEY --reason TEXT
@@ -36,7 +36,15 @@ ci/test-suite-pins-the-operator-dial          critical regressed      7 2d
 | `#` | occurrence count — how many times this has been seen |
 | `AGE` | since it was last seen |
 
-Filter with `--severity` and `--status`, and script against `--json`.
+Filter with `--severity`, `--status` and `--repo`, and script against `--json`.
+
+**`--repo PATH` asks which findings were ever reported against a repository.**
+One ledger can serve several target repositories, and a key they share is one
+row whose refs are the latest report's. The filter reads the recurrence trail as
+well, so a class first seen in one repository still lists there after another
+reports it. It matches the `repo:PATH` ref a report carries. The worktree
+detector writes one; a finding filed without one does not match, and neither
+does an observation recorded before the trail kept refs (findings schema 3).
 
 **Count by `status`, not by whether a resolution note exists.** A resolved
 finding keeps its row. Treating every row as live overstates the ledger by a

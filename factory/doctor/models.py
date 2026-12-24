@@ -55,6 +55,9 @@ class FindingEvent:
     observation_id: str | None = None
     observed_at: str | None = None
     ingested_at: str | None = None
+    #: What this one report cited. `None` for an event that observed nothing (a
+    #: promotion, a resolution) and for one recorded before the store kept them.
+    refs: list[str] | None = None
 
 
 @dataclass(frozen=True)

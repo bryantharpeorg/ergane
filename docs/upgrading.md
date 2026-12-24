@@ -279,6 +279,9 @@ A later tag carries more. Commits after 0.9.0 already add these:
   CLI (286).
 - A factory node's diff that touches `operator/bounds.yaml` is refused, in
   every repository Ergane builds (286).
+- The findings store moves to schema 3 the first time a command opens it for
+  writing. Each event then keeps its own refs, and `ergane findings list --repo`
+  reads them. 0.9.0 still opens and writes that store.
 
 ## Known gaps
 

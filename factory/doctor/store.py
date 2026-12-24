@@ -11,13 +11,13 @@ from __future__ import annotations
 import json
 import sqlite3
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Collection, Sequence
 
 from factory.doctor.models import Finding, FindingEvent, HistoricalObservation, Severity, Status
 
 #: Bumping this means the DDL below changed shape and existing stores need a
 #: migration path. Recorded in the database so a reader can tell.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 #: How long a writer waits out another writer's lock before giving up.
 BUSY_TIMEOUT_MS = 5000
@@ -78,7 +78,9 @@ CREATE TABLE IF NOT EXISTS finding_events (
         CHECK (kind IN ('reported', 'promoted', 'resolved', 'regressed')),
     observation_id TEXT,                      -- historical identity, absent on live
     observed_at   TEXT,                       -- historical observation time
-    ingested_at   TEXT                       -- historical ingestion time
+    ingested_at   TEXT,                      -- historical ingestion time
+    refs          TEXT                        -- JSON array: this report's own refs;
+                                              --   NULL when nothing was observed
 );
 
 CREATE INDEX IF NOT EXISTS idx_finding_events_key
@@ -127,7 +129,7 @@ def connect_readonly(path: str | Path) -> sqlite3.Connection:
 
 
 def _bootstrap_schema(conn: sqlite3.Connection) -> None:
-    """Apply the DDL and migrate a v1 store — idempotent across reconnects."""
+    """Apply the DDL and migrate an older store — idempotent across reconnects."""
     tables = {
         row[0]
         for row in conn.execute(
@@ -135,7 +137,7 @@ def _bootstrap_schema(conn: sqlite3.Connection) -> None:
         ).fetchall()
     }
     if "finding_events" in tables:
-        columns = {row[1] for row in conn.execute("PRAGMA table_info(finding_events)")}
+        columns = _event_columns(conn)
         missing = {"observation_id", "observed_at", "ingested_at"} - columns
         for column in sorted(missing):
             conn.execute(f"ALTER TABLE finding_events ADD COLUMN {column} TEXT")
@@ -143,6 +145,13 @@ def _bootstrap_schema(conn: sqlite3.Connection) -> None:
             conn.execute(
                 "UPDATE finding_events SET observed_at = seen_at, ingested_at = seen_at"
             )
+        if "refs" not in columns:
+            # Its own step, never a member of `missing`: that branch stamps
+            # `seen_at` over every event's times, which is right for a v1 store
+            # and would destroy the real ingestion times of a v2 one. Nothing is
+            # filled in here either; what an old event cited was overwritten when
+            # it happened, and NULL says so.
+            _add_event_refs_column(conn)
 
     conn.executescript(_SCHEMA_DDL)
     conn.execute(
@@ -161,6 +170,24 @@ def _bootstrap_schema(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def _event_columns(conn: sqlite3.Connection) -> set[str]:
+    return {row[1] for row in conn.execute("PRAGMA table_info(finding_events)")}
+
+
+def _add_event_refs_column(conn: sqlite3.Connection) -> None:
+    """Add `finding_events.refs`, tolerating another process that got there first.
+
+    The worker and the CLI open one store, so both can read it at version 2 and
+    both can try. Whether the loser may carry on is read from the table, not from
+    the message SQLite refused with.
+    """
+    try:
+        conn.execute("ALTER TABLE finding_events ADD COLUMN refs TEXT")
+    except sqlite3.OperationalError:
+        if "refs" not in _event_columns(conn):
+            raise
+
+
 # --- findings ----------------------------------------------------------------
 
 
@@ -172,6 +199,9 @@ def report(conn: sqlite3.Connection, finding: Finding, *, seen_at: str) -> None:
       refresh summary/refs/notes/source, append a `reported` event.
     - Re-report of a `resolved` key: transition to `regressed`, keep history,
       increment occurrences, refresh evidence, append a `regressed` event.
+
+    The row's refs are the latest report's. The event keeps its own, so a key
+    several repositories report still says which report came from where.
 
     The whole transition is one transaction so a concurrent report cannot
     split the row update from the event append.
@@ -241,6 +271,7 @@ def report(conn: sqlite3.Connection, finding: Finding, *, seen_at: str) -> None:
             kind,
             observed_at=seen_at,
             ingested_at=seen_at,
+            refs=finding.refs,
         )
 
 
@@ -300,6 +331,7 @@ def apply_historical_observation(
             observation_id=observation.observation_id,
             observed_at=observation.observed_at,
             ingested_at=ingested_at,
+            refs=observation.observation.refs,
         )
     return True
 
@@ -344,14 +376,15 @@ def _insert_event(
     observation_id: str | None = None,
     observed_at: str | None = None,
     ingested_at: str | None = None,
+    refs: Sequence[str] | None = None,
 ) -> None:
     conn.execute(
         """
         INSERT INTO finding_events (
             finding_key, seen_at, source, severity, kind,
-            observation_id, observed_at, ingested_at
+            observation_id, observed_at, ingested_at, refs
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             key,
@@ -362,6 +395,7 @@ def _insert_event(
             observation_id,
             observed_at,
             ingested_at,
+            None if refs is None else json.dumps(list(refs)),
         ),
     )
 
@@ -606,11 +640,16 @@ def get_finding(conn: sqlite3.Connection, key: str) -> Finding | None:
 
 
 def list_events(conn: sqlite3.Connection, key: str) -> list[FindingEvent]:
-    """The event history for one finding, oldest first."""
+    """The event history for one finding, oldest first.
+
+    A read-only connection cannot migrate, so a version 2 store reaches this
+    without the refs column. Its events read as carrying none, which is true.
+    """
+    refs_column = "refs" if "refs" in _event_columns(conn) else "NULL"
     rows = conn.execute(
-        """
+        f"""
         SELECT id, finding_key, seen_at, source, severity, kind,
-               observation_id, observed_at, ingested_at
+               observation_id, observed_at, ingested_at, {refs_column}
         FROM finding_events
         WHERE finding_key = ?
         ORDER BY id
@@ -628,9 +667,26 @@ def list_events(conn: sqlite3.Connection, key: str) -> list[FindingEvent]:
             observation_id=row[6],
             observed_at=row[7],
             ingested_at=row[8],
+            refs=None if row[9] is None else json.loads(row[9]),
         )
         for row in rows
     ]
+
+
+def keys_citing(conn: sqlite3.Connection, refs: Collection[str]) -> set[str]:
+    """Every finding one of `refs` was ever cited for, now or in its trail.
+
+    The row alone answers for the latest report only, so a key two repositories
+    share would vanish from the first one's list as soon as the second reported
+    it (`ergane findings list --repo`).
+    """
+    wanted = set(refs)
+    rows = conn.execute(
+        "SELECT key, refs FROM findings "
+        "UNION ALL "
+        "SELECT finding_key, refs FROM finding_events WHERE refs IS NOT NULL"
+    )
+    return {key for key, cited in rows if not wanted.isdisjoint(json.loads(cited))}
 
 
 def _finding_from_row(row: tuple[Any, ...]) -> Finding:

@@ -51,7 +51,9 @@ CREATE TABLE IF NOT EXISTS finding_events (
         CHECK (kind IN ('reported', 'promoted', 'resolved', 'regressed')),
     observation_id TEXT,                      -- historical identity, absent on live
     observed_at   TEXT,                       -- historical observation time
-    ingested_at   TEXT                       -- historical ingestion time
+    ingested_at   TEXT,                      -- historical ingestion time
+    refs          TEXT                        -- JSON array: this report's own refs;
+                                              --   NULL when nothing was observed
 );
 
 CREATE INDEX IF NOT EXISTS idx_finding_events_key
