@@ -1,6 +1,6 @@
 # Codex as Ergane's primary working environment: audit and handoff plan
 
-**Audit date:** 2026-09-09 UTC (2026-09-08 evening in Dallas).
+**Audit date:** 2026-09-09 UTC.
 **Checkout:** `/home/admin/code/ergane`, branch `ergane-buildout`, HEAD `18b83474c6fa`.
 **Mandate:** read-only audit while other agents code; this new Markdown document is the sole requested write.
 **Status:** implementation plan, not an implemented migration or a production-readiness attestation.
@@ -455,4 +455,4 @@ The operator runbook is
 `docs/codex-primary-operator-migration-runbook-2026-09-09.md`; the held amendment
 text is `docs/codex-primary-governance-proposal-2026-09-09.md`; validation and
 independent review outcomes are recorded in
-`docs/codex-primary-spec-review-2026-09-09.md`.
+`docs/archive/codex-primary-spec-review-2026-09-09.md`.

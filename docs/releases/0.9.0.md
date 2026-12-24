@@ -8,8 +8,8 @@ published to PyPI.
 
 ## Install
 
-0.9.0 is not on PyPI. On a host where git can authenticate to the repository,
-for example after `gh auth setup-git`, install it from the release tag:
+0.9.0 is not on PyPI. The repository is public, so installing it from the
+release tag needs no GitHub login:
 
 ```bash
 uv tool install --force "git+https://github.com/bryantharpeorg/ergane@v0.9.0"
