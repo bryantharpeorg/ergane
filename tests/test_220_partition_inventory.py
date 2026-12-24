@@ -12,6 +12,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -492,6 +493,12 @@ def test_collection_timeout_stops_actual_descendant(tmp_path: Path, monkeypatch)
             collect_inventory(suite, ("-q",))
         assert identity.is_file(), "timeout must exercise a started descendant"
         child = int(identity.read_text())
+        # The kill is sent before `collect_inventory` returns, but only the group's
+        # leader is waited for: a busy host can take a moment to end the descendant.
+        # Left alone it would sleep for 30 s, so going within 5 s proves the kill.
+        deadline = time.monotonic() + 5
+        while not process_is_gone(child) and time.monotonic() < deadline:
+            time.sleep(0.01)
         assert process_is_gone(child), "collector left a live child"
     finally:
         if child is None and identity.exists():

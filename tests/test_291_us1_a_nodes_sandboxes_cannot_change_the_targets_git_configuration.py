@@ -257,10 +257,13 @@ def test_sweep_removes_only_links_and_logs_each(repo, tmp_path, caplog):
     folder.mkdir()
     inner = folder / "another-link"
     inner.symlink_to(target)
+    # Object names differ in every run, so any one of these folders may already be real.
+    fan_out = next(path for path in (repo.common / "objects" / f"{n:02x}" for n in range(256))
+                   if not path.exists())
     paths = [repo.own / "COMMIT_EDITMSG", repo.own / "logs/HEAD",
-             repo.common / "logs/refs/heads/factory/node", repo.common / "objects/ab"]
+             repo.common / "logs/refs/heads/factory/node", fan_out]
     for p in paths:
-        plant(p, folder if p.name == "ab" else target)
+        plant(p, folder if p == fan_out else target)
     regular = repo.own / "MERGE_MSG"
     regular.write_bytes(b"keep")
     removed = gates.remove_planted_git_links(repo.worktree, repo.target)
