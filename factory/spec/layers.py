@@ -42,7 +42,7 @@ from factory.config import (
 from factory.doctor.store import connect_readonly, get_finding
 from factory.doctor.triage import _declaration
 from factory.roadmap.models import RoadmapError, _split_frontmatter, read_roadmap
-from factory.verify.criteria import parse_spec
+from factory.verify.criteria import hidden_scenarios, parse_spec
 from factory.verify.models import RequirementKind
 from factory.workgraph.cli import SPEC_NAME
 from factory.workgraph.models import (
@@ -312,6 +312,20 @@ def _check_scenario_coverage(
         # A spec that does not parse is already reported by the work-graph layer;
         # do not double-report here.
         return
+
+    # Before anything is counted: a scenario the parser never reached has no id
+    # to be missing from tasks.md, and the judge is never shown it.
+    for story in hidden_scenarios(spec_text):
+        findings.append(
+            _ValidateFinding(
+                "scenario_coverage",
+                f"{story.story}: {SPEC_NAME}:{story.line} holds a scenario after the "
+                f"list has ended: the story writes {story.written} scenarios and only "
+                f"{story.parsed} would reach the judge. Something at the left margin "
+                "above it ends the list; indent that under the item it belongs to, or "
+                "move it below the last scenario",
+            )
+        )
 
     declared: set[str] = set()
     for requirement in requirements:

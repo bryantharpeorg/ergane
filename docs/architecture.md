@@ -101,14 +101,15 @@ template):
 | token | meaning |
 |---|---|
 | `### User Story <n> - <title> (Priority: P<m>)` | story requirement (level-3); key = `US<n>`; title and priority captured |
-| `**Acceptance Scenarios**:` | introduces the story's numbered scenario list |
-| `<k>. **Given** … **When** … **Then** …` | one acceptance criterion; scenario id `US<n>-S<k>`; the bold **Given/When/Then/And** segments are the steps, captured verbatim in order |
+| `**Acceptance Scenarios**:` | introduces the story's numbered scenario list; the list ends at the first line at the left margin that is not an item |
+| `<k>. **Given** … **When** … **Then** …` | one acceptance criterion; scenario id `US<n>-S<k>`; the bold **Given/When/Then/And** segments are the steps, captured verbatim in order. Everything indented under the item belongs to it: bullets, further paragraphs, a fence |
 | `- **FR-###**: <body>` | functional requirement (bullets under `### Functional Requirements`); key = `FR-###`; body must contain `MUST` or `SHALL` |
 
 Headers match `/^(#{1,6})\s+(.+)$/` with code fences masked. Validation errors name the
 exact offender: a user story with zero acceptance scenarios, an FR without MUST/SHALL, a
 scenario item with no bold keyword steps, duplicate requirement keys, or a requested
-requirement key absent from the spec. Spec Kit has no CLI/JSON emitter — the markdown
+requirement key absent from the spec. A scenario written after its list has ended is
+refused by `ergane spec validate`, because the parser never reaches it. Spec Kit has no CLI/JSON emitter — the markdown
 parser is the sole mechanical path — and Ergane's own `specs/` corpus doubles as
 real-world fixture material (D-024).
 

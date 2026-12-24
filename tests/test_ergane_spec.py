@@ -495,6 +495,79 @@ def test_validate_reports_uncovered_scenario_ids(
     assert "US1-S2" in (result.stdout + result.stderr)
 
 
+def _story_with_a_list(tmp_path: Path, scenario_list: str) -> Path:
+    """A sound trio whose one story carries exactly this scenario list."""
+    spec_dir = tmp_path / "specs" / "001-hidden"
+    spec_dir.mkdir(parents=True)
+    (spec_dir / "spec.md").write_text(
+        "---\nstate: draft\n---\n\n"
+        "## Requirements\n\n- **FR-001**: The system MUST work.\n\n"
+        "### User Story 1 - It works (Priority: P1)\n\nAs an operator, I want it.\n\n"
+        f"**Acceptance Scenarios**:\n\n{scenario_list}\n\n"
+        "## Work Graph\n\n```yaml\nUS1:\n  depends_on: []\n  implements: [FR-001]\n```\n",
+        encoding="utf-8",
+    )
+    (spec_dir / "plan.md").write_text("# Plan\n\nOne store.\n", encoding="utf-8")
+    (spec_dir / "tasks.md").write_text(
+        "# Tasks\n\n## Phase 1: User Story 1\n\n- [ ] T001 [US1] cover US1-S1\n",
+        encoding="utf-8",
+    )
+    return spec_dir
+
+
+@pytest.mark.parametrize(
+    "between",
+    ["Prose at the margin.", "---", "**Then again**:", "```text\nquoted\n```"],
+    ids=["prose", "rule", "label", "fence"],
+)
+def test_validate_refuses_a_scenario_the_parser_cannot_see(
+    run: Callable[..., Run], tmp_path: Path, between: str
+) -> None:
+    """A scenario after the list has ended is one the judge would never grade."""
+    spec_dir = _story_with_a_list(
+        tmp_path,
+        "1. **Given** a, **When** a, **Then** a.\n\n"
+        f"{between}\n\n"
+        "2. **Given** b, **When** b, **Then** b.\n"
+        "3. **Given** c, **When** c, **Then** c.",
+    )
+
+    result = run("spec", "validate", "--json", str(spec_dir))
+
+    assert result.code == 1
+    (finding,) = [
+        item for item in json.loads(result.stdout)["findings"]
+        if item["layer"] == "scenario_coverage"
+    ]
+    assert finding["severity"] == "refusal"
+    line = (spec_dir / "spec.md").read_text(encoding="utf-8").splitlines().index(
+        "2. **Given** b, **When** b, **Then** b."
+    ) + 1
+    assert finding["message"].startswith(f"US1: spec.md:{line} ")
+    assert "3 scenarios" in finding["message"] and "only 1" in finding["message"]
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "**Notes**:\n\n1. Ship it on a Tuesday.\n2. Tell the operator.",
+        "```text\n2. **Given** a quoted template, **When** x, **Then** y.\n```",
+        "   A second paragraph.\n\n2. **Given** b, **When** b, **Then** b. Covers US1-S2.",
+    ],
+    ids=["another-list", "fenced", "parsed"],
+)
+def test_validate_does_not_mistake_other_numbered_lines_for_scenarios(
+    run: Callable[..., Run], tmp_path: Path, tail: str
+) -> None:
+    spec_dir = _story_with_a_list(
+        tmp_path, f"1. **Given** a, **When** a, **Then** a.\n\n{tail}"
+    )
+
+    result = run("spec", "validate", "--json", str(spec_dir))
+
+    assert result.code == 0, result.stdout
+
+
 def test_validate_scenario_coverage_passes_when_all_referenced(
     run: Callable[..., Run], tmp_path: Path
 ) -> None:

@@ -51,6 +51,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Sequence
@@ -265,7 +266,9 @@ def _parse_story(
         )
 
     scenarios = [
-        _parse_scenario(key, position, item_start, lines[item_start:item_end])
+        _parse_scenario(
+            key, position, item_start, lines[item_start:item_end], in_code[item_start:item_end]
+        )
         for position, (item_start, item_end) in enumerate(items, start=1)
     ]
     return Requirement(
@@ -322,9 +325,9 @@ def _collect_items(
 ) -> list[tuple[int, int]]:
     """Half-open spans of the numbered items in one scenario list.
 
-    The list ends at the first non-blank line that is neither an item nor a
-    continuation of one — a `---`, the next label, a fence. Blank lines between
-    items do not end it, because specs are written both ways.
+    The list ends at the first non-blank line at the left margin that is not an
+    item — a `---`, the next label, a fence, prose. Blank lines end nothing,
+    neither between items nor inside one, because specs are written both ways.
     """
     items: list[tuple[int, int]] = []
     index = start
@@ -336,34 +339,122 @@ def _collect_items(
             continue
         if not _ITEM_RE.match(lines[index]):
             break
-        item_end = index + 1
-        while (
-            item_end < end
-            and not in_code[item_end]
-            and lines[item_end].strip()
-            and lines[item_end][:1].isspace()
-        ):
-            item_end += 1
+        item_end = _item_end(lines, index, end)
         items.append((index, item_end))
         index = item_end
     return items
 
 
+def _item_end(lines: Sequence[str], start: int, end: int) -> int:
+    """Where the item opened at `start` stops: past its last indented line.
+
+    An item holds everything indented under it, as Markdown reads it: bullets, a
+    second paragraph after a blank line, a fence. Ending it at the first blank
+    line dropped that paragraph from the criterion and, because the paragraph is
+    not an item, ended the list there too — so every later scenario was missing
+    from what the judge graded, and the story could pass without them.
+    """
+    item_end = start + 1
+    for index in range(start + 1, end):
+        if not lines[index].strip():
+            continue
+        if not lines[index][:1].isspace():
+            break
+        item_end = index + 1
+    return item_end
+
+
+@dataclass(frozen=True)
+class HiddenScenarios:
+    """One story whose list ended while scenarios were still to come."""
+
+    story: str
+    #: 1-indexed line of the first scenario nobody will read.
+    line: int
+    written: int
+    parsed: int
+
+
+def hidden_scenarios(text: str) -> list[HiddenScenarios]:
+    """Stories that write more scenarios than `parse_spec` reads from them.
+
+    Reported here rather than raised by `parse_spec`: that is also how landed
+    specs, status and the roadmap are read, and none of those may start failing
+    on a document they have already accepted. Validation is where an author can
+    still act on it.
+
+    A numbered line after the list counts when it states a step, or when it
+    carries the list's numbering on. A second list of something else, under its
+    own label and starting again at 1, is not a scenario anyone lost.
+    """
+    lines = text.splitlines()
+    in_code = mask_fences(lines)
+    hidden: list[HiddenScenarios] = []
+    index = 0
+    while index < len(lines):
+        header = None if in_code[index] else HEADER_RE.match(lines[index])
+        story = header and _STORY_RE.match(header.group(2))
+        if not header or not story:
+            index += 1
+            continue
+        end = section_end(lines, in_code, index, level=len(header.group(1)))
+        marker = _find_scenarios_marker(lines, in_code, index, end)
+        items = [] if marker is None else _collect_items(lines, in_code, marker + 1, end)
+        if items:
+            last_start, last_end = items[-1]
+            later = {
+                number: item
+                for number in range(last_end, end)
+                if not in_code[number] and (item := _ITEM_RE.match(lines[number]))
+            }
+            last = _ITEM_RE.match(lines[last_start])
+            carries_on = bool(
+                later and last
+                and int(next(iter(later.values())).group(1)) == int(last.group(1)) + 1
+            )
+            missed = [
+                number for number in later
+                if carries_on
+                or _STEP_RE.search("\n".join(lines[number : _item_end(lines, number, end)]))
+            ]
+            if missed:
+                hidden.append(
+                    HiddenScenarios(
+                        story=f"US{story.group(1)}",
+                        line=missed[0] + 1,
+                        written=len(items) + len(missed),
+                        parsed=len(items),
+                    )
+                )
+        index = end
+    return hidden
+
+
 def _parse_scenario(
-    story_key: str, position: int, start: int, item_lines: Sequence[str]
+    story_key: str,
+    position: int,
+    start: int,
+    item_lines: Sequence[str],
+    in_code: Sequence[bool],
 ) -> Scenario:
     scenario_id = f"{story_key}-S{position}"
     raw_text = "\n".join(item_lines)
 
     head = _ITEM_RE.match(item_lines[0])
     assert head is not None  # _collect_items only yields matching lines
-    unwrapped = " ".join(
-        part
-        for part in [head.group(2).strip(), *(line.strip() for line in item_lines[1:])]
+    parts = [
+        (part, fenced)
+        for part, fenced in zip(
+            [head.group(2).strip(), *(line.strip() for line in item_lines[1:])], in_code
+        )
         if part
-    )
+    ]
+    unwrapped = " ".join(part for part, _fenced in parts)
 
-    boundaries = [match.start() for match in _STEP_RE.finditer(unwrapped)]
+    # A keyword quoted inside a fence is text about a step: it is read as blank
+    # here, at the same width, so the offsets still index `unwrapped`.
+    readable = " ".join(" " * len(part) if fenced else part for part, fenced in parts)
+    boundaries = [match.start() for match in _STEP_RE.finditer(readable)]
     if not boundaries:
         raise CriteriaParseError(
             scenario_id,
