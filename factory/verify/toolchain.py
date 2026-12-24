@@ -280,6 +280,11 @@ def system_tree_argv(root: Path | str = Path("/")) -> list[str]:
       one. A path that is neither raises `SystemTreeError`, naming it and what
       was found, while the argv is still a list.
 
+    `/opt` is left out on purpose, although an extended image may keep an SDK
+    there. In the container it holds the factory's own tree and CLI, which no
+    builder is given (D-081), and a directory shown to one boundary is shown to
+    both. An add-on goes under `/usr` (docs/container.md).
+
     `/usr` itself is the one requirement: it must exist and be a directory, or
     there is no system tree to build and no defensible guess to make.
     """

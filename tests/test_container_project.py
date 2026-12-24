@@ -12,6 +12,8 @@ import importlib.metadata
 import inspect
 import json
 import os
+import re
+import shlex
 import tomllib
 from pathlib import Path
 
@@ -322,6 +324,36 @@ def test_the_pins_are_what_stops_the_packaged_example_registry(
     assert not any(is_example_alias(p.model) for p in personas.values() if p.model)
 
 
+def test_the_guide_opens_the_engines_home_before_it_stores_a_login_there(
+    host: _Host,
+) -> None:
+    """`HOME` in the engine is the operator's, and no mount supplies it.
+
+    Docker then makes it, and `.config`, as root: the directories in which `gh`
+    and git keep a login. The engine's own user cannot write to either, so a
+    guide that starts at the login is refused at every step.
+    """
+    project = _project(host)
+    home = Path(_env_map(project)["HOME"])
+    for directory in (home, home / ".config"):
+        assert not [m for m in project.mounts if directory.is_relative_to(m.target)]
+        assert [m for m in project.mounts if Path(m.target).is_relative_to(directory)]
+
+    guide = (REPO_ROOT / "docs" / "container.md").read_text(encoding="utf-8")
+    section = guide.partition("\n## Remotes: ")[2].partition("\n## ")[0]
+    commands = re.findall(r"^docker compose exec .*$", section, re.MULTILINE)
+    opened, login, setup = [shlex.split(command) for command in commands]
+
+    # The shell that expands `$HOME` has to be the engine's, not the operator's.
+    assert opened[3:-1] == ["-u", "root", cp.SERVICE_NAME, "sh", "-c"]
+    assert opened[-1].endswith('chmod 1777 "$HOME" "$HOME/.config"')
+    # The login and git's use of it belong to the user the engine runs as.
+    for command in (login, setup):
+        assert command[3:5] == ["-T", cp.SERVICE_NAME]
+    assert " ".join(login).endswith("--with-token < token.txt")
+    assert setup[5:] == ["gh", "auth", "setup-git"]
+
+
 # --- T013 [US2-S1] R6: the engine's own database, under the state root ---
 
 
@@ -491,7 +523,11 @@ def test_the_wheel_mapping_exists_in_pyproject() -> None:
     """A dropped force-include fails here, not at an operator's first install."""
     data = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     table = data["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
-    for artifact in (cp.SECCOMP_ARTIFACT, cp.APPARMOR_ARTIFACT):
+    # The third is the host's, not the engine container's: `install --verify`
+    # tells the operator to load it, and a wheel has no checkout to load it from.
+    for artifact in (
+        cp.SECCOMP_ARTIFACT, cp.APPARMOR_ARTIFACT, "ergane-bwrap.apparmor",
+    ):
         assert table[f"container/{artifact}"] == f"factory/container/{artifact}"
 
 

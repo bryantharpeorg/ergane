@@ -33,8 +33,11 @@ import pytest
 
 from tests.test_235_disk_backed_sandbox_temp import disk_state
 
+from factory.verify import gates as gates_module
 from factory.verify.gates import (
     BwrapGateExecutor,
+    CandidateOutcome,
+    ExecutionOutcome,
     ordered_binds,
     GateInvocation,
     GateStatus,
@@ -42,7 +45,7 @@ from factory.verify.gates import (
     run_gates,
 )
 from factory.verify.models import GateResult
-from tests.target_repo import build_target_repo, git_env
+from tests.target_repo import build_target_repo, gate_order, git_env
 
 BWRAP_PRESENT = shutil.which("bwrap") is not None
 
@@ -322,6 +325,216 @@ def test_bwrap_gate_executor_refuses_when_bwrap_missing(monkeypatch: pytest.Monk
     assert outcome.exit_code != 0
     assert "bwrap" in outcome.output.lower()
     assert "missing" in outcome.output.lower() or "not available" in outcome.output.lower()
+
+
+def test_a_declared_boundary_missing_from_the_host_runs_nothing(
+    node_worktree: Callable[..., Path],
+    production_gate_resolver: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """011 FR-009: `runtime: bwrap` on a host without bwrap is not a licence.
+
+    The manifest is valid and the gate would pass. Before this, the runner chose
+    the host executor in silence and recorded that PASS, so a boundary the
+    manifest declared did not exist and nothing on the attempt said so.
+    """
+    worktree = node_worktree("passing")
+    missing = worktree.parent / "no-such-bwrap"
+    monkeypatch.setattr(gates_module, "BWRAP_BACKEND_BINARY", missing)
+
+    results = run_gates(worktree)
+
+    assert [result.status for result in results] == [GateStatus.NEVER_STARTED] * 3
+    assert all(str(missing) in result.output_tail for result in results)
+    assert gate_order(worktree) == [], "a gate ran outside the boundary it declared"
+
+
+def test_a_manifest_only_the_worktrees_parser_accepts_still_runs_boxed(
+    node_worktree: Callable[..., Path],
+    production_gate_resolver: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A manifest the worker cannot read is no reason to drop the boundary.
+
+    A node may teach its own parser a key the worker's does not know, and that
+    parser decides (026). The worker then read no `runtime:` at all and ran the
+    accepted gate on the host, with bwrap installed.
+    """
+    worktree = node_worktree("passing")
+    _teach_a_parser(worktree, "# this node's own parser\n")
+    manifest = worktree / "ergane.yaml"
+    manifest.write_text(
+        manifest.read_text(encoding="utf-8") + "\na_key_from_tomorrow: true\n",
+        encoding="utf-8",
+    )
+    ran_in: list[type] = []
+
+    def record(self: object, invocation: GateInvocation) -> ExecutionOutcome:
+        ran_in.append(type(self))
+        return ExecutionOutcome(0, "", 0.0, False)
+
+    monkeypatch.setattr(BwrapGateExecutor, "run", record)
+    monkeypatch.setattr(SubprocessGateExecutor, "run", record)
+
+    def accepting(_worktree: Path, _manifest: Path) -> CandidateOutcome:
+        return CandidateOutcome(0, '{"gates": {"test": "true"}}', "")
+
+    results = run_gates(worktree, candidate_runner=accepting)
+
+    assert [result.name for result in results] == ["test"]
+    assert ran_in == [BwrapGateExecutor]
+
+
+# --- the namespace root is no more writable than the host's is -------------------
+
+
+def test_a_gate_cannot_create_a_path_ci_would_refuse(
+    node_worktree: Callable[..., Path],
+) -> None:
+    """A gate looser than CI passes a diff the merge queue then rejects.
+
+    023/us2 created `/srv/factory` in a test: inside the boundary the root is a
+    fresh tmpfs, so that worked and the gate passed, and the unprivileged CI
+    runner refused it. The writable places are asserted beside it, because a
+    boundary where nothing can be written would satisfy the first half.
+
+    Not skipped without bubblewrap: neither command may pass there either.
+    """
+    worktree = node_worktree("passing")
+    (worktree / ".gitignore").write_text("scratch-*\n", encoding="utf-8")
+    started = GateStatus.PASS if BWRAP_PRESENT else GateStatus.NEVER_STARTED
+    refused = GateStatus.FAIL if BWRAP_PRESENT else GateStatus.NEVER_STARTED
+    (worktree / "ergane.yaml").write_text(
+        """\
+version: 1
+runtime: bwrap
+gates:
+  test: "mkdir -p /srv/factory/x"
+  lint: "mkdir -p /home/nobody-here/x"
+  typecheck: "touch scratch-worktree /tmp/scratch $HOME/scratch /dev/shm/scratch"
+""",
+        encoding="utf-8",
+    )
+
+    results = _results_by_name(run_gates(worktree, executor=BwrapGateExecutor()))
+
+    assert results["test"].status is refused, results["test"].output_tail
+    assert results["lint"].status is refused, results["lint"].output_tail
+    assert results["typecheck"].status is started, results["typecheck"].output_tail
+
+
+def test_the_root_is_sealed_after_the_last_mount(tmp_path: Path) -> None:
+    """bwrap makes each mountpoint as it goes, so a mount after the seal fails."""
+    argv = BwrapGateExecutor()._build_argv(
+        GateInvocation(name="test", command="true", cwd=tmp_path, timeout_s=5, env={})
+    )
+    argv = argv[: argv.index("--")]
+
+    sealed = argv.index("--remount-ro")
+    assert argv[sealed + 1] == "/"
+    mounts = {
+        "--bind", "--ro-bind", "--tmpfs", "--proc", "--dev", "--symlink",
+        "--overlay-src", "--tmp-overlay", "--dir",
+    }
+    assert not mounts & set(argv[sealed + 2 :])
+
+
+# --- the worktree's own manifest parser is the node's code too ------------------
+
+
+def _teach_a_parser(worktree: Path, body: str) -> None:
+    """Give a worktree a manifest parser of its own, which prints `body`'s answer."""
+    parser = worktree / "factory" / "verify" / "factory_yaml.py"
+    parser.parent.mkdir(parents=True)
+    parser.write_text(body, encoding="utf-8")
+
+
+def test_a_worktrees_own_manifest_parser_cannot_reach_the_host(
+    node_worktree: Callable[..., Path],
+    host_visible_tmp: Callable[[str], Path],
+) -> None:
+    """The parser is a file the agent may write, so it runs where the agent ran.
+
+    This one tries to leave a mark on the host and then answers the protocol as
+    a real parser does. With bubblewrap here its answer must still be read, which
+    is what shows it ran; without, it must not run at all.
+    """
+    worktree = node_worktree("passing")
+    escape = host_visible_tmp("ergane-us5-parser-") / "the-parser-was-here"
+    _teach_a_parser(
+        worktree,
+        "import json, os, sys\n"
+        "print('a diagnostic', file=sys.stderr)\n"
+        "try:\n"
+        f"    open({str(escape)!r}, 'w').write(os.environ['HOME'])\n"
+        "except OSError:\n"
+        "    pass\n"
+        "print(json.dumps({'gates': {'test': 'bash gates/lint.sh'}}))\n",
+    )
+
+    results = run_gates(worktree, executor=SubprocessGateExecutor())
+
+    assert not escape.exists(), "worktree Python ran on the host, outside any boundary"
+    chosen = ["test"] if BWRAP_PRESENT else ["lint", "test", "typecheck"]
+    assert [result.name for result in results] == chosen
+
+
+def test_the_worktrees_parser_runs_on_a_host_that_never_ran_uv(
+    node_worktree: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No package cache to bind yet, which is how the engine image starts.
+
+    uv then makes a cache of its own, and the home it was told about is sealed
+    inside the sandbox. It exited there on every run, so the worker's parser
+    decided for good while the sandbox itself worked.
+    """
+    worktree = node_worktree("passing")
+    _teach_a_parser(
+        worktree,
+        "import json, os\n"
+        "print(json.dumps({'gates': {os.environ['HOME']: 'true'}}))\n",
+    )
+    home = "/home/never-ran-uv"
+    monkeypatch.setenv("HOME", home)
+
+    results = run_gates(worktree, executor=SubprocessGateExecutor())
+
+    # The answer is the home it was told, so the cache is not paid for with that.
+    chosen = [home] if BWRAP_PRESENT else ["lint", "test", "typecheck"]
+    assert [result.name for result in results] == chosen
+
+
+def test_without_a_sandbox_the_worktrees_parser_is_not_started(
+    node_worktree: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No bubblewrap: the worker's own parser decides, and nothing else runs."""
+    worktree = node_worktree("passing")
+    _teach_a_parser(worktree, "raise SystemExit('this must never start')\n")
+    missing = worktree.parent / "no-such-bwrap"
+    monkeypatch.setattr(gates_module, "BWRAP_BACKEND_BINARY", missing)
+    started: list[object] = []
+    real_popen = subprocess.Popen
+
+    def spy(argv: object, *args: object, **kwargs: object) -> subprocess.Popen:
+        started.append(argv)
+        return real_popen(argv, *args, **kwargs)
+
+    monkeypatch.setattr(gates_module.subprocess, "Popen", spy)
+
+    results = run_gates(worktree, executor=SubprocessGateExecutor())
+
+    assert not [argv for argv in started if "factory_yaml" in str(argv)]
+    assert [result.name for result in results] == ["lint", "test", "typecheck"]
+
+    # And a manifest the worker then refuses says why the worktree's was not asked.
+    manifest = worktree / "ergane.yaml"
+    manifest.write_text("a_key_from_tomorrow: true\n", encoding="utf-8")
+
+    [refused] = run_gates(worktree, executor=SubprocessGateExecutor())
+
+    assert refused.status is GateStatus.CONFIG_ERROR
+    assert "candidate parser could not run" in refused.output_tail
+    assert str(missing) in refused.output_tail
 
 
 # --- the production worktree shape: nested inside the target repository -------

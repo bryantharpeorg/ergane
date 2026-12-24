@@ -1461,18 +1461,21 @@ def gate_watchdog_basis(
 
     One gate's own deadline is `_resolve_timeout`'s question (163's incident:
     the manifest reached the subprocess, dispatch pinned the default anyway);
-    this is the *verification activity's* question, and it is the largest of
-    the effective deadlines — the runner's per-gate resolution, folded across
-    every gate the manifest declares, so the activity's heartbeat can outlast
-    the slowest window the manifest declared. Both dispatch readers pin it into
+    this is a question about the epic, and it is the largest of the effective
+    deadlines — the runner's per-gate resolution, folded across every gate the
+    manifest declares. Both dispatch readers pin it into
     `EpicInput.config.gate_timeout_s` at dispatch; the field's default is the
     deployment knob `VerificationConfig.gate_timeout_s`, unchanged (FR-003).
+
+    It is a record of what was declared. It also sized the verification
+    activity's heartbeat timeout while that activity was silent during a gate;
+    it now beats throughout, and the workflow gives it one constant instead.
 
     The default participates only where the runner would fall back to it: for a
     gate whose deadline the manifest omitted, and for no gates at all. A
     manifest whose every declared gate names its own shorter window is not
     silently raised to the default — the runner would honour each one, and the
-    widest of them is what the epic's verification must outlast. Timeouts for
+    widest of them is what the epic's verification may take. Timeouts for
     gates the manifest does not declare are refused by the parser before this
     read, so the names scanned here are exactly the gates that will run.
 

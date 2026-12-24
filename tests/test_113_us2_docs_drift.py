@@ -8,6 +8,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from factory.verify.sandbox_remedy import sandbox_remedy
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PROFILE_PATH = REPO_ROOT / "container" / "ergane-bwrap.apparmor"
 SETUP_PATH = REPO_ROOT / "docs" / "getting-started.md"
@@ -97,3 +99,23 @@ def test_setup_procedure_matches_shipped_profile() -> None:
     assert procedure_text == profile_text, (
         "docs/getting-started.md procedure does not match the shipped profile"
     )
+
+
+def test_the_guide_gives_the_stock_profiles_steps_in_the_order_the_remedy_does() -> None:
+    steps = (
+        "/etc/apparmor.d/disable/",
+        "apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict",
+        "apparmor_parser -r /etc/apparmor.d/bwrap",
+    )
+    guide = SETUP_PATH.read_text().partition("### If a sandbox starts but")[2]
+    # Newer and older bubblewrap word this refusal differently. A reader searches
+    # the guide for the one on their screen.
+    refusals = (
+        "No permissions to create a new namespace",
+        "No permissions to creating new namespace",
+    )
+    for text in (guide, *(sandbox_remedy(f"bwrap: {said}") for said in refusals)):
+        places = [text.index(step) for step in steps]
+        assert places == sorted(places)
+    for said in refusals:
+        assert said in guide

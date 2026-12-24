@@ -10,19 +10,19 @@
 # (factory/verify/factory_yaml.py:245) hands v2 the same key set as v1 plus `ladder`
 # and `verify`, so nothing already declared here changes meaning.
 #
-# SAFE ONLY BECAUSE THE WORKER'S PARSER PREDATES THE EDIT. The config gate parses a
-# node's manifest with the WORKER's installed parser, not the worktree's — see the
-# `landing_branch` note below, which cost 020/US1 four deaths. v2 support landed
-# 2026-08-17 (94ce324, spec 023) and this worker started 2026-08-29 04:15 UTC, so it
-# reads v2. A worker older than that would reject this file wholesale at CONFIG_ERROR
-# in 0.0s, before any gate command runs.
+# WHICH PARSER READS THIS FILE. The gates ask the worktree's own parser first, run
+# inside the gate sandbox, and use the worker's installed one when that cannot run
+# (D-042, D-133). Dispatch, the scheduler and the CLI only ever use the installed one.
+# So a new key still lands in the parser first, then the worker restarts on it, and
+# only then does this file use it. v2 support had landed on 2026-08-17 (94ce324, spec
+# 023), before the bump above.
 
 version: 2
 
-# Reserved: v1 runs gates as subprocesses in the node worktree (002 research R3).
-# It names a uv image rather than a bare `python:` one because the gate command
-# below is `uv run` — the day the sandbox executor honours this field, the image
-# it pulls has to be able to run it.
+# The sandbox every gate here runs in, and the only backend there is. On a host
+# without it a gate does not run at all: the runner reports that it never started
+# and names the missing binary (011 FR-009). It never runs the command on the host
+# instead, with the operator's own access.
 runtime: bwrap
 
 # One gate, because one gate is what this repo has: `pytest` is the whole of its
@@ -64,11 +64,11 @@ verify: [diff_check, gates, judge]
 # quietly decided what every node of an epic built from. Absent, this still means
 # "main", which is why every other target repo is unaffected.
 #
-# Declared by the operator, never by a node: the config gate parses a node's
-# manifest with the *worker's* installed parser, not the worktree's, so a story
-# that adds this key to its own manifest is rejected at CONFIG_ERROR in 0.0s
-# before any gate command runs. 020's US1 died four times proving it. The key is
-# safe here only because US1 landed (438cfd0) and the worker was restarted on it.
+# Declared by the operator, never by a node. When this key was new, the gates read a
+# node's manifest with the *worker's* installed parser alone, so a story that added
+# it to its own manifest was rejected at CONFIG_ERROR before any gate command ran.
+# 020's US1 died four times proving it, and D-042 is the repair. The key went in
+# here once US1 had landed (438cfd0) and the worker was restarted on it.
 landing_branch: ergane-buildout
 
 # The retry ladder. Declared 2026-08-29 (Bryan): "build 1 and 2 on the implementer

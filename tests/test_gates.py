@@ -56,7 +56,7 @@ import pytest
 
 from tests.test_235_disk_backed_sandbox_temp import disk_state
 
-from factory.verify.factory_yaml import MANIFEST_NAME
+from factory.verify.factory_yaml import LEGACY_MANIFEST_NAME, MANIFEST_NAME
 from factory.verify.gates import (
     DEFAULT_GATE_CONCURRENCY,
     DEFAULT_GATE_TIMEOUT_S,
@@ -459,6 +459,25 @@ def test_demo_missing_manifest_is_a_single_config_error(
     assert gate_order(worktree) == []
 
 
+def test_a_repo_that_still_uses_the_legacy_manifest_name_runs_its_gates(
+    node_worktree: Callable[..., Path],
+) -> None:
+    """040 FR-001: every reader resolves the manifest the same way.
+
+    Onboarding and the agent's sandbox honoured `factory.yaml` and the gate
+    runner did not, so such a repository was accepted and then failed every
+    verification as if it had no manifest.
+    """
+    worktree = node_worktree("passing")
+    (worktree / MANIFEST_NAME).rename(worktree / LEGACY_MANIFEST_NAME)
+    executor = RecordingExecutor()
+
+    results = run_gates(worktree, executor=executor)
+
+    assert [result.status for result in results] == [GateStatus.PASS] * 3
+    assert executor.names == FIXTURE_GATE_ORDER
+
+
 # --- deadlines against uncooperative processes ------------------------------
 
 
@@ -834,6 +853,7 @@ class FakeCandidateOutcome:
     stdout: str
     stderr: str
     timed_out: bool = False
+    refusal: str = ""
 
 
 class FakeCandidateRunner:
@@ -1143,18 +1163,29 @@ def test_real_candidate_parser_resolves_same_gates_as_worker(
 ) -> None:
     """US2-S6: an unfaked end-to-end run using this repository's own tree as the
     worktree proves the real protocol. The candidate resolves the same gates the
-    in-process parser does."""
+    in-process parser does.
+
+    The fallback to that in-process parser would satisfy the comparison below by
+    itself, so the outcome is read too: the candidate answered, or the sandbox
+    said by name that it could not have it. The second is a host with no
+    bubblewrap, and also this suite running inside a gate of a linked worktree,
+    whose git overlay cannot be stacked a second time."""
     from factory.verify.factory_yaml import load_factory_config
     from factory.verify.gates import _default_candidate_runner
 
     repo_root = Path(__file__).resolve().parent.parent
     executor = RecordingExecutor()
+    outcomes = []
 
-    results = run_gates(
-        repo_root,
-        executor=executor,
-        candidate_runner=_default_candidate_runner.run,
-    )
+    def recorded(worktree: Path, manifest: Path):
+        outcomes.append(_default_candidate_runner.run(worktree, manifest))
+        return outcomes[-1]
+
+    results = run_gates(repo_root, executor=executor, candidate_runner=recorded)
+
+    [outcome] = outcomes
+    if outcome.exit_code != 0:
+        assert "bwrap" in (outcome.refusal or outcome.stderr), outcome
 
     in_process = load_factory_config(repo_root / MANIFEST_NAME)
     assert [result.name for result in results] == list(in_process.gates.keys())

@@ -100,6 +100,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import subprocess
 import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -122,7 +123,7 @@ from factory.controlplane.config import (
     parse_controlplane_config,
 )
 from factory.controlplane.failure import describe_failure
-from factory.mergequeue.gh import FORGE_CAPABLE, ForgeCapability
+from factory.mergequeue.gh import FORGE_CAPABLE, ForgeCapability, GhClient
 from factory.mergequeue.models import Finding, Severity
 from factory.usage.litellm_client import LiteLLMClient
 
@@ -1478,6 +1479,30 @@ def _passing_host_seam() -> dict[str, Any]:
             "unauthenticated_remedy": "run `gh auth login`",
         },
     }
+
+
+def test_the_login_check_sees_what_the_factorys_own_calls_see(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With the whole environment it passed where every real call was logged out."""
+    probed: list[tuple[tuple[str, ...], dict[str, str] | None]] = []
+
+    def run(argv: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        probed.append((tuple(argv), kwargs.get("env")))
+        return subprocess.CompletedProcess(argv, 0, stdout="[]", stderr="")
+
+    monkeypatch.setattr(verify_module.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(verify_module.subprocess, "run", run)
+    monkeypatch.setenv("GH_TOKEN", "a-token")
+    monkeypatch.setenv("GH_HOST", "elsewhere.invalid")
+
+    verify_module._inspect_host()
+    GhClient(repo="/srv/target").find_existing_pr("factory/e/us1")
+
+    environments = [env for argv, env in probed if argv[0] == "gh"]
+    assert len(environments) == 2, probed
+    assert environments[0] == environments[1]
+    assert environments[0] is not None and environments[0]["GH_TOKEN"] == "a-token"
 
 
 def _capable_forge_seam() -> ForgeCapability:

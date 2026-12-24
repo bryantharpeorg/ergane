@@ -92,6 +92,7 @@ from factory.roadmap.workflow import (
     read_spec_text_activity,
     RoadmapWorkflow,
 )
+from factory.verify import gates
 from factory.workgraph.workflow import TASK_QUEUE, EpicWorkflow
 from factory.workgraph.worktree import select_factory_root
 from factory.supervision.units import supervision_home
@@ -493,6 +494,7 @@ async def main() -> None:
     """Connect, register, and poll `workgraph` until interrupted."""
     check_runtime_root()
     raise_open_files_limit()
+    gates.share_gate_slots_across_workers()
     # 048-US4: the environment still wins, so a host exporting TEMPORAL_ADDRESS
     # — this one, via scripts/ergane-env.sh — polls exactly the server it did
     # before. What changed is that a host which only *declared* an address now

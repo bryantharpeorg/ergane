@@ -57,7 +57,8 @@ import factory.worker as worker_module
 from factory.escalation import workflow as escalation_workflow_module
 from factory.escalation.workflow import EscalationWorkflow
 from factory.roadmap import workflow as roadmap_workflow_module
-from factory.verify.gates import GateInvocation, SubprocessGateExecutor
+from factory.verify import gates as gates_module
+from factory.verify.gates import GateConcurrencyLimiter, GateInvocation, SubprocessGateExecutor
 from factory.workgraph import workflow as workflow_module
 from factory.workgraph.workflow import TASK_QUEUE, EpicWorkflow
 
@@ -360,6 +361,8 @@ async def test_a_gate_the_worker_starts_never_has_a_low_open_files_limit(
         raise ConnectionError(SubprocessGateExecutor().run(gate).output)
 
     monkeypatch.setattr(worker_module, "Client", SimpleNamespace(connect=connect))
+    # Starting a worker shares this module's one limiter with the host's others.
+    monkeypatch.setattr(gates_module, "_default_limiter", GateConcurrencyLimiter())
     resource.setrlimit(resource.RLIMIT_NOFILE, (given, hard))
     try:
         with pytest.raises(ConnectionError) as seen:

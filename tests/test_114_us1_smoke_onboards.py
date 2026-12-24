@@ -140,9 +140,13 @@ from factory.verify.factory_yaml import (
     load_factory_config,
     resolve_manifest_path,
 )
+from factory.verify.gates import run_gates
+from factory.verify.models import GateStatus
 from factory.workgraph.workflow import EpicInput, _is_landing_only_check
 
 from tests import test_live_epic as smoke
+# Autouse: a gate's sandbox refuses scratch space that is held in memory.
+from tests.test_235_disk_backed_sandbox_temp import disk_state  # noqa: F401
 
 #: Deliberately not marked `live_epic`: FR-004's whole value is that this runs
 #: when nothing else in the tier does (plan trap T4). If a guard, a credential
@@ -347,4 +351,34 @@ def test_the_filter_is_what_clears_the_repository(scratch_repo: Path) -> None:
     assert all(_is_landing_only_check(f.check) for f in failures), (
         "onboarding fails the smoke's repo for something other than landing:\n"
         + "\n".join(f"  [FAIL] {f.check}: {f.detail}" for f in failures)
+    )
+
+
+def test_the_smoke_s_gate_passes_once_its_node_has_done_the_work(
+    scratch_repo: Path, tmp_path: Path
+) -> None:
+    """A repository that onboards and can never go green is no use to the smoke.
+
+    The two ways it could not, both past where onboarding looks: the gate runner
+    did not find the manifest under the name this repository committed it, and
+    the gate command named the interpreter running these tests, which no gate
+    sandbox contains. This does the node's work by hand, in a node-shaped
+    worktree, and runs the gates the way verification does.
+    """
+    worktree = tmp_path / "node"
+    smoke.git(
+        scratch_repo, "worktree", "add", "--quiet", "-b", "node/us1", str(worktree)
+    )
+
+    [red] = run_gates(worktree)
+    assert red.status is GateStatus.FAIL, red.output_tail
+    assert "test_greets_by_name" in red.output_tail, "red before its check ever ran"
+
+    (worktree / smoke.WORK_FILE).write_text(
+        "def greet(name):\n    return f'Hello, {name}!'\n", encoding="utf-8"
+    )
+
+    [green] = run_gates(worktree)
+    assert (green.name, green.status) == (smoke.GATE_NAME, GateStatus.PASS), (
+        green.output_tail
     )

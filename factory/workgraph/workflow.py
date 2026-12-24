@@ -568,10 +568,13 @@ _JUDGE = {
 #: before its declared completion timeout.
 _SUBSCRIPTION_JUDGE_HEARTBEAT_TIMEOUT = timedelta(seconds=15)
 
-#: Grace on top of one gate's own deadline before the *activity* is declared
-#: dead: the runner's SIGTERM → SIGKILL escalation has to have time to land and
-#: be reported as a TIMEOUT gate result rather than as a lost activity.
-_GATE_HEARTBEAT_GRACE_S = 60
+#: How long `run_gates` may be silent before it is declared dead. Not derived
+#: from any gate's deadline: the activity beats every `_GATE_BEAT_S` (20 s) for as
+#: long as it runs, so its silence says the worker is gone, and never that a gate
+#: is slow. A hung gate is still ended by its own deadline. Fifteen missed beats,
+#: not two or three, because a loop that stalls that long is alive, and the retry
+#: that follows this timeout starts a second suite in the same worktree.
+_GATE_HEARTBEAT_TIMEOUT = timedelta(seconds=300)
 
 #: A launch ending's reason is diagnostic evidence, not a transcript: this
 #: leaves room for a precise git or CLI sentence while keeping the workflow
@@ -4088,9 +4091,7 @@ class EpicWorkflow:
                         dispatch=dispatch,
                         worktree_path=prepared.path,
                     ),
-                    heartbeat_timeout=timedelta(
-                        seconds=config.gate_timeout_s + _GATE_HEARTBEAT_GRACE_S
-                    ),
+                    heartbeat_timeout=_GATE_HEARTBEAT_TIMEOUT,
                     **_GATES,
                 )
             except Exception as error:

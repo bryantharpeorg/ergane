@@ -414,6 +414,36 @@ def test_prepare_phase_writes_config_repo_spec_and_one_identified_commit(
     assert (paths.state / "demo" / driver_mod.PREPARED_SENTINEL).is_file()
 
 
+@pytest.mark.parametrize("role", ["author", "committer"])
+def test_the_demo_commit_is_the_demos_whatever_git_identity_it_inherits(
+    driver_mod, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, role: str
+) -> None:
+    """Git's identity variables outrank a repository's config.
+
+    A gate exports all four (`BwrapGateExecutor._identity_env`), and so may an
+    operator's shell, so a commit that leans on `git config` alone is written
+    under whoever happens to be in the environment. The decoy is what makes the
+    difference visible: scrubbing the four would only hide it.
+    """
+    paths = _isolate(monkeypatch, tmp_path)
+    paths.repo.mkdir(parents=True)
+    _git(paths.repo, "init", "--quiet")
+    (paths.repo / "README.md").write_text("demo\n", encoding="utf-8")
+    for name in ("GIT_AUTHOR", "GIT_COMMITTER"):
+        monkeypatch.setenv(f"{name}_NAME", "Somebody Else")
+        monkeypatch.setenv(f"{name}_EMAIL", "else@example.invalid")
+
+    said = driver_mod._commit_demo_project(paths.repo)
+
+    demo = f"{driver_mod.DEMO_GIT_NAME} <{driver_mod.DEMO_GIT_EMAIL}>"
+    assert demo in said
+    letter = role[0]
+    recorded = _git(
+        paths.repo, "log", "-1", f"--format=%{letter}n <%{letter}e>"
+    ).stdout.strip()
+    assert recorded == demo, f"the commit's {role} is not the identity it reported"
+
+
 # -----------------------------------------------------------------------------
 # T003 [US1-S3, FR-004] the prepared repository validates and derives
 # -----------------------------------------------------------------------------

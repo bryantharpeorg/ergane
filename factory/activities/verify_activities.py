@@ -64,7 +64,7 @@ import hashlib
 import logging
 import os
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import closing
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
@@ -151,8 +151,13 @@ WORKTREE_MISSING = "WORKTREE_MISSING"
 #: Retryable infrastructure exhaustion: the named gate never executed.
 GATE_SLOT_UNAVAILABLE = "GATE_SLOT_UNAVAILABLE"
 
-#: Well inside the shortest run_gates heartbeat window (a gate deadline + 60s).
+#: How often a queued gate reports its place. The workflow takes this activity
+#: for dead after `_GATE_HEARTBEAT_TIMEOUT`, which has to stay several of these.
 _GATE_SLOT_POLL_S = 30.0
+
+#: The same, for the whole time the gates have the worker thread: a gate may run
+#: for an hour and print nothing, and only a beat says that its worker is alive.
+_GATE_BEAT_S = 20.0
 
 #: The activity error type for a proxy that stayed down through the judge's own
 #: HTTP retries. Retryable, unlike every other error here: a backend that is down
@@ -302,18 +307,21 @@ class RunGatesInput:
 class _HeartbeatingExecutor:
     """A gate executor that tells Temporal which gate is starting, then delegates.
 
-    A repo's test suite may legitimately run for the full 600s per-gate deadline,
-    so an activity silent until the last gate finished would be killed by its own
-    heartbeat timeout long before it had an answer. Reporting sits in the
-    `GateExecutor` seam (R3) rather than inside the runner because progress is a
-    property of running the gates as an activity, not of running them at all.
+    Reporting sits in the `GateExecutor` seam (R3) rather than inside the runner
+    because progress is a property of running the gates as an activity, not of
+    running them at all. This beats once, as each gate starts; `run_gates` repeats
+    it on a timer for as long as the gate runs.
     """
 
     def __init__(
-        self, inner: gates.GateExecutor, loop: asyncio.AbstractEventLoop
+        self,
+        inner: gates.GateExecutor,
+        loop: asyncio.AbstractEventLoop,
+        report: Callable[[Any], None],
     ) -> None:
         self._inner = inner
         self._loop = loop
+        self._report = report
 
     def run(self, invocation: gates.GateInvocation) -> gates.ExecutionOutcome:
         # This runs inside `asyncio.to_thread`'s worker thread. The activity
@@ -325,7 +333,7 @@ class _HeartbeatingExecutor:
         # this thread's context, activity context included — and delivers the
         # beat while the gate below still owns this thread, which is the whole
         # point of beating per gate.
-        self._loop.call_soon_threadsafe(activity.heartbeat, invocation.name)
+        self._loop.call_soon_threadsafe(self._report, invocation.name)
         return self._inner.run(invocation)
 
 
@@ -342,16 +350,28 @@ async def run_gates(request: RunGatesInput) -> list[GateResult]:
 
     Runs in a worker thread: gates are subprocesses that own the wall clock for as
     long as their deadline allows, and blocking the event loop for ten minutes
-    would stall every other activity this worker is running.
+    would stall every other activity this worker is running. The loop is free to
+    beat meanwhile, every `_GATE_BEAT_S`, so a worker that dies in the middle of a
+    gate is noticed in minutes and not when that gate's deadline runs out.
     """
     destination = _artifact_destination(request)
     loop = asyncio.get_running_loop()
     cancelled = threading.Event()
 
+    latest: Any = "starting"
+
+    def report(detail: Any) -> None:
+        nonlocal latest
+        latest = detail
+        activity.heartbeat(detail)
+
+    async def repeat() -> None:
+        while True:
+            await asyncio.sleep(_GATE_BEAT_S)
+            activity.heartbeat(latest)
+
     def on_wait(gate: str, waited_s: float, ahead: int) -> None:
-        loop.call_soon_threadsafe(
-            activity.heartbeat, ("queued", gate, round(waited_s), ahead)
-        )
+        loop.call_soon_threadsafe(report, ("queued", gate, round(waited_s), ahead))
 
     info = activity.info() if activity.in_activity() else None
     # ActivityEnvironment uses the Unix epoch as an unknown started_time.
@@ -364,18 +384,22 @@ async def run_gates(request: RunGatesInput) -> list[GateResult]:
         and info.start_to_close_timeout is not None
     ):
         deadline = (info.started_time + info.start_to_close_timeout).timestamp()
+
+    executor = _HeartbeatingExecutor(
+        gates.resolve_gate_executor(
+            request.worktree_path,
+            manifest_path=request.factory_yaml_path,
+        ),
+        loop,
+        report,
+    )
+    beating = asyncio.create_task(repeat())
     try:
         results = await asyncio.to_thread(
             gates.run_gates,
             request.worktree_path,
             manifest_path=request.factory_yaml_path,
-            executor=_HeartbeatingExecutor(
-                gates.resolve_gate_executor(
-                    request.worktree_path,
-                    manifest_path=request.factory_yaml_path,
-                ),
-                loop,
-            ),
+            executor=executor,
             timeout_overrides=request.timeout_overrides,
             slot_wait=gates.SlotWait(on_wait, cancelled, poll_s=_GATE_SLOT_POLL_S),
             activity_deadline=deadline,
@@ -389,6 +413,9 @@ async def run_gates(request: RunGatesInput) -> list[GateResult]:
         raise
     except gates.GateSlotUnavailable as exc:
         raise ApplicationError(str(exc), type=GATE_SLOT_UNAVAILABLE) from exc
+    finally:
+        beating.cancel()
+        await asyncio.gather(beating, return_exceptions=True)
     for result in results:
         logger.info(
             "%s/%s attempt %s: gate %s %s (%s) in %.1fs",

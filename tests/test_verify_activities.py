@@ -83,6 +83,7 @@ composition helpers land, every test here fails at import.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import shutil
 import sqlite3
@@ -810,6 +811,41 @@ async def test_a_long_gate_suite_heartbeats_as_it_goes(
         "gate heartbeats must be marshalled onto the event loop, not fired "
         "from the gate executor's thread"
     )
+
+
+async def test_a_running_gate_beats_all_the_way_through(
+    env: ActivityEnvironment,
+    node_worktree: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One silent gate is the longest thing this activity does.
+
+    With a beat only as it began, the heartbeat timeout had to outlast the
+    longest gate, so a worker that died in one was noticed an hour later.
+    """
+    monkeypatch.setattr(verify_activities, "_GATE_BEAT_S", 0.05, raising=False)
+    worktree = node_worktree("passing")
+    (worktree / "ergane.yaml").write_text(
+        'version: 1\nruntime: bwrap\ngates:\n  test: "sleep 1"\n', encoding="utf-8"
+    )
+    loop_thread = threading.current_thread()
+    beats: list[Any] = []
+    beat_threads: set[threading.Thread] = set()
+
+    def record(*args: Any) -> None:
+        beats.append(args[0])
+        beat_threads.add(threading.current_thread())
+
+    env.on_heartbeat = record
+
+    [result] = await env.run(run_gates, RunGatesInput(worktree_path=str(worktree)))
+    counted = len(beats)
+    await asyncio.sleep(0.2)
+
+    assert result.exit_code == 0, result.output_tail
+    assert beats.count("test") >= 4, beats
+    assert beat_threads == {loop_thread}
+    assert len(beats) == counted, "the beats outlived the gates they speak for"
 
 
 async def test_a_failing_gate_is_data_and_does_not_cancel_the_gates_after_it(

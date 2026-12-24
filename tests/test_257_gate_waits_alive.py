@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import subprocess
+import sys
 import threading
 import time
 from dataclasses import dataclass, field, replace
@@ -16,6 +18,7 @@ from temporalio.testing import ActivityEnvironment
 
 from factory.activities import verify_activities as activities
 from factory.verify import gates
+from factory.verify.factory_yaml import MANIFEST_NAME
 
 
 POLL_S = 0.02
@@ -34,7 +37,7 @@ class WaitingRun:
         path = worktree / "factory/verify/factory_yaml.py"
         path.parent.mkdir(parents=True)
         path.touch()
-        config = gates.load_factory_config(worktree / gates.MANIFEST_NAME)
+        config = gates.load_factory_config(worktree / MANIFEST_NAME)
         runner = gates.SubprocessCandidateRunner(limiter=self.limiter, timeout_s=2)
 
         def parse(worktree, manifest):
@@ -292,6 +295,233 @@ async def test_the_error_counts_running_and_preceding_waiters():
         with pytest.raises(gates.GateWaitCancelled):
             await first
     assert limiter._in_flight == 0
+
+
+# --- the slot is the host's, not one process's --------------------------------
+
+
+#: What a worker does from its first line until it reaches Temporal, then one try
+#: at the gate slot, giving up after the seconds it was told.
+SECOND_WORKER = """
+import asyncio, sys, threading, time
+from types import SimpleNamespace
+from factory import worker
+from factory.verify import gates
+
+async def connect(*_, **__):
+    wait = gates.SlotWait(lambda *a: None, threading.Event(), start_by=time.time() + float(sys.argv[1]))
+    try:
+        gates._default_limiter.acquire("test", wait=wait)
+    except gates.GateSlotUnavailable as refused:
+        print("refused with", refused.ahead, "ahead")
+    else:
+        print("ran")
+    raise SystemExit(0)
+
+worker.Client = SimpleNamespace(connect=connect)
+asyncio.run(worker.main())
+"""
+
+
+async def test_two_workers_on_one_host_do_not_run_gates_at_once(monkeypatch):
+    """A rolling deploy leaves a draining worker beside the current one (082).
+
+    Each had a slot of its own, so two suites ran at once in one memory budget
+    while the bound said one. Real processes, because that is the whole claim.
+    """
+    from factory import worker
+
+    monkeypatch.setattr(gates, "_default_limiter", gates.GateConcurrencyLimiter(1))
+
+    def second(patience: float) -> str:
+        done = subprocess.run(
+            [sys.executable, "-c", SECOND_WORKER, str(patience)],
+            cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, timeout=90,
+        )
+        return done.stdout.strip() or done.stderr
+
+    async def connect(*_, **__):
+        gates._default_limiter.acquire("test")
+        try:
+            assert second(0.3) == "refused with 1 ahead"
+        finally:
+            gates._default_limiter.release()
+        assert second(60) == "ran"
+        raise ConnectionError("far enough")
+
+    monkeypatch.setattr(worker, "Client", SimpleNamespace(connect=connect))
+    with pytest.raises(ConnectionError, match="far enough"):
+        await worker.main()
+
+
+@pytest.fixture
+def two_workers(tmp_path, monkeypatch):
+    """Two limiters standing in for two worker processes on one host."""
+    monkeypatch.setattr(gates, "_HOST_SLOT_RETRY_S", POLL_S)
+    pair = gates.GateConcurrencyLimiter(1), gates.GateConcurrencyLimiter(1)
+    for limiter in pair:
+        limiter.use_host_slots(tmp_path / "not-made-yet" / "gate-slots")
+    return pair
+
+
+@pytest.mark.parametrize("live", [True, False], ids=["heartbeating", "plain"])
+async def test_a_gate_waits_for_the_other_workers_slot_and_says_so(two_workers, live):
+    held, waiting = two_workers
+    held.acquire()
+    beats = []
+    beaten = threading.Event()
+
+    def on_wait(*details):
+        beats.append(details)
+        beaten.set()
+
+    wait = gates.SlotWait(on_wait, threading.Event(), poll_s=POLL_S) if live else None
+    task = asyncio.create_task(asyncio.to_thread(waiting.acquire, "test", wait=wait))
+    try:
+        if live:
+            await observed(beaten)
+        else:
+            await asyncio.sleep(POLL_S * 5)
+        assert not task.done(), "two workers held the one slot at the same time"
+    finally:
+        held.release()
+    assert await asyncio.wait_for(task, 5) == 0
+    assert [(gate, ahead) for gate, _, ahead in beats] == [("test", 1)] * len(beats)
+    waiting.release()
+    assert held.acquire() == 0, "the slot was not given back"
+    held.release()
+
+
+@pytest.mark.parametrize("reason", ["cancel", "deadline"])
+async def test_giving_up_on_the_other_worker_leaves_nothing_held(two_workers, reason):
+    held, waiting = two_workers
+    held.acquire()
+    cancelled = threading.Event()
+    wait = gates.SlotWait(
+        lambda *_: cancelled.set() if reason == "cancel" else None,
+        cancelled,
+        poll_s=POLL_S,
+        start_by=None if reason == "cancel" else time.time() + POLL_S * 5,
+    )
+    error = gates.GateWaitCancelled if reason == "cancel" else gates.GateSlotUnavailable
+    try:
+        with pytest.raises(error) as raised:
+            await asyncio.wait_for(
+                asyncio.to_thread(waiting.acquire, "test", wait=wait), 5
+            )
+        if reason == "deadline":
+            assert raised.value.ahead == 1
+    finally:
+        held.release()
+    assert await asyncio.wait_for(asyncio.to_thread(waiting.acquire), 5) == 0
+    waiting.release()
+
+
+async def test_a_worker_with_a_queue_lets_the_other_worker_in(two_workers):
+    """Workers take turns, however quickly the busy one asks for its slot again.
+
+    Its next gate asks the moment its last one ends, and the other worker looks
+    once a second. That one waited until the queue was empty, and a gate that
+    waits too long has its story killed.
+    """
+    busy, other = two_workers
+    looked, look_again = threading.Event(), threading.Event()
+
+    class BetweenLooks(threading.Event):
+        """The other worker's pause, held until the busy one has asked again."""
+
+        def wait(self, timeout=None):
+            looked.set()
+            look_again.wait(5)
+            return super().wait(timeout)
+
+    class OneLook(threading.Event):
+        """A gate that gives up the first time it is told to wait."""
+
+        def wait(self, timeout=None):
+            self.set()
+            return True
+
+    def one_look():
+        return gates.SlotWait(lambda *_: None, OneLook())
+
+    busy.acquire()
+    waiting = asyncio.create_task(asyncio.to_thread(
+        other.acquire, "test",
+        wait=gates.SlotWait(lambda *_: None, BetweenLooks(), start_by=time.time() + 30),
+    ))
+    try:
+        await observed(looked)
+        busy.release()
+        with pytest.raises(gates.GateWaitCancelled):
+            busy.acquire("test", wait=one_look())
+    finally:
+        look_again.set()
+    assert await asyncio.wait_for(waiting, 5) == 0
+    # The turn passes back the same way: nobody is next now, so the busy worker is.
+    with pytest.raises(gates.GateWaitCancelled):
+        busy.acquire("test", wait=one_look())
+    other.release()
+    assert busy.acquire("test", wait=one_look()) == 0
+    busy.release()
+
+
+async def test_a_worker_killed_mid_gate_gives_its_slot_back(two_workers, tmp_path):
+    """The kernel holds the lock, so no file is left for anybody to clean up."""
+    _, waiting = two_workers
+    holder = subprocess.Popen(
+        [
+            sys.executable, "-c",
+            "import sys, time; from pathlib import Path; from factory.verify import gates\n"
+            "limiter = gates.GateConcurrencyLimiter(1)\n"
+            "limiter.use_host_slots(Path(sys.argv[1])); limiter.acquire()\n"
+            "print('held', flush=True); time.sleep(600)",
+            str(tmp_path / "not-made-yet" / "gate-slots"),
+        ],
+        cwd=Path(__file__).resolve().parents[1], stdout=subprocess.PIPE, text=True,
+    )
+    try:
+        assert holder.stdout.readline().strip() == "held"
+        wait = gates.SlotWait(lambda *_: holder.kill(), threading.Event(), poll_s=POLL_S)
+        assert await asyncio.wait_for(
+            asyncio.to_thread(waiting.acquire, "test", wait=wait), 10
+        ) == 0
+        assert holder.wait(5) < 0, "the slot was free before its holder died"
+    finally:
+        holder.kill()
+        holder.wait()
+        holder.stdout.close()
+
+
+def test_the_worktrees_parser_waits_for_the_same_slot(two_workers, node_worktree):
+    held, waiting = two_workers
+    worktree = node_worktree("passing")
+    runner = gates.SubprocessCandidateRunner(limiter=waiting, timeout_s=2)
+    held.acquire()
+    try:
+        with pytest.raises(gates.GateSlotUnavailable, match="candidate parser"):
+            runner.run(
+                worktree,
+                worktree / MANIFEST_NAME,
+                slot_wait=gates.SlotWait(
+                    lambda *_: None, threading.Event(), start_by=time.time() + POLL_S
+                ),
+            )
+    finally:
+        held.release()
+
+
+def test_only_a_worker_takes_the_hosts_slots(tmp_path, monkeypatch, node_worktree):
+    """A gate that runs this suite must not queue behind the gate it is part of."""
+    monkeypatch.setenv("ERGANE_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setattr(gates, "_default_limiter", gates.GateConcurrencyLimiter(1))
+
+    results = gates.run_gates(
+        node_worktree("passing"), executor=gates.SubprocessGateExecutor()
+    )
+
+    assert [result.status for result in results] == [gates.GateStatus.PASS] * 3
+    assert not list((tmp_path / "state").rglob("gate-slot*"))
 
 
 async def test_retry_exhaustion_kills_without_spending_a_ladder_attempt(monkeypatch):

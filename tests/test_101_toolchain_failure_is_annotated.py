@@ -267,6 +267,9 @@ def test_the_annotation_names_the_remedy_and_not_only_the_mechanism() -> None:
     assert "worktree" in TMPFS_HOME_ANNOTATION
     assert "gate command" in TMPFS_HOME_ANNOTATION
     assert GATE_BOUNDARY_SECTION in TMPFS_HOME_ANNOTATION
+    # An image that ships the tool needs no install at all, only the path: the
+    # variable its `ENV` line sets is not one a gate is passed.
+    assert "under `/usr`" in TMPFS_HOME_ANNOTATION
 
     # Short enough to read on the way past; the tail it joins has a 32 KiB
     # budget that belongs to the gate's own output.

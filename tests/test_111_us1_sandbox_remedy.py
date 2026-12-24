@@ -17,6 +17,7 @@ import pytest
 import factory.controlplane.verify as verify_module
 from factory.mergequeue.models import Finding
 from factory.supervision import demo_driver as driver_mod
+from factory.verify import sandbox_remedy as remedy_module
 from factory.verify.sandbox_remedy import sandbox_remedy
 
 
@@ -129,6 +130,89 @@ def test_masked_proc_remedy_names_systempaths_unconfined_and_no_apparmor() -> No
 
 
 # ---------------------------------------------------------------------------
+# A sandbox inside a sandbox, and the profile's own whereabouts
+# ---------------------------------------------------------------------------
+
+
+NESTED_REFUSAL = "bwrap: No permissions to create a new namespace, likely because"
+
+#: What every bubblewrap up to 0.11.0 says for the same refusal, the one in the
+#: engine image included.
+NESTED_REFUSAL_BEFORE_0_11_1 = (
+    "bwrap: No permissions to creating new namespace, likely because"
+)
+
+
+@pytest.mark.parametrize(
+    "stderr", [NESTED_REFUSAL, NESTED_REFUSAL_BEFORE_0_11_1], ids=["new", "old"]
+)
+def test_a_refused_inner_sandbox_names_the_profile_that_refuses_it(stderr: str) -> None:
+    """That host starts one sandbox and refuses a second one inside it.
+
+    Both files define a profile called `bwrap`. Unloading the stock one last
+    would take Ergane's away with it, so the order is part of the advice.
+    """
+    text = sandbox_remedy(stderr)
+
+    disable, unload, load = (
+        text.index(step)
+        for step in (
+            "/etc/apparmor.d/disable/",
+            "apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict",
+            "apparmor_parser -r /etc/apparmor.d/bwrap",
+        )
+    )
+    assert disable < unload < load
+    assert "container/ergane-bwrap.apparmor" in text
+    assert "not one of the two known shapes" not in text
+
+
+def test_a_host_with_no_user_namespaces_still_reads_the_sysctl_bubblewrap_named(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The same refusal for the first sandbox, where no stock profile is the cause.
+
+    The finding is all such an operator sees, so the setting has to be in it. It
+    comes after the profile's steps, which are the answer on most hosts.
+    """
+    refusal = (
+        f"{NESTED_REFUSAL_BEFORE_0_11_1} the kernel does not allow non-privileged "
+        "user namespaces. On e.g. debian this can be enabled with "
+        "'sysctl kernel.unprivileged_userns_clone=1'."
+    )
+    monkeypatch.setattr(verify_module.shutil, "which", lambda name: "/usr/bin/bwrap")
+    monkeypatch.setattr(Path, "is_file", lambda self: True)
+    monkeypatch.setattr(
+        verify_module.subprocess,
+        "run",
+        lambda argv, **kwargs: subprocess.CompletedProcess(argv, 1, "", refusal + "\n"),
+    )
+
+    probe = verify_module.HostProbe(host_seam=verify_module._host_seam_factory)
+    finding = probe.evaluate(asyncio.run(probe.gather(None)))  # type: ignore[arg-type]
+
+    assert finding.passed is False
+    assert refusal in finding.detail
+    assert finding.detail.index("apparmor_parser -r") < finding.detail.index(refusal)
+
+
+@pytest.mark.parametrize("packaged", [True, False])
+def test_the_profile_is_found_where_this_ergane_was_installed(
+    packaged: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A `uv tool install` has no checkout for a relative path to be found in."""
+    copy = tmp_path / "ergane-bwrap.apparmor"
+    if packaged:
+        copy.write_text("profile bwrap /usr/bin/bwrap {}\n", encoding="utf-8")
+    monkeypatch.setattr(remedy_module, "_PACKAGED_PROFILE", copy)
+
+    for stderr in ("bwrap: setting up uid map: Permission denied", NESTED_REFUSAL):
+        text = sandbox_remedy(stderr)
+        assert (str(copy) in text) is packaged
+        assert ("on the machine running this command" in text) is packaged
+
+
+# ---------------------------------------------------------------------------
 # T003 [US1] (spec US1-S3, FR-005) Unrecognised stderr
 # ---------------------------------------------------------------------------
 
@@ -203,3 +287,35 @@ def test_host_probe_finding_carries_apparmor_remedy_for_uid_map_failure(
     assert finding.check == "host"
     assert "kernel.apparmor_restrict_unprivileged_userns" in finding.detail
     assert "unprivileged_userns_clone" not in finding.detail
+
+
+@pytest.mark.parametrize("nested", [0, 1])
+def test_a_host_that_refuses_an_inner_sandbox_is_told_without_failing(
+    nested: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only a repository whose own gates start a sandbox needs the second one."""
+    monkeypatch.setattr(verify_module.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(
+        verify_module.subprocess,
+        "run",
+        lambda argv, **kwargs: subprocess.CompletedProcess(argv, 0, "", ""),
+    )
+    monkeypatch.setattr(Path, "is_file", lambda self: True)
+    launches: list[int] = []
+
+    def _probe(argv: tuple[str, ...]) -> subprocess.CompletedProcess[str]:
+        depth = argv.count("/usr/bin/bwrap")
+        launches.append(depth)
+        refused = nested if depth == 2 else 0
+        return subprocess.CompletedProcess(
+            argv, refused, "", NESTED_REFUSAL if refused else ""
+        )
+
+    monkeypatch.setattr(verify_module, "_run_bwrap_probe", _probe)
+
+    probe = verify_module.HostProbe(host_seam=verify_module._host_seam_factory)
+    finding = probe.evaluate(asyncio.run(probe.gather(None)))  # type: ignore[arg-type]
+
+    assert launches == [1, 2]
+    assert finding.passed is True
+    assert ("bwrap-userns-restrict" in finding.detail) is bool(nested)
