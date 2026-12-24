@@ -67,13 +67,20 @@ charges to individual attempts. Claude input totals include reported cache-read
 and cache-write tokens; Codex input totals already include cached input. Codex
 cumulative usage does not establish request count, so `REQUESTS` stays unknown.
 
+A judge that scores on a subscription records the tokens its own scoring calls
+reported, with the scoring backend as `usage_source`, and is `partial` at best.
+A call that reported none leaves the row `unknown`. Judge rows whose
+`usage_source` is `codex_cli` predate this rule: they repeat the tokens of the
+builder whose attempt was judged, so leave them out of any total. They are not
+rewritten.
+
 The table includes a **measured token subtotal** with missing, partial, and legacy
 row counts. The original complete totals remain unknown when any included row
 has unknown counters or explicitly partial usage. Group numbers are measured
 subtotals. The additive JSON `coverage` object gives the same subtotals and
 coverage per group and overall, plus `usage_sources` and `cost_bases`.
 
-New ledger fields are `usage_source` (`gateway`, runner name, `mixed`, `unknown`),
+New ledger fields are `usage_source` (`gateway`, runner name, scoring backend, `mixed`, `unknown`),
 `usage_status` (`complete`, `partial`, `unknown`), and `cost_basis`
 (`proxy_estimate`, `unknown`). Existing rows retain `legacy` provenance/status;
 migration does not retroactively certify them. Read-only usage commands can read

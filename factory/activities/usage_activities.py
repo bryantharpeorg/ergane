@@ -78,7 +78,7 @@ from factory.attestation import (
     record_launch,
     set_launch_outcome,
 )
-from factory.attestation import UsageObservation, record_usage_observation
+from factory.attestation import UsageObservation, read_scoring_evaluations, record_usage_observation
 from factory.usage.litellm_client import DEFAULT_KEY_TTL, LiteLLMClient, LiteLLMError
 from factory.usage.codex_evidence import read_codex_usage_evidence
 from factory.usage.models import (
@@ -607,11 +607,16 @@ async def teardown_attempt(request: TeardownInput) -> UsageRecord:
     """
     from factory.activities.agent_activities import factory_root
 
-    codex_usage = read_codex_usage_evidence(factory_root(), request.lease)
+    # The archive is the builder's: it is kept per attempt, and the judge scores
+    # that same attempt. Read for a judge, it books the builder's tokens twice.
+    scoring = _is_scoring_lease(request.lease)
+    codex_usage = None if scoring else read_codex_usage_evidence(factory_root(), request.lease)
     if _is_subscription_lease(request.lease):
         from factory.usage.runner import read_attempt_usage
 
-        if codex_usage is not None:
+        if scoring:
+            reading = await asyncio.to_thread(_scoring_reading, request.lease)
+        elif codex_usage is not None:
             reading = _codex_reading(codex_usage)
         else:
             measured = read_attempt_usage(factory_root(), request.lease)
@@ -821,6 +826,49 @@ def _codex_reading(usage: CodexUsageEvidence) -> _ConfirmedUsage:
     )
 
 
+def _scoring_reading(lease: KeyLease) -> _ConfirmedUsage | None:
+    """What a subscription judge's own calls reported, from the evaluations it journaled.
+
+    Matched on the key alias, which carries the invocation; the scoring job's
+    name repeats in every epic that has a node of the same id. Never better
+    than partial: a call the runner retried or lost reports no count of its own.
+    """
+    try:
+        calls = [
+            evaluation
+            for evaluation in read_scoring_evaluations(_journal_path())
+            if evaluation.key_alias == lease.key_alias
+        ]
+    except (sqlite3.Error, KeyError, TypeError, ValueError) as error:
+        # The whole journal is decoded, so another worker version's row can be
+        # the one that fails. It costs the detail; the ledger row is still owed.
+        activity.logger.warning("judge usage for %s is unreadable: %s", lease.key_alias, error)
+        return None
+    if not calls:
+        return None
+
+    def total(field: str) -> int | None:
+        counts = [count for count in (getattr(call, field) for call in calls) if count is not None]
+        return sum(counts) if counts else None
+
+    aggregate = AggregatedUsage(
+        prompt_tokens=total("prompt_tokens"),
+        completion_tokens=total("completion_tokens"),
+        cache_read_tokens=total("cached_input_tokens"),
+        cache_write_tokens=None,
+        request_count=None,
+        spend_usd=0.0,
+    )
+    measured = aggregate.prompt_tokens is not None or aggregate.completion_tokens is not None
+    return _ConfirmedUsage(
+        spend_usd=None,
+        aggregate=aggregate,
+        status="partial" if measured else "unknown",
+        source=calls[-1].backend,
+        cost_basis="unknown",
+    )
+
+
 def _store_codex_corroboration(
     conn: sqlite3.Connection,
     usage: CodexUsageEvidence | None,
@@ -864,6 +912,11 @@ def _store_observations(
                 }
             ),
         )
+
+
+def _is_scoring_lease(lease: KeyLease) -> bool:
+    """Whether the lease is the judge's. Leases older than `scoring_job_id` say so by persona."""
+    return bool(lease.scoring_job_id) or lease.persona == "judge"
 
 
 def _is_subscription_lease(lease: KeyLease) -> bool:
