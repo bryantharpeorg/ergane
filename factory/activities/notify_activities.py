@@ -613,31 +613,36 @@ CREATE TABLE IF NOT EXISTS roadmap_failures (
 );
 
 -- What decides which repeats page: how many runs have met each cause, one row
--- per cause. `run_id` and `activity_id` name the call that last counted it, so
--- the same cause met again in one run is not counted again, and a retry of that
--- very call is not mistaken for a second meeting. The table above keeps the last
--- failure's own words.
+-- per cause. `run_id` is the run that last counted it, so the same cause met
+-- again in that run is not counted again. `call_id` is the activity call that
+-- did, so a retry of it is not mistaken for a second meeting. The table above
+-- keeps the last failure's own words.
 CREATE TABLE IF NOT EXISTS roadmap_failure_causes (
     roadmap_id        TEXT NOT NULL,
     cause             TEXT NOT NULL,
     consecutive_count INTEGER NOT NULL CHECK (consecutive_count >= 1),
     run_id            TEXT NOT NULL,
-    activity_id       TEXT NOT NULL,
+    call_id           TEXT NOT NULL,
     updated_at        TEXT NOT NULL,
     PRIMARY KEY (roadmap_id, cause)
 );
 """
 
 
-def _calling_run() -> tuple[str, str]:
-    """The workflow run and the activity call being served, or two empty strings.
+def _calling_run(run_id: str) -> tuple[str, str]:
+    """The run to count under and the activity call being served.
 
-    Empty means the caller is not a workflow, and then every call is counted.
+    `run_id` is what the caller named, and stands for a whole chain of runs. A
+    caller from before the field names none and is counted under the run that is
+    calling. Outside a workflow both are empty, and then every call is counted.
+    The call is named with its own run, because activity ids start over in every
+    run of a chain.
     """
     if not activity.in_activity():
-        return "", ""
+        return run_id, ""
     info = activity.info()
-    return info.workflow_run_id or "", info.activity_id
+    calling = info.workflow_run_id or ""
+    return run_id or calling, f"{calling}/{info.activity_id}"
 
 
 @dataclass(frozen=True)
@@ -647,12 +652,13 @@ class RecordRoadmapFailureInput:
     `db_path` is worker-local configuration; when omitted, the activity resolves it
     from the worker environment in activity context (FR-002).  The same pattern
     `verify_activities` uses for the verification db.  No credential is in any
-    field.
+    field.  `run_id` is the run to count the failure under (`_calling_run`).
     """
 
     db_path: str | None
     roadmap_id: str
     failure_text: str
+    run_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -660,11 +666,13 @@ class ResetRoadmapFailuresInput:
     """Reset the consecutive-failure count for one roadmap; returns the prior count.
 
     `db_path` is worker-local configuration; when omitted, the activity resolves
-    it from the worker environment in activity context (FR-002).
+    it from the worker environment in activity context (FR-002). `run_id` is the
+    run that is finishing, as it named itself when recording (`_calling_run`).
     """
 
     db_path: str | None
     roadmap_id: str
+    run_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -710,8 +718,9 @@ async def record_roadmap_failure(request: RecordRoadmapFailureInput) -> RecordRo
     The count is how many runs in a row have met this failure's *cause*
     (`roadmap_failure_cause`), and it is stored in the evidence store, not in
     workflow state, so it survives workflow restarts and continue-as-new. It is
-    0 when this run has counted the cause already: one fault under every spec's
-    read is one thing to tell the operator, not one per spec.
+    0 when this run, or one it continues, has counted the cause already: one
+    fault under every spec's read is one thing to tell the operator, not one per
+    spec.
 
     No escalation row is written here: roadmap failures are reported as notices,
     not choices, so there is nothing pending for a button press or expiry sweep
@@ -720,11 +729,11 @@ async def record_roadmap_failure(request: RecordRoadmapFailureInput) -> RecordRo
     db_path = request.db_path or str(_store_path())
     sent = _iso(datetime.now(timezone.utc))
     cause = roadmap_failure_cause(request.failure_text)
-    run_id, activity_id = _calling_run()
+    run_id, call_id = _calling_run(request.run_id)
     with closing(store.connect(db_path)) as conn:
         conn.executescript(_ROADMAP_FAILURES_DDL)
         row = conn.execute(
-            "SELECT consecutive_count, run_id, activity_id FROM roadmap_failure_causes "
+            "SELECT consecutive_count, run_id, call_id FROM roadmap_failure_causes "
             "WHERE roadmap_id = ? AND cause = ?",
             (request.roadmap_id, cause),
         ).fetchone()
@@ -732,17 +741,17 @@ async def record_roadmap_failure(request: RecordRoadmapFailureInput) -> RecordRo
             # This call's own row means an earlier attempt committed and then
             # lost its worker, so the count it never returned is returned now.
             return RecordRoadmapFailureResult(
-                count=row[0] if row[2] == activity_id else 0
+                count=row[0] if row[2] == call_id else 0
             )
         count = 1 if row is None else row[0] + 1
         conn.execute(
             "INSERT INTO roadmap_failure_causes "
-            "(roadmap_id, cause, consecutive_count, run_id, activity_id, updated_at) "
+            "(roadmap_id, cause, consecutive_count, run_id, call_id, updated_at) "
             "VALUES (?, ?, ?, ?, ?, ?) "
             "ON CONFLICT (roadmap_id, cause) DO UPDATE SET "
             "consecutive_count = excluded.consecutive_count, run_id = excluded.run_id, "
-            "activity_id = excluded.activity_id, updated_at = excluded.updated_at",
-            (request.roadmap_id, cause, count, run_id, activity_id, sent),
+            "call_id = excluded.call_id, updated_at = excluded.updated_at",
+            (request.roadmap_id, cause, count, run_id, call_id, sent),
         )
         conn.execute(
             "INSERT INTO roadmap_failures "
@@ -781,12 +790,13 @@ async def reset_roadmap_failures(request: ResetRoadmapFailuresInput) -> int:
 
     Returns 0 when there was no record or no prior failures, so the caller can
     decide whether a recovery message is warranted. Also 0 when the run that is
-    finishing recorded a failure itself: a run whose every drift read failed
-    still finishes, and calling that a recovery would start the throttle over at
-    each tick. The causes it did not meet are forgotten either way.
+    finishing, or one it continues, recorded a failure: a run whose every drift
+    read failed still finishes, and calling that a recovery would start the
+    throttle over at each tick. The causes it did not meet are forgotten either
+    way.
     """
     db_path = request.db_path or str(_store_path())
-    run_id, _ = _calling_run()
+    run_id, _ = _calling_run(request.run_id)
     with closing(store.connect(db_path)) as conn:
         conn.executescript(_ROADMAP_FAILURES_DDL)
         counted = conn.execute(

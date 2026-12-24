@@ -12,12 +12,14 @@ that fails reports its failure verbatim, and repeats of it page at runs 1, 3, 9.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
-from temporalio.exceptions import ApplicationError
+from temporalio.client import WorkflowFailureError
+from temporalio.exceptions import ApplicationError, CancelledError
 from temporalio.testing import ActivityEnvironment, WorkflowEnvironment
 
 from factory.activities.notify_activities import (
@@ -28,13 +30,14 @@ from factory.activities.notify_activities import (
 )
 from factory.notify.messages import roadmap_failure_cause, roadmap_spec_failure
 from factory.roadmap.models import SpecState
-from factory.roadmap.workflow import _should_notify_failure
+from factory.roadmap.workflow import RoadmapWorkflow, _should_notify_failure
 from tests.test_roadmap_failure_notifications import (
     NotificationRecorder,
     _failure_count_from,
     env,
     run_roadmap_with_notifications,
 )
+from tests.roadmap_script import _SCRIPT_RETURN_NONE
 from tests.test_roadmap_scheduler import RoadmapWorld, build_corpus
 
 ROADMAP = "roadmap-specs"
@@ -43,7 +46,10 @@ FETCH_FAULT = "git fetch --quiet origin failed: refusing to update refs/tags/v0.
 
 
 class Store:
-    """The two activities against one scratch store, as named runs call them."""
+    """The two activities against one scratch store, as named runs call them.
+
+    `chain` is the run id the caller counts under, when it is not its own.
+    """
 
     def __init__(self, tmp_path: Path) -> None:
         self._db = str(tmp_path / "verification.db")
@@ -56,24 +62,28 @@ class Store:
         )
         return await environment.run(activity, request)
 
-    async def record(self, run: str, text: str, *, call: str | None = None) -> int:
+    async def record(
+        self, run: str, text: str, *, call: str | None = None, chain: str = ""
+    ) -> int:
         self._calls += 1
         result = await self._run(
             record_roadmap_failure,
             RecordRoadmapFailureInput(
-                db_path=self._db, roadmap_id=ROADMAP, failure_text=text
+                db_path=self._db, roadmap_id=ROADMAP, failure_text=text, run_id=chain
             ),
             run,
             call or str(self._calls),
         )
         return result.count
 
-    async def finish(self, run: str) -> int:
+    async def finish(self, run: str, *, chain: str = "") -> int:
         """The run ended without raising: what recovery it has to report."""
         self._calls += 1
         return await self._run(
             reset_roadmap_failures,
-            ResetRoadmapFailuresInput(db_path=self._db, roadmap_id=ROADMAP),
+            ResetRoadmapFailuresInput(
+                db_path=self._db, roadmap_id=ROADMAP, run_id=chain
+            ),
             run,
             str(self._calls),
         )
@@ -152,6 +162,21 @@ async def test_a_retried_record_still_reports_its_count(failures: Store) -> None
     assert await failures.record("run-1", FETCH_FAULT, call="8") == 0
 
 
+async def test_a_chain_of_runs_counts_a_cause_once(failures: Store) -> None:
+    """The run that continues a failed one is not a recovery from its failure.
+
+    Activity ids start over in each run, so the continuing run's call can carry
+    the very id that counted the cause. That is a second meeting, not a retry.
+    """
+    ended = "child epic for 001-alpha ended without a result"
+    assert await failures.record("run-1", ended, call="7", chain="run-1") == 1
+    assert await failures.record("run-2", ended, call="7", chain="run-1") == 0
+    assert await failures.finish("run-2", chain="run-1") == 0
+
+    assert await failures.record("run-3", ended, call="7", chain="run-3") == 2
+    assert await failures.finish("run-4", chain="run-4") == 2
+
+
 def test_the_cause_leaves_out_the_spec_wherever_the_text_names_it() -> None:
     texts = [
         roadmap_spec_failure(
@@ -205,3 +230,134 @@ async def test_the_operator_hears_of_a_persistent_fault_three_times_in_nine_tick
     await tick(10, RoadmapWorld())
     assert len(recorder.calls) == 1
     assert "recover" in recorder.calls[0].message.lower()
+
+
+@pytest.mark.parametrize(
+    "ending",
+    [ApplicationError("the epic broke", non_retryable=True), _SCRIPT_RETURN_NONE],
+    ids=["failed", "returned-nothing"],
+)
+async def test_an_epic_that_ends_badly_every_tick_keeps_its_throttle(
+    env: WorkflowEnvironment, tmp_path: Path, ending: Any
+) -> None:
+    """The tick reaps the epic and continues as new, and that run finds nothing to do.
+
+    Taken for a recovery, that finish sent a second message and started the count
+    over, so every tick was two messages for as long as the epic kept failing.
+    """
+    specs_root = build_corpus(tmp_path, {"001-alpha": dict(state=SpecState.READY)})
+    recorder = NotificationRecorder()
+
+    async def tick(number: int, statuses: dict[str, Any]) -> None:
+        async with run_roadmap_with_notifications(
+            env,
+            RoadmapWorld(),
+            str(specs_root),
+            recorder,
+            statuses=statuses,
+            workflow_id=f"{ROADMAP}-tick-{number}",
+        ) as handle:
+            await handle.result()
+
+    for number in range(1, 10):
+        await tick(number, {"001-alpha": ending})
+    assert [_failure_count_from(call.message) for call in recorder.calls] == [1, 3, 9]
+
+    recorder.calls.clear()
+    await tick(10, {})
+    [notice] = recorder.calls
+    assert "recovered after 9" in notice.message
+
+
+async def _wake_until(env: WorkflowEnvironment, workflow_id: str, done: Any) -> None:
+    """Send `rescan` until `done()`; one sent as a run ends is lost with that run."""
+
+    async def nudge() -> None:
+        while not done():
+            await env.client.get_workflow_handle(workflow_id).signal("rescan")
+            await asyncio.sleep(0.05)
+
+    await asyncio.wait_for(nudge(), timeout=60)
+
+
+async def test_an_idle_roadmap_reports_a_recovery_and_hears_the_fault_return(
+    env: WorkflowEnvironment, tmp_path: Path
+) -> None:
+    """It never finishes, so nothing used to clear its causes.
+
+    A fault that was fixed and came back weeks later went on from its old count:
+    no message at first, and then one that called the runs consecutive.
+    """
+    specs_root = build_corpus(tmp_path, {SPECS[0]: dict(state=SpecState.LANDED)})
+    recorder = NotificationRecorder()
+    broken = True
+
+    def drift(request: Any) -> bool:
+        if broken:
+            raise ApplicationError(FETCH_FAULT, non_retryable=True)
+        return False
+
+    async with run_roadmap_with_notifications(
+        env,
+        RoadmapWorld(drift_runner=drift),
+        str(specs_root),
+        recorder,
+        workflow_id=ROADMAP,
+        idle_rescan_s=3600,
+    ):
+        await _wake_until(env, ROADMAP, lambda: len(recorder.calls) == 1)
+        broken = False
+        await _wake_until(env, ROADMAP, lambda: len(recorder.calls) == 2)
+        broken = True
+        await _wake_until(env, ROADMAP, lambda: len(recorder.calls) == 3)
+        await env.client.get_workflow_handle(ROADMAP).terminate()
+
+    first, recovery, again = [call.message for call in recorder.calls]
+    assert _failure_count_from(first) == 1
+    assert "recovered after" in recovery
+    assert _failure_count_from(again) == 1
+
+
+async def test_an_idle_roadmap_outlives_a_store_it_cannot_write(
+    env: WorkflowEnvironment, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No schedule starts this one again, so its housekeeping may not end it."""
+    passes = 0
+
+    async def unwritable(self: RoadmapWorkflow, request: Any) -> None:
+        nonlocal passes
+        passes += 1
+        raise ApplicationError("the store is unwritable")
+
+    monkeypatch.setattr(RoadmapWorkflow, "_report_run_success", unwritable)
+    specs_root = build_corpus(tmp_path, {SPECS[0]: dict(state=SpecState.LANDED)})
+    async with run_roadmap_with_notifications(
+        env,
+        RoadmapWorld(),
+        str(specs_root),
+        NotificationRecorder(),
+        workflow_id=ROADMAP,
+        idle_rescan_s=3600,
+    ):
+        await _wake_until(env, ROADMAP, lambda: passes >= 3)
+        await env.client.get_workflow_handle(ROADMAP).terminate()
+
+
+async def test_a_cancel_that_lands_in_the_idle_report_still_ends_the_roadmap(
+    env: WorkflowEnvironment, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def cancelled(self: RoadmapWorkflow, request: Any) -> None:
+        raise CancelledError("cancelled")
+
+    monkeypatch.setattr(RoadmapWorkflow, "_report_run_success", cancelled)
+    specs_root = build_corpus(tmp_path, {SPECS[0]: dict(state=SpecState.LANDED)})
+    async with run_roadmap_with_notifications(
+        env,
+        RoadmapWorld(),
+        str(specs_root),
+        NotificationRecorder(),
+        workflow_id=ROADMAP,
+        idle_rescan_s=3600,
+    ) as handle:
+        with pytest.raises(WorkflowFailureError):
+            await asyncio.wait_for(handle.result(), timeout=60)

@@ -42,6 +42,9 @@ RECORDED = {
     "signals_beside_a_running_child",
     # A child epic terminated by the operator, which failed the whole run.
     "terminated_child_failed_the_run",
+    # Nothing to dispatch and an idle interval set: the run waits, a `rescan`
+    # wakes it, and it continues as new.
+    "idle_woken_by_rescan",
 }
 
 

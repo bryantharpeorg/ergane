@@ -74,7 +74,11 @@ from typing import Any, Awaitable, Callable
 
 from temporalio import activity, workflow
 from temporalio.common import RetryPolicy, VersioningBehavior, WorkflowIDReusePolicy
-from temporalio.exceptions import ApplicationError, FailureError
+from temporalio.exceptions import (
+    ApplicationError,
+    FailureError,
+    is_cancelled_exception,
+)
 from temporalio.workflow import ParentClosePolicy
 
 with workflow.unsafe.imports_passed_through():
@@ -151,6 +155,9 @@ _REFILL_PATCH = "roadmap-free-slot-is-refilled"
 #: The patch marker for leaving a spec's text out of the workflow, decided once
 #: per run in the same way (see `RoadmapWorkflow._spec_text`).
 _SPEC_TEXT_PATCH = "roadmap-spec-text-stays-in-activities"
+
+#: The patch marker for reporting a recovery before the idle wait.
+_IDLE_RECOVERY_PATCH = "roadmap-idle-pass-reports-recovery"
 
 #: Sentinel node id for a roadmap-level escalation.  A roadmap run is not a node,
 #: but the escalations table is keyed by (epic_id, node_id); this sentinel keeps
@@ -419,6 +426,9 @@ class RoadmapCarryOver:
     #: fresh read remains the only scheduling authority. Defaulted so payloads
     #: written before it existed decode unchanged.
     previous_status: "RoadmapStatus | None" = None
+    #: The run id this chain counts its failures under (`RoadmapWorkflow`'s
+    #: `_failure_run_id`). Empty makes the new run count under its own.
+    failure_run_id: str = ""
 
     @classmethod
     def from_state(
@@ -676,6 +686,10 @@ class RoadmapWorkflow:
         #: child that completed without landing marks landed=False so the
         #: readiness report can name it finished-but-not-landed (acceptance 4).
         self._landed: dict[str, LandedStatus] = {}
+        #: The run id failures are counted under: the first run of a chain that
+        #: continued because its epics concluded. That chain is one piece of
+        #: work, so the run after a failed epic is not a recovery from it.
+        self._failure_run_id = ""
         #: Specs parked this run, keyed by spec_dir. A parked spec does not
         #: re-dispatch — one bad spec must not stall the line, and the line does
         #: not retry it forever (FR-006, plan § Edge Cases). Written by `_park`
@@ -982,6 +996,8 @@ class RoadmapWorkflow:
 
     async def _run_inner(self, request: RoadmapInput) -> RoadmapStatus:
         """The scheduler body, separated from the failure boundary (FR-009)."""
+        carried = request.carry_over.failure_run_id if request.carry_over else ""
+        self._failure_run_id = carried or workflow.info().run_id
         replay_early_signals = workflow.patched(
             "roadmap-early-signals-survive-carry-over"
         )
@@ -1202,6 +1218,8 @@ class RoadmapWorkflow:
             # open, so the boundary is safe and history stays flat. Without idle
             # config the loop returns exactly as it did before (acceptance 5).
             if request.idle_rescan_s:
+                if workflow.patched(_IDLE_RECOVERY_PATCH):
+                    await self._report_idle_pass(request)
                 while True:
                     try:
                         await workflow.wait_condition(
@@ -1218,7 +1236,7 @@ class RoadmapWorkflow:
                         await workflow.wait_condition(lambda: not self._paused)
                         continue
                     self._rescan_requested = False
-                    return await self._continue_as_new(request)
+                    return await self._continue_as_new(request, same_work=False)
             break
 
         # A successful run clears any accumulated consecutive-failure count and
@@ -1228,7 +1246,9 @@ class RoadmapWorkflow:
 
     # --- continue-as-new: the durability boundary (FR-007) -------------------
 
-    async def _continue_as_new(self, request: RoadmapInput) -> RoadmapStatus:
+    async def _continue_as_new(
+        self, request: RoadmapInput, *, same_work: bool = True
+    ) -> RoadmapStatus:
         """Continue-as-new at quiescence, carrying the run's state (FR-007).
 
         Called only when zero children are open and a child has concluded this
@@ -1239,6 +1259,10 @@ class RoadmapWorkflow:
         raises `NoReturn`, so the return annotation is the status the new run
         will eventually produce (the SDK surfaces it to the caller across the
         chain).
+
+        `same_work` is false after an idle wait. The next run is then a new look
+        at the corpus, as a schedule's next tick would be, and counts whatever
+        failures it meets as its own.
         """
         carry = RoadmapCarryOver.from_state(
             landed=self._landed,
@@ -1249,7 +1273,11 @@ class RoadmapWorkflow:
             max_concurrent_nodes=self._max_concurrent_nodes,
             idle_rescan_s=request.idle_rescan_s,
         )
-        carry = replace(carry, previous_status=self.roadmap_status())
+        carry = replace(
+            carry,
+            previous_status=self.roadmap_status(),
+            failure_run_id=self._failure_run_id if same_work else "",
+        )
         return await workflow.continue_as_new(
             RoadmapInput(
                 specs_root=request.specs_root,
@@ -1355,8 +1383,8 @@ class RoadmapWorkflow:
         before the send is attempted (FR-010): a notifier that is down loses the
         message, not the fact. Repetition is throttled so one message carries the
         count instead of one message per failure (FR-009, acceptance 2). The count
-        is per cause and per run, and a cause this run has already recorded comes
-        back as 0, which pages nobody.
+        is per cause and per chain of runs (`_failure_run_id`), and a cause the
+        chain has already recorded comes back as 0, which pages nobody.
 
         The page is a notice, not an escalation: no inline keyboard, no offered
         choice, no response deadline, and no pending escalation row (US2).
@@ -1369,6 +1397,7 @@ class RoadmapWorkflow:
                 db_path=None,
                 roadmap_id=roadmap_id,
                 failure_text=failure_text,
+                run_id=self._failure_run_id,
             ),
             **_FAST,
         )
@@ -1395,8 +1424,8 @@ class RoadmapWorkflow:
         A successful pass resets the consecutive-failure count (FR-009,
         acceptance 3). If the store shows prior failures, a recovery message is
         sent so the operator knows the scheduler is healthy again. A run that got
-        here with reads of its own failing has recovered from nothing: the store
-        keeps the causes this run recorded and answers 0.
+        here with failures of its own, or of the runs it continues, has recovered
+        from nothing: the store keeps the causes they recorded and answers 0.
         """
         roadmap_id = roadmap_workflow_id(request.specs_root)
         prior_count = await workflow.execute_activity(
@@ -1404,6 +1433,7 @@ class RoadmapWorkflow:
             ResetRoadmapFailuresInput(
                 db_path=None,
                 roadmap_id=roadmap_id,
+                run_id=self._failure_run_id,
             ),
             **_FAST,
         )
@@ -1414,6 +1444,20 @@ class RoadmapWorkflow:
                 SendRoadmapNoticeInput(roadmap_id=roadmap_id, message=message),
                 **_NOTIFY,
             )
+
+    async def _report_idle_pass(self, request: RoadmapInput) -> None:
+        """Report a recovery from a roadmap that waits instead of finishing.
+
+        Without this an idle roadmap never forgot a cause: one that came back
+        weeks after it was fixed went on from its old count, in silence. It is
+        best-effort, because this roadmap has no next tick to start it again.
+        """
+        try:
+            await self._report_run_success(request)
+        except Exception as exc:
+            if is_cancelled_exception(exc):
+                raise
+            workflow.logger.exception("reporting an idle pass raised: %s", exc)
 
     def _apply_promotions(self, roadmap: Roadmap) -> Roadmap:
         """Return a roadmap where promoted drafts are treated as ready (FR-008).
