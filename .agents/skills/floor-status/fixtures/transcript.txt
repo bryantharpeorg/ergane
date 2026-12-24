@@ -2,12 +2,16 @@ floor report: 158-operator-skills-report-and-act-by-declared-intent (RUNNING; wo
 evidence source: recorded status and verification-store rows
 node us1: state RUNNING  attempt 1
 node us2: state VERIFYING  attempt 2
-node us1: 2 recorded dispatches
-  dispatch 1 of 2: workflow-run-158a  attempt 1  runner debugger  model claude-opus-5  route gateway  evidence verification-store
-  dispatch 2 of 2: workflow-run-158b  attempt 1  runner debugger  model claude-opus-5  route subscription  evidence verification-store
-node us2: 2 recorded dispatches
-  dispatch 1 of 2: workflow-run-158c  attempt 1  runner promotion-debugger  model claude-sonnet-5  route gateway  evidence verification-store
-  dispatch 2 of 2: <unknown>  attempt 2  runner <unknown>  model <unknown>  route <unknown>  evidence verification-store
+node us1: 2 recorded dispatches, 2 attempts
+  dispatch 1 of 2: workflow-run-158a
+    attempt 1  verdict FAIL  criteria 5b0c7d1e  criteria drift yes  runner debugger  model claude-opus-5  route gateway  evidence verification-store
+  dispatch 2 of 2: workflow-run-158b
+    attempt 1  verdict PASS  criteria e94f2a63  criteria drift no  runner debugger  model claude-opus-5  route subscription  evidence verification-store
+node us2: 2 recorded dispatches, 2 attempts
+  dispatch 1 of 2: workflow-run-158c
+    attempt 1  verdict PASS  criteria e94f2a63  criteria drift no  runner promotion-debugger  model claude-sonnet-5  route gateway  evidence verification-store
+  dispatch 2 of 2: <unknown>
+    attempt 2  verdict FAIL  criteria <unknown>  criteria drift <unknown>  runner <unknown>  model <unknown>  route <unknown>  evidence verification-store
 unavailable: temporal socket unavailable
 unavailable: landing head target repo unavailable
 unavailable: process not running
