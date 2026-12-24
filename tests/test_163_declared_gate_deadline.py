@@ -774,11 +774,11 @@ async def _roadmap_child_input(
     from tests.test_roadmap_scheduler import HARNESS_REVISION, _BootRevisionInterceptor
 
     from factory.workgraph.derive import derive_workgraph as _derive
-    from factory.activities.roadmap_activities import DeriveInput
+    from factory.activities.roadmap_activities import DeriveInput, spec_text_of
 
     def _derive_runner(request: DeriveInput) -> Any:
         return _derive(
-            request.spec_text,
+            spec_text_of(request, request.epic_id),
             epic_id=request.epic_id,
             feature=request.feature,
             specs_root=request.specs_root,

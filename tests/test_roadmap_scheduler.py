@@ -655,10 +655,11 @@ class RoadmapWorld:
 
     def _derive_full(self, request) -> Any:
         """Default derive seam: the full pre-delta graph, no git baseline."""
+        from factory.activities.roadmap_activities import spec_text_of
         from factory.workgraph.derive import derive_workgraph
 
         return derive_workgraph(
-            request.spec_text,
+            spec_text_of(request, request.epic_id),
             epic_id=request.epic_id,
             feature=request.feature,
             specs_root=request.specs_root,

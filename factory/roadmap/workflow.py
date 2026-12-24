@@ -146,6 +146,10 @@ with workflow.unsafe.imports_passed_through():
 #: keeps that code's order to its end.
 _REFILL_PATCH = "roadmap-free-slot-is-refilled"
 
+#: The patch marker for leaving a spec's text out of the workflow, decided once
+#: per run in the same way (see `RoadmapWorkflow._spec_text`).
+_SPEC_TEXT_PATCH = "roadmap-spec-text-stays-in-activities"
+
 #: Sentinel node id for a roadmap-level escalation.  A roadmap run is not a node,
 #: but the escalations table is keyed by (epic_id, node_id); this sentinel keeps
 #: roadmap failures in the same table and queryable as `node_id = 'roadmap'`.
@@ -997,9 +1001,7 @@ class RoadmapWorkflow:
                 **_FAST,
             )
             self._previous_status = None
-            # Per-spec text is read lazily by `_spec_text` and cached in
-            # `_roadmap_text` so drift detection and derivation see the same text
-            # without adding a batch read activity to every pass (SC-003).
+            # Filled only by a run older than `_SPEC_TEXT_PATCH`; see `_spec_text`.
             self._roadmap_text = {}
             # Apply the operator's promotions: a draft the operator promoted
             # by signal is treated as ready this pass (FR-008, acceptance 3).
@@ -1417,21 +1419,16 @@ class RoadmapWorkflow:
                 entries.append(entry)
         return Roadmap(specs_root=roadmap.specs_root, entries=entries)
 
-    async def _read_spec_texts(self, specs_root: str) -> dict[str, str]:
-        """Read every spec's text on demand, not in a batch (FR-009, FR-010).
-
-        The drift resolver needs the current spec text for each `state: landed`
-        spec, and `_dispatch` needs it for derivation. Reading lazily per spec
-        keeps history small: a batch read would add N activities to every pass
-        for a corpus of N specs, and US3's history-bound test measures each run.
-        Workflow code cannot touch the filesystem, so each read runs as an activity.
-        """
-        if self._roadmap is None:
-            return {}
-        return {}
-
     async def _spec_text(self, specs_root: str, spec_dir: str) -> str:
-        """Read one spec's text, caching it per pass."""
+        """The spec text to put in an activity's input: none, since the patch.
+
+        The activities read the document themselves (`spec_text_of`). Carried
+        through here it was recorded once per read and once per use, which made
+        it nearly all of a run's history. A run that was already open keeps the
+        read it recorded, cached per pass so its drift and derivation agree.
+        """
+        if workflow.patched(_SPEC_TEXT_PATCH):
+            return ""
         text = self._roadmap_text.get(spec_dir)
         if text is None:
             text = await workflow.execute_activity(
@@ -1710,6 +1707,7 @@ class RoadmapWorkflow:
                         target_repo=request.target_repo,
                         spec_dir=spec_dir,
                         spec_text=spec_text,
+                        specs_root=request.specs_root,
                     ),
                     **_FAST,
                 )
@@ -1776,6 +1774,7 @@ class RoadmapWorkflow:
                         target_repo=request.target_repo,
                         spec_dir=entry.spec_dir,
                         spec_text=spec_text,
+                        specs_root=request.specs_root,
                     ),
                     **_FAST,
                 )
