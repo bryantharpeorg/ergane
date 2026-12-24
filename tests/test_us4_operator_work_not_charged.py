@@ -278,10 +278,10 @@ def test_genuine_escape_files_with_evidence_intact(
     assert f"target:{TRACKED_FILE}" in finding.refs
     assert "ledger.db" in finding.refs or "ledger.db" in (finding.notes or "")
     assert finding.notes is not None
-    assert "Tracked paths changed in target repository:" in finding.notes
+    assert "Paths changed in the target working tree:" in finding.notes
     # The bounded-evidence contract is untouched: the listed paths and the
     # exact counts both survive.
-    assert "1 tracked path(s)" in finding.summary
+    assert "1 path(s) in the target working tree" in finding.summary
     assert "1 runtime-root path(s)" in finding.summary
 
 

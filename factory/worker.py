@@ -83,6 +83,7 @@ from factory.activities import (
 from factory import versioning
 from factory.build_identity import code_identity
 from factory.controlplane.resolve import resolve_temporal_target
+from factory.env import ERGANE_ROOT_ENV
 from factory.escalation.question import QuestionWorkflow
 from factory.escalation.workflow import EscalationWorkflow
 from factory.notify.redact import configure_logging
@@ -92,6 +93,8 @@ from factory.roadmap.workflow import (
     RoadmapWorkflow,
 )
 from factory.workgraph.workflow import TASK_QUEUE, EpicWorkflow
+from factory.workgraph.worktree import select_factory_root
+from factory.supervision.units import supervision_home
 from factory.supervision.worker_readiness import (
     WorkerBootIdentity,
     set_worker_boot_provider,
@@ -427,6 +430,11 @@ class _WorkerRevisionInterceptor(Interceptor):
         return _Inbound
 
 
+#: The directory that holds the `factory` package this worker imported: a
+#: checkout, or `site-packages` in a wheel install.
+_INSTALL_ROOT = Path(__file__).resolve().parent.parent
+
+
 def raise_open_files_limit() -> None:
     """Raise the soft open-files limit to `OPEN_FILES`, or to a lower hard limit.
 
@@ -438,8 +446,52 @@ def raise_open_files_limit() -> None:
         resource.setrlimit(resource.RLIMIT_NOFILE, (min(hard, OPEN_FILES), hard))
 
 
+def check_runtime_root() -> None:
+    """Refuse to keep the factory's state where an upgrade of Ergane deletes it.
+
+    With no root named, or a relative one, the state goes where the worker was
+    started, and the unit a wheel install writes starts it in `site-packages`. A
+    deployment's own tree is only warned about: that is the shipped default, and
+    reaping one moves its records out first.
+    """
+    selection = select_factory_root()
+    root = selection.path.resolve()
+    if not root.is_relative_to(_INSTALL_ROOT):
+        return
+    named = (
+        f"no {ERGANE_ROOT_ENV} is set"
+        if selection.source is None
+        else f"{selection.source} is {os.environ[selection.source]!r}"
+    )
+    remedy = (
+        f"Set {ERGANE_ROOT_ENV} to an absolute path in the output of the environment "
+        "command given to `ergane worker install`."
+    )
+    if _INSTALL_ROOT.name in ("site-packages", "dist-packages"):
+        move = (
+            f" First move {root} there: this host's stores are in it."
+            if selection.exists
+            else ""
+        )
+        raise SystemExit(
+            f"{named}, so this worker would keep its stores and "
+            f"agent homes in {root}, inside the installed package, where the next "
+            f"upgrade of Ergane deletes them. {remedy}{move}"
+        )
+    if _INSTALL_ROOT.is_relative_to(supervision_home().resolve()):
+        logger.warning(
+            "%s, so this worker keeps its state in its own deployment, "
+            "%s. No other version sees it, and its agent homes are deleted with the "
+            "deployment. %s",
+            named,
+            root,
+            remedy,
+        )
+
+
 async def main() -> None:
     """Connect, register, and poll `workgraph` until interrupted."""
+    check_runtime_root()
     raise_open_files_limit()
     # 048-US4: the environment still wins, so a host exporting TEMPORAL_ADDRESS
     # — this one, via scripts/ergane-env.sh — polls exactly the server it did

@@ -3,7 +3,8 @@
 > join a git repository to Ergane
 
 Interview the operator and write the Ergane declarations into the repository:
-`ergane.yaml`, a `.gitignore` entry, and `.ergane/`.
+`ergane.yaml`, two `.gitignore` lines (`.ergane/`, and `.ergane-detector/` for
+the boundary detector's snapshots beside it), and `.ergane/`.
 
 ```
 ergane init [<path>] [--check] [--wire] [--non-interactive]

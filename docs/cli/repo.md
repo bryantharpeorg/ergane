@@ -65,7 +65,7 @@ registry entry.
 | `--lock-timeout` | seconds to wait for the registry lock (default 30) |
 
 **The repository's own files are left exactly as they are** — the manifest, the
-`.gitignore` line and `.ergane/`. Removing those is your git work, deliberately,
+`.gitignore` lines and `.ergane/`. Removing those is your git work, deliberately,
 because they are committed content and this command does not write to anyone's
 history.
 

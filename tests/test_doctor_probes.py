@@ -420,7 +420,9 @@ class TestGatherOwnsExactlyOneEventLoop:
         snapshot = StaleWorktreeProbe().gather()
 
         assert "closed-epic" in snapshot.closed_epic_ids
-        assert snapshot.worktrees == [Path(".factory/worktrees/closed-epic/us1")]
+        assert snapshot.worktrees == [
+            tmp_path.resolve() / ".factory/worktrees/closed-epic/us1"
+        ]
 
     def test_orphaned_key_gather_from_sync_context(
         self, fake_temporal: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path

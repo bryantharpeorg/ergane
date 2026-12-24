@@ -184,7 +184,7 @@ def test_genuine_escape_files_critical_and_names_no_sibling(
     assert finding.severity is Severity.CRITICAL
     assert "target:src/calc.py" in finding.refs
     assert finding.notes is not None
-    assert "Tracked paths changed in target repository:" in finding.notes
+    assert "Paths changed in the target working tree:" in finding.notes
     # The sibling's removal is in neither half of the finding.
     assert not [ref for ref in finding.refs if ref.startswith("runtime:")]
     assert SIBLING_NODE not in finding.summary

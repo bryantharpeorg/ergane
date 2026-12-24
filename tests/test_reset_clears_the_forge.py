@@ -226,6 +226,42 @@ async def test_reset_retires_the_remote_node_branch_keeping_its_tip(
     assert model.heads == {f"{archive_prefix(head)}/{NODE_TIP[:12]}": NODE_TIP}
 
 
+async def test_a_branch_the_reset_kept_is_kept_on_the_forge_too(
+    tmp_path: Path,
+    target_repo: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+    offline_temporal: None,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """With the node's branch checked out by the operator, the local half keeps it.
+
+    The forge half retired the same branch on origin two lines further down. The
+    next reset, once the checkout is off the branch, does both.
+    """
+    repo, factory_root, graph = _scratch_epic(
+        tmp_path, target_repo, monkeypatch, with_origin=True
+    )
+    origin = Path(git(repo, "remote", "get-url", "origin").strip())
+    _push_a_dead_attempt(repo, factory_root)
+    head = _node_head()
+    git(repo, "worktree", "remove", "--force", str(factory_root / "worktrees" / EPIC_ID / NODE_ID))
+    git(repo, "checkout", "--quiet", head)
+
+    await build_module._reset_epic(graph, forge=_OriginForge(origin))
+
+    said = capsys.readouterr().out
+    assert ref_exists(origin, f"refs/heads/{head}")
+    assert f"kept branch {head}" in said and str(repo) in said
+    assert f"forge: not done for {head}" in said
+    assert "archived" not in said
+
+    git(repo, "checkout", "--quiet", "main")
+    await build_module._reset_epic(graph, forge=_OriginForge(origin))
+
+    assert not ref_exists(origin, f"refs/heads/{head}")
+    assert "archived branch" in capsys.readouterr().out
+
+
 # --- T023 / US3-S3: a rebuilt node pushes, and would not have before ----------
 
 

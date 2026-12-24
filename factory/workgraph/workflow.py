@@ -375,6 +375,10 @@ JUDGE_SCORING_BACKEND = "litellm-chat-completions"
 #: Reached only when the target's packet policy is enabled.
 PACKET_NAMES_ITS_RUN = "packet-names-its-run-v1"
 
+#: Patch marker: a landing that is killed ends even if its cleanup fails.
+#: Consulted only once a removal or an archive has failed.
+KILLED_LANDING_SURVIVES_CLEANUP = "killed-landing-survives-cleanup"
+
 
 def _subscription_scoring_backend(agent: str) -> str:
     """288 FR-010: Claude Code's transport, preserving 191's Codex value."""
@@ -5416,8 +5420,7 @@ class EpicWorkflow:
         # work whatever the operator decides (constitution VI), and removal takes
         # the directory and never the branch. US2 then archives the branch and
         # clears the live remote ref.
-        await self._remove_worktree(graph, record.node_id, packet_outcome="killed")
-        await self._archive_and_clear_remote_branch(graph, record)
+        await self._clean_up_killed_landing(graph, record)
         if record.landing is not None:
             record.landing = replace(record.landing, state=LandingState.KILLED)
         record.state = NodeState.KILLED
@@ -5978,8 +5981,7 @@ class EpicWorkflow:
                         for failure in snapshot.required_check_failures
                     )
                     await self._withdraw_ended_landing(graph, record)
-                    await self._remove_worktree(graph, node_id, packet_outcome="killed")
-                    await self._archive_and_clear_remote_branch(graph, record)
+                    await self._clean_up_killed_landing(graph, record)
                     record.landing = replace(record.landing, state=LandingState.KILLED)
                     record.state = NodeState.KILLED
                     self._observe(
@@ -6000,8 +6002,7 @@ class EpicWorkflow:
             # terminal and asks nothing. (STALLED reaches here only in a history
             # older than its page.) Node ends killed, branch preserved. US2 archives
             # the branch and clears the live remote ref before marking it killed.
-            await self._remove_worktree(graph, node_id, packet_outcome="killed")
-            await self._archive_and_clear_remote_branch(graph, record)
+            await self._clean_up_killed_landing(graph, record)
             record.landing = replace(record.landing, state=LandingState.KILLED)
             record.state = NodeState.KILLED
             self._observe(
@@ -6098,7 +6099,8 @@ class EpicWorkflow:
 
         The pull request can have been offered before a recovery changed the
         tree. What merged is the offer, so later work is committed to the node's
-        branch before its worktree goes (constitution VI).
+        branch before its worktree goes (constitution VI), and the removal then
+        archives that branch.
         """
         offered = record.last_result
         if keep_tree is None and offered is not None and record.attempt > offered.attempt:
@@ -6116,7 +6118,8 @@ class EpicWorkflow:
                 _report_housekeeping(
                     record,
                     f"PR #{record.landing.pr_number} merged as attempt {offered.attempt} "
-                    f"left it; later work is on branch {record.branch}",
+                    f"left it; later work is in the target clone, archived under "
+                    f"archive/{record.branch}/",
                 )
             except ActivityError as exc:
                 keep_tree = f"later work could not be committed: {_failure_detail(exc)}"
@@ -6170,7 +6173,12 @@ class EpicWorkflow:
         return True
 
     async def _remove_worktree(self, graph: WorkGraph, node_id: str, *, packet_outcome: str | None = None) -> None:
-        """The worktree removal deferred to landing-terminal time (plan.md § US1)."""
+        """The worktree removal deferred to landing-terminal time (plan.md § US1).
+
+        A merged node's branch goes with it. The killed paths clear theirs with
+        an activity of their own; asking for it here leaves the commands a
+        running history replays as they were.
+        """
         if packet_outcome is not None:
             await self._collect_node_packet(graph, node_id, self._nodes[node_id], outcome=packet_outcome)
         await workflow.execute_activity(
@@ -6179,6 +6187,7 @@ class EpicWorkflow:
                 epic_id=graph.epic_id,
                 node_id=node_id,
                 target_repo=graph.target_repo,
+                retire_branch=packet_outcome == "merged",
             ),
             **_GIT,
         )
@@ -6208,6 +6217,37 @@ class EpicWorkflow:
         if report:
             _report_housekeeping(record, "; ".join(report))
         return report
+
+    async def _clean_up_killed_landing(
+        self, graph: WorkGraph, record: NodeRecord
+    ) -> None:
+        """Remove the worktree and archive the branch of a landing that is killed.
+
+        A failure of either is reported beside the cause, as a merged node's is
+        (255), and the caller still ends the landing. Raised, it would leave the
+        landing REJECTED behind a page that is already answered, and the scheduler
+        would start the same recovery again at once, without end. The archive is
+        asked for after a failed removal too, because a directory that is not the
+        node's worktree stops the removal and not the archive.
+        """
+        async def remove() -> None:
+            await self._remove_worktree(graph, record.node_id, packet_outcome="killed")
+
+        async def archive() -> None:
+            await self._archive_and_clear_remote_branch(graph, record)
+
+        for name, step in (("worktree", remove), ("branch", archive)):
+            try:
+                await step()
+            except ActivityError as exc:
+                # A ride that is cancelled is being ended by `_kill_landings`.
+                if is_cancelled_exception(exc) or not workflow.patched(
+                    KILLED_LANDING_SURVIVES_CLEANUP
+                ):
+                    raise
+                _report_housekeeping(
+                    record, f"{name} cleanup after the kill failed: {_failure_detail(exc)}"
+                )
 
     # --- the landing-recovery routing (US2, FR-005/006/007/008) ---------------
 
@@ -7519,8 +7559,7 @@ class EpicWorkflow:
         # nobody offered on its first arrival — that is refused above. US2 then
         # archives the branch and clears the live remote ref.
         if archive_error is None:
-            await self._remove_worktree(graph, record.node_id, packet_outcome="killed")
-            await self._archive_and_clear_remote_branch(graph, record)
+            await self._clean_up_killed_landing(graph, record)
         else:
             # 272-US4: the archive may have failed before committing dirty state.
             await self._collect_node_packet(graph, record.node_id, record, outcome="killed")

@@ -212,17 +212,30 @@ authored to run.
 
 **The runtime root.** Everything below that this document writes under
 `.ergane/` — worktrees, per-node homes, transcripts, process handles, and the
-three SQLite stores — sits beneath one directory resolved once per process. It
-defaults to `.ergane` against the worker's working directory and is overridden by
-`ERGANE_ROOT`. The directory was called `.factory` before 043, and an
-installation that still carries the old name keeps working: the resolver
-recognises it, and `ergane repo migrate-runtime-root` moves the state across when
-an operator chooses to. Read paths below as relative to the resolved root, not as
-literal `.ergane/` on every host.
+three SQLite stores — sits beneath one directory. It defaults to `.ergane` in the
+worker's working directory and is overridden by `ERGANE_ROOT`. The resolver always
+answers with an absolute path, so git running in the target clone and the worker
+reading from its own directory mean the same place. The directory was called
+`.factory` before 043, and an installation that still carries the old name keeps
+working: the resolver recognises it, and `ergane repo migrate-runtime-root` moves
+the state across when an operator chooses to. Read paths below as relative to the
+resolved root, not as literal `.ergane/` on every host.
+
+A worker whose root would be inside an installed package refuses to run, because the
+next upgrade deletes `site-packages`. The root lands there when the worker is started
+from the package and `ERGANE_ROOT` is unset or relative. A sandboxed agent sees an
+empty, read-only directory where the runtime root is, with its own worktree and home
+mounted in it, so no store, transcript or other node's home is readable from inside.
+Nothing deletes a node's home when its epic closes, because a home can hold a login or a
+Codex result that was never handed back. They add up, and removing old ones is the
+operator's call.
 
 **Transcript archiving.** Every attempt's evidence lands under
 `.ergane/transcripts/<epic>/<node>/attempt-<n>/` — the agent's `stdout.log` and its
-session transcript, archived on every path including timeout and kill. Transcripts
+session transcript, archived on every path including timeout and kill. Attempt
+numbers restart with each dispatch, so when a node is dispatched again, what the
+earlier dispatch left there and under `.ergane/landing/<epic>/<node>/` is first
+moved into a `dispatch-<run id>/` directory beside it. Transcripts
 live on the worker host beside the ledger; they are never written into a target
 repo's worktree and never committed. The adapter's pid/pgid handles live alongside
 under `.ergane/run/`, so a crashed worker's orphaned process group is reaped before
@@ -751,6 +764,19 @@ given back and a page says what stopped it. `RETRY` there starts the recovery
 again, nothing retries by itself, and silence (or a page nobody received) pauses the epic
 instead of ending the node, as the ladder does for the same causes (095-US2, 142-US2). A tree
 that passes with no agent has still passed.
+
+Once a landing is confirmed merged, the node's worktree is removed and its branch is renamed
+to `archive/factory/<epic>/<node>/<sha12>`, here and on `origin`, so no landed story leaves a
+`factory/...` branch behind. `origin` gets the commit it already had. Files the tree still
+held after that commit are committed to the local archive only, because nobody reviewed them.
+A remote that cannot be reached is logged and the node still ends MERGED. `origin` then keeps
+the live branch until `ergane build reset` clears it, and a reset puts every archive branch
+of the node on `origin`, those files included.
+
+A landing that ends KILLED is cleaned up in the same way, with its leftovers archived on
+`origin` too. Git can refuse to commit what the tree still holds: a stale `index.lock`, an
+unreadable file, a full disk. Nothing is deleted then. The node still ends KILLED, its
+directory and branch stay, and `ergane build status` gives the reason after `housekeeping:`.
 
 A PR closed manually without merging is an operator kill: the node ends KILLED, the branch is
 preserved, and the notifier sends the **manual-intervention notice** (notify-only, no

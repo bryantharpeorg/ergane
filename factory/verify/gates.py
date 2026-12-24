@@ -189,13 +189,16 @@ def ordered_binds(binds: Sequence[tuple[str, str, str]]) -> list[str]:
     Ties keep the caller's order, so two binds at the same depth stay as
     written. A temporary overlay is emitted as ``--overlay-src <source>
     --tmp-overlay <destination>`` at its destination's depth, before the
-    deeper writable stores and read-only link files it contains (291 US1).
+    deeper writable stores and read-only link files it contains (291 US1). A
+    ``--tmpfs`` entry has no source, and hides the directory it covers.
     """
     ordered = sorted(binds, key=lambda bind: len(Path(bind[2]).parts))
     argv: list[str] = []
     for flag, source, dest in ordered:
         if flag == "--tmp-overlay":
             argv.extend(["--overlay-src", source, flag, dest])
+        elif flag == "--tmpfs":
+            argv.extend([flag, dest])
         else:
             argv.extend([flag, source, dest])
     return argv

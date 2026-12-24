@@ -120,6 +120,10 @@ operations can still contact GitHub; passing nodes are not enqueued for merge.
 The epic's node table: state, attempt number, branch, PR number, landing state,
 terminal reason, provenance, recovery cycles.
 
+`COMPLETED` on the first line means that every story ended, not that every story
+landed. When some did not, the same line counts and names them: `2 of 3 stories
+did not land: us2 KILLED, us3 KILLED`.
+
 Once a node has finished an attempt, its line also says what the judge answered
 on the newest finished one: `judge PASS (attempt 2)`, or `judge not run
 (attempt 1)` when that attempt never reached the judge. The attempt is named
@@ -185,9 +189,15 @@ unavailable once it is gone.
 ### `ergane build salvage <graph | epic-id>`
 
 Read-only, and needs no Temporal server — which is the point. For every node of
-the epic's graph, found the way [`reset`](#steering) finds it, it reports the branch and tip, every per-attempt salvage ref
-(`refs/salvage/<epic>/<node>/attempt-<n>-<sha12>`), and whether the branch exists
-off this machine.
+the epic's graph, found the way [`reset`](#steering) finds it, it reports the
+branch and tip, whether `origin` has that commit, every
+`archive/factory/<epic>/<node>/<sha12>` branch a kill, a reset or a landing
+renamed the node's branch to, and every per-attempt salvage ref
+(`refs/salvage/<epic>/<node>/attempt-<n>-<sha12>`).
+
+`on the remote at another commit` means `origin` has a branch of that name and
+not the commit printed on the `tip` line. Treat that work as being on this
+machine only.
 
 A terminated epic's workflow is usually gone. The work usually is not. Reach for
 this before concluding anything was lost.
@@ -273,6 +283,26 @@ no worktree survived either, the wrong clone reports every node as `nothing to d
 the survivors belong to another clone it refuses before touching anything. When
 only some do, it resets the rest, leaves those alone and exits 1. Either way it
 names the clone to pass to `--target-repo`, and one run per clone clears the epic.
+
+A node directory that is no longer a git worktree, because something deleted the
+`.git` file inside it, is left as it is and reported by path. Its branch is still
+archived. Look at what the directory holds and remove it yourself: a relaunch
+refuses to dispatch into it.
+
+What a worktree still holds is committed before it is removed. If git refuses that
+commit, over a stale `index.lock` or a file it cannot read, `reset` stops at that
+node with git's message and leaves its worktree and branch as they are. Fix what
+the message names and run it again.
+
+The archive branches go to `origin` one at a time. One that `origin` refuses, for a
+file that is too large, say, is reported as being in this clone only and does not
+hold up the rest.
+
+A node's worktree made under another runtime root is found and archived too. If
+you have checked the node's branch out yourself, in the clone or in a worktree of
+your own, `reset` leaves that checkout and the branch as they are, on `origin` too,
+along with the node's pull request, and names the checkout. Switch it to another
+branch and run `reset` again.
 
 ---
 

@@ -62,6 +62,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import subprocess
 import uuid
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -100,6 +101,7 @@ from factory.workgraph.adapter import (
     STDOUT_LOG_NAME,
     AdapterError,
     adapter_for,
+    home_path,
     transcript_dir,
 )
 from factory.workgraph.codex_events import (
@@ -162,12 +164,20 @@ WORKTREE_FAILED = "WORKTREE_FAILED"
 SPEC_REVISION_PROOF_FAILED = "SPEC_REVISION_PROOF_FAILED"
 
 #: The activity error type for a node directory that belongs to a different
-#: clone than the dispatch names (107 FR-003). Never retryable, and that is the
+#: clone than the dispatch names (107 FR-003), or to none. Never retryable, and that is the
 #: whole reason it is not `WORKTREE_FAILED`: two repositories disagreeing about
 #: who owns a directory is deterministic, so the retry budget above would spend
 #: three attempts arriving at the same refusal, interleaved with Temporal's own
 #: retry noise, over a fault only an operator can clear.
 WORKTREE_OWNERSHIP_MISMATCH = "WORKTREE_OWNERSHIP_MISMATCH"
+
+#: Names the dispatch that owns the `attempt-<n>` directories beside it.
+DISPATCH_MARKER_NAME = ".dispatch"
+
+#: How long each remote call that retires a merged node's branch may take. The
+#: node reads as merged only once the activity returns, and three calls at git's
+#: own bound outlast the activity's.
+RETIRE_REMOTE_TIMEOUT_S = 30
 
 #: The activity error type for an agent that could not be started at all — no
 #: such adapter, or no such binary on the worker host. Distinct from a non-zero
@@ -205,9 +215,10 @@ TASKS_FILENAME = "tasks.md"
 def factory_root() -> Path:
     """The worker host's state directory (plan.md § Storage).
 
-    Relative by default, so it resolves against the worker's working directory
-    exactly the way 001's ledger and 002's evidence store do.  Honors the legacy
-    `FACTORY_ROOT` env name and reports it once per process.
+    Always absolute. With no override it is `.ergane/` under the worker's working
+    directory, made absolute here because git runs in the target clone and would
+    resolve a relative path there.  Honors the legacy `FACTORY_ROOT` env name and
+    reports it once per process.
     """
     root, _choice, _source = worktrees.resolve_factory_root(FACTORY_ROOT_ENV)
     return root
@@ -471,8 +482,52 @@ async def prepare_worktree(request: PrepareWorktreeInput) -> PreparedWorktree:
     except WorktreeError as exc:
         raise ApplicationError(str(exc), type=WORKTREE_FAILED) from exc
 
+    run_id = activity.info().workflow_run_id if activity.in_activity() else None
+    if run_id is not None:
+        await asyncio.to_thread(
+            _set_aside_earlier_dispatch, request.epic_id, request.node_id, run_id
+        )
     _require_standards(request, prepared)
     return prepared
+
+
+def _set_aside_earlier_dispatch(epic_id: str, node_id: str, run_id: str) -> None:
+    """Move what an earlier dispatch's attempts left out of this one's way.
+
+    Transcripts and landing bodies are kept by attempt number, and a dispatch
+    counts its attempts from 1, so the second dispatch of a node wrote over the
+    first one's. They are moved into `dispatch-<run id>/` beside where they were,
+    never deleted. Best effort: a story is not held up over an older one's logs.
+    """
+    root = factory_root()
+    node_dirs = [root / tree / epic_id / node_id for tree in ("transcripts", "landing")]
+    marker = node_dirs[0] / DISPATCH_MARKER_NAME
+    try:
+        earlier = marker.read_text(encoding="utf-8").strip() if marker.exists() else ""
+        if earlier == run_id:
+            return
+        now = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
+        label = earlier or f"unknown-{now}"
+        if any((node_dir / f"dispatch-{label}").exists() for node_dir in node_dirs):
+            # An earlier move stopped halfway: what it moved is not to be mixed.
+            label = f"{label}-{now}"
+        for node_dir in node_dirs:
+            attempts = sorted(node_dir.glob("attempt-*"))
+            aside = node_dir / f"dispatch-{label}"
+            if attempts:
+                aside.mkdir()
+            for attempt in attempts:
+                attempt.rename(aside / attempt.name)
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(f"{run_id}\n", encoding="utf-8")
+    except OSError as exc:
+        logger.warning(
+            "the transcripts an earlier dispatch of %s/%s left could not be set "
+            "aside, and this one may write over them: %s",
+            epic_id,
+            node_id,
+            exc,
+        )
 
 
 @dataclass(frozen=True)
@@ -599,6 +654,12 @@ async def run_agent_attempt(context: AttemptContext) -> AdapterResult:
     non-retryable `AGENT_LAUNCH_FAILED` when there was no agent to run.
     """
     root = factory_root()
+    if not Path(context.home_path).is_absolute():
+        # The workflow cannot know this worker's root, so it sends the default
+        # one's name, and that would be made wherever the worker was started.
+        context = replace(
+            context, home_path=str(home_path(root, context.epic_id, context.node_id))
+        )
     from datetime import datetime, timezone
     usage_started_at = datetime.now(timezone.utc).isoformat()
     usage_completed = False
@@ -1078,6 +1139,9 @@ async def salvage_worktree(request: SalvageWorktreeInput) -> str:
     logged, never raised: an unreachable remote that failed this activity would
     turn a successful salvage into a failed one.
 
+    Raises non-retryable `WORKTREE_OWNERSHIP_MISMATCH`, with nothing committed,
+    when the node's directory is no longer its own checkout.
+
     The ref is written before the mirror so the mirror can carry it (FR-008).
 
     The return value stays a plain `str` (047 FR-005). Three call sites in
@@ -1096,6 +1160,12 @@ async def salvage_worktree(request: SalvageWorktreeInput) -> str:
             factory_root=factory_root(),
             reoffer=request.reoffer,
         )
+    except WorktreeOwnershipError as exc:
+        # The directory is no longer this node's worktree, and answers the same
+        # on every retry. First, because it is a `WorktreeError` too.
+        raise ApplicationError(
+            str(exc), type=WORKTREE_OWNERSHIP_MISMATCH, non_retryable=True
+        ) from exc
     except WorktreeError as exc:
         raise ApplicationError(str(exc), type=WORKTREE_FAILED) from exc
 
@@ -1137,11 +1207,18 @@ async def salvage_worktree(request: SalvageWorktreeInput) -> str:
 
 @dataclass(frozen=True)
 class RemoveWorktreeInput:
-    """Which node's worktree to sweep, and the clone that administers it."""
+    """Which node's worktree to sweep, and the clone that administers it.
+
+    `retire_branch` is set for a merged node: its branch on the remote has done
+    its work, and one per landed story is what origin kept. Carried here rather
+    than by a second activity, so the commands a running epic replays are the
+    ones it recorded.
+    """
 
     epic_id: str
     node_id: str
     target_repo: str
+    retire_branch: bool = False
 
 
 @activity.defn
@@ -1149,9 +1226,16 @@ async def remove_worktree(request: RemoveWorktreeInput) -> None:
     """Delete the node's worktree directory, leaving the branch and its history.
 
     Cleanup, never deletion of the record: once `.factory/` is swept, the branch
-    and its salvage commits are the only thing left of the attempt. Idempotent —
+    and its salvage commits are the only thing left of the attempt, so what the
+    tree still holds uncommitted is committed there first. Idempotent —
     an already-removed worktree, or one a node killed before dispatch never had,
     is success.
+
+    With `retire_branch` the node's branch is then renamed into the archive
+    namespace, here and on origin. Origin gets the merged commit and not what was
+    committed over it just now, which nobody reviewed. That half is logged and never raised, and each
+    remote call in it is bounded: the merge is already confirmed, and tidying a
+    name may neither undo it nor hold it up (255).
     """
     try:
         await asyncio.to_thread(
@@ -1161,8 +1245,33 @@ async def remove_worktree(request: RemoveWorktreeInput) -> None:
             request.node_id,
             factory_root=factory_root(),
         )
+    except WorktreeOwnershipError as exc:
+        raise ApplicationError(
+            str(exc), type=WORKTREE_OWNERSHIP_MISMATCH, non_retryable=True
+        ) from exc
     except WorktreeError as exc:
         raise ApplicationError(str(exc), type=WORKTREE_FAILED) from exc
+
+    if not request.retire_branch:
+        return
+    try:
+        report = await asyncio.to_thread(
+            worktrees.archive_and_clear_remote_branch,
+            request.target_repo,
+            request.epic_id,
+            request.node_id,
+            factory_root=factory_root(),
+            remote_timeout_s=RETIRE_REMOTE_TIMEOUT_S,
+            merged=True,
+        )
+    except (WorktreeError, OSError, subprocess.SubprocessError) as exc:
+        report = [f"the merged branch was not retired: {exc}"]
+    logger.info(
+        "merged branch of %s/%s: %s",
+        request.epic_id,
+        request.node_id,
+        "; ".join(report) or "nothing to retire",
+    )
 
 
 @dataclass(frozen=True)
@@ -1183,8 +1292,8 @@ async def archive_and_clear_remote_branch(
     Runs on terminal (non-parked) paths after salvage: the local branch is
     renamed into the archive namespace, the archive is pushed to origin, and
     the live ref is deleted only when an archive ref already holds its tip.
-    Returns report lines and never raises: an unreachable remote or a tip no
-    archive holds is reported and left alone.
+    Returns report lines: an unreachable remote or a tip no archive holds is
+    reported and left alone. What raises is a worktree git will not commit in.
     """
     return await asyncio.to_thread(
         worktrees.archive_and_clear_remote_branch,

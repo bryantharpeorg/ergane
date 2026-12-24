@@ -26,15 +26,23 @@ import factory.workgraph.worktree as worktree_module
 from factory.activities.agent_activities import (
     ERGANE_ROOT_ENV,
     FACTORY_ROOT_ENV,
+    PrepareWorktreeInput,
     factory_root,
+    prepare_worktree,
 )
 from factory.workgraph.worktree import (
     DEFAULT_FACTORY_ROOT,
     DEFAULT_RUNTIME_ROOT,
     LEGACY_FACTORY_ROOT,
     RuntimeRootChoice,
+    ensure,
     resolve_factory_root,
 )
+from factory import worker as worker_module
+from factory.supervision.units import supervision_home
+from factory.workgraph.adapter import AgentInvocation, BwrapBackend
+from tests.target_repo import git
+from tests.test_toolchain_discovery import PlantedHost
 
 #: The migration command the resolver names when it finds the legacy root.
 MIGRATION_COMMAND = "ergane repo migrate-runtime-root"
@@ -116,6 +124,75 @@ def test_factory_root_helper_routes_through_resolver(
 
     with pytest.warns(DeprecationWarning, match=MIGRATION_COMMAND):
         assert factory_root().resolve() == tmp_path / LEGACY_FACTORY_ROOT
+
+
+@pytest.mark.parametrize(
+    ("present", "expected"),
+    [
+        ((), DEFAULT_RUNTIME_ROOT),
+        ((DEFAULT_RUNTIME_ROOT,), DEFAULT_RUNTIME_ROOT),
+        ((LEGACY_FACTORY_ROOT,), LEGACY_FACTORY_ROOT),
+        ((DEFAULT_RUNTIME_ROOT, LEGACY_FACTORY_ROOT), DEFAULT_RUNTIME_ROOT),
+    ],
+    ids=["neither", "new-only", "legacy-only", "both"],
+)
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")
+def test_the_resolved_root_is_absolute_whichever_directory_is_chosen(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    present: tuple[Path, ...],
+    expected: Path,
+) -> None:
+    """A relative root names a different directory in every process that reads it."""
+    _unset_factory_root(monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    for name in present:
+        (tmp_path / name).mkdir()
+
+    root, _choice, _source = resolve_factory_root()
+
+    assert root.is_absolute()
+    assert root == (tmp_path / expected).resolve()
+
+
+def test_a_worktree_prepared_from_outside_the_clone_is_where_it_says(
+    tmp_path: Path,
+    target_repo: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A worker started anywhere but the target repository finds its own worktree.
+
+    `git worktree add` ran with the target clone as its directory, so a relative
+    root put the worktree inside the clone while the reuse check, the standards
+    read and the launcher all looked under the worker's own directory. A second
+    `ensure` then met "already exists".
+    """
+    clone = target_repo("passing", name="clone")
+    (clone / "STANDARDS.md").write_text("obey\n", encoding="utf-8")
+    git(clone, "add", "STANDARDS.md")
+    git(clone, "commit", "--quiet", "-m", "standards")
+    elsewhere = tmp_path / "worker-cwd"
+    elsewhere.mkdir()
+    _unset_factory_root(monkeypatch)
+    monkeypatch.chdir(elsewhere)
+
+    prepared = ensure(clone, "e1", "us1", factory_root=factory_root())
+
+    path = Path(prepared.path)
+    assert path.is_absolute()
+    assert path.is_dir()
+    assert not path.is_relative_to(clone.resolve())
+    assert ensure(clone, "e1", "us1", factory_root=factory_root()) == prepared
+
+    reopened = asyncio.run(
+        prepare_worktree(
+            PrepareWorktreeInput(
+                epic_id="e1", node_id="us1", target_repo=str(clone),
+                standards="STANDARDS.md",
+            )
+        )
+    )
+    assert reopened == prepared
 
 
 # --- T017: seam default exercised ---------------------------------------------
@@ -439,3 +516,203 @@ def test_migration_refusal_names_ergane_root_when_both_set(
     assert code == 1
     assert f"ERGANE_ROOT is set to {new_override}" in err
     assert "FACTORY_ROOT is set" not in err
+
+
+# --- what an agent sees of the root its home and worktree are in ---------------
+
+
+def _shown_at(argv: list[str], path: Path) -> tuple[str, str]:
+    """The `(flag, source)` of the last mount over `path`, the one bwrap shows."""
+    shown = ("", "")
+    for index, flag in enumerate(argv):
+        if flag in ("--bind", "--ro-bind"):
+            source, dest = argv[index + 1 : index + 3]
+        elif flag == "--tmpfs":
+            source, dest = "", argv[index + 1]
+        else:
+            continue
+        if path.is_relative_to(dest):
+            shown = (flag, source)
+    return shown
+
+
+def _agent_argv(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, worktree: Path, home: Path, target: Path
+) -> list[str]:
+    host = PlantedHost(tmp_path / "host")
+    for name in ("uv", "node", "git", "claude"):
+        host.plant(name)
+    host.activate(monkeypatch)
+    return BwrapBackend()._build_argv(
+        AgentInvocation(
+            argv=["claude", "-p"],
+            prompt="implement the story",
+            worktree=worktree,
+            env={"PATH": os.environ["PATH"], "HOME": str(home)},
+            log=None,
+            standards_path=None,
+            model_alias="anthropic/CHANGEME",
+            target_repo=target,
+        )
+    )
+
+
+@pytest.mark.parametrize("place", ["clone/.ergane", "elsewhere/.ergane"])
+def test_an_agent_sees_only_its_own_part_of_the_runtime_root(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    target_repo: Callable[..., Path],
+    place: str,
+) -> None:
+    """The root holds the stores, every transcript and every node's home. It was
+    bound read-only for the sake of one home, and the target clone, which holds
+    the default root, is bound as well."""
+    target = target_repo("passing")
+    root = (target if place.startswith("clone") else tmp_path / "elsewhere") / ".ergane"
+    worktree, home = root / "worktrees/e/n", root / "homes/e/n"
+    home.mkdir(parents=True)
+    worktree.parent.mkdir(parents=True)
+    git(target, "worktree", "add", "--quiet", "-b", "factory/e/n", str(worktree))
+    others = [
+        root / "verification.db",
+        root / "homes/e/sibling/.claude/.credentials.json",
+        root / "transcripts/e/sibling/attempt-1/stdout.log",
+    ]
+    for path in others:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("another node's\n", encoding="utf-8")
+
+    argv = _agent_argv(monkeypatch, tmp_path, worktree, home, target)
+
+    assert [_shown_at(argv, path) for path in others] == [("--tmpfs", "")] * 3
+    assert _shown_at(argv, home / ".claude") == ("--bind", str(home))
+    assert _shown_at(argv, worktree / "src") == ("--bind", str(worktree))
+    assert _shown_at(argv, target / "README.md") == ("--ro-bind", str(target))
+    # Read-only once everything is mounted in it: a write there has to fail
+    # rather than vanish with the sandbox.
+    sealed = max(index for index, token in enumerate(argv) if token == "--remount-ro")
+    assert argv[sealed + 1] == str(root)
+    assert not {"--bind", "--ro-bind", "--tmpfs", "--symlink"} & set(
+        argv[sealed : argv.index("--")]
+    )
+
+
+def test_a_home_that_is_in_no_runtime_root_hides_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target_repo: Callable[..., Path]
+) -> None:
+    """The control: three levels above any other home is somebody's directory."""
+    target = target_repo("passing")
+    worktree = tmp_path / "worktrees/e/n"
+    worktree.parent.mkdir(parents=True)
+    git(target, "worktree", "add", "--quiet", "-b", "factory/e/n", str(worktree))
+    home = tmp_path / "a/b/c/home"
+    home.mkdir(parents=True)
+
+    argv = _agent_argv(monkeypatch, tmp_path, worktree, home, target)
+
+    assert "--remount-ro" not in argv
+    assert str(tmp_path) not in argv
+    assert _shown_at(argv, home) == ("--bind", str(home))
+
+
+# --- a worker does not keep its state where an upgrade deletes it --------------
+
+
+class _Reached(Exception):
+    """The worker got as far as connecting."""
+
+
+@pytest.fixture
+def started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Callable[[Path, Path], str]:
+    """Start a worker installed in one directory from another; its refusal, or ""."""
+    _unset_factory_root(monkeypatch)
+
+    async def connect(*_args: object, **_kwargs: object) -> None:
+        raise _Reached
+
+    monkeypatch.setattr(worker_module.Client, "connect", connect)
+    monkeypatch.setattr(worker_module, "raise_open_files_limit", lambda: None)
+
+    def start(installed_in: Path, working_directory: Path) -> str:
+        working_directory.mkdir(parents=True, exist_ok=True)
+        monkeypatch.setattr(worker_module, "_INSTALL_ROOT", installed_in)
+        monkeypatch.chdir(working_directory)
+        try:
+            asyncio.run(worker_module.main())
+        except _Reached:
+            return ""
+        except SystemExit as refused:
+            return str(refused)
+        raise AssertionError("the worker neither connected nor refused")
+
+    return start
+
+
+@pytest.mark.parametrize("holds_state", [True, False])
+def test_a_worker_refuses_to_keep_its_state_in_the_installed_package(
+    tmp_path: Path, started: Callable[[Path, Path], str], holds_state: bool
+) -> None:
+    package = tmp_path / "lib/python3.12/site-packages"
+    root = package / ".ergane"
+    if holds_state:
+        root.mkdir(parents=True)
+
+    refusal = started(package, package)
+
+    assert str(root) in refusal
+    assert "ERGANE_ROOT" in refusal and "ergane worker install" in refusal
+    # What is there already is this host's record, and must be moved first.
+    assert ("move" in refusal) is holds_state
+    assert root.exists() is holds_state
+
+
+@pytest.mark.parametrize("name", [ERGANE_ROOT_ENV, FACTORY_ROOT_ENV])
+def test_a_worker_refuses_a_named_root_inside_the_installed_package(
+    tmp_path: Path,
+    started: Callable[[Path, Path], str],
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+) -> None:
+    """A relative name is resolved from where the unit starts the worker."""
+    package = tmp_path / "lib/python3.12/site-packages"
+    monkeypatch.setenv(name, "state/.ergane")
+
+    refusal = started(package, package)
+
+    assert f"{name} is 'state/.ergane'" in refusal
+    assert str(package / "state/.ergane") in refusal
+    assert "absolute path" in refusal
+    assert started(package, tmp_path / "elsewhere") == ""
+
+
+def test_a_worker_with_a_root_of_its_own_starts(
+    tmp_path: Path, started: Callable[[Path, Path], str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The controls: a checkout or the container, a package install run from
+    somewhere else, and one whose operator named the root."""
+    checkout, package = tmp_path / "ergane", tmp_path / "lib/site-packages"
+    assert started(checkout, checkout) == ""
+    assert started(package, tmp_path / "state") == ""
+    monkeypatch.setenv(ERGANE_ROOT_ENV, str(tmp_path / "state/.ergane"))
+    assert started(package, package) == ""
+
+
+def test_a_worker_that_keeps_its_state_in_its_own_deployment_says_so(
+    started: Callable[[Path, Path], str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """It starts, as it always has. Reaping the deployment takes the homes."""
+    monkeypatch.setenv("ERGANE_STATE_HOME", str(tmp_path / "state"))
+    tree = supervision_home() / "deployments/c0ffee1/tree"
+
+    with caplog.at_level("WARNING", logger=worker_module.logger.name):
+        assert started(tree, tree) == ""
+        assert str(tree / ".ergane") in caplog.text
+        caplog.clear()
+        monkeypatch.setenv(ERGANE_ROOT_ENV, str(tmp_path / "shared"))
+        assert started(tree, tree) == ""
+        assert caplog.text == ""

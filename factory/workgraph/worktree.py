@@ -78,7 +78,7 @@ import subprocess
 import tempfile
 import warnings
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
 from collections.abc import Mapping
 from pathlib import Path
@@ -186,6 +186,15 @@ class TargetFetchError(WorktreeError):
 
     Its own type because it is the one sync failure that says something about the
     tree: nothing touched it. A failed merge, or a missing worktree, says nothing.
+    """
+
+
+class BranchCheckedOutError(WorktreeError):
+    """The node's branch is checked out in a tree the factory did not make.
+
+    Renaming the branch would take that checkout with it, onto an archive ref.
+    Distinct so that a teardown can report it and finish, while a rebuild, which
+    needs the name back, stops.
     """
 
 
@@ -310,12 +319,14 @@ def resolve_factory_root(
     The directory warning is gated by a module-level flag because this resolver
     is invoked many times per epic and a per-read warning trains the operator to
     ignore it (trap 7).
+
+    The root is absolute whichever arm answered. Every path built from it is
+    handed to git with the target clone as its directory and read back from the
+    worker's own, and a relative root names two different places to those two.
     """
     selection = select_factory_root(cwd=Path.cwd())
     if selection.choice is RuntimeRootChoice.NEW and not selection.exists:
         selection.path.mkdir(parents=True, exist_ok=True)
-        if selection.source is None:
-            return DEFAULT_RUNTIME_ROOT, selection.choice, selection.source
         return selection.path, selection.choice, selection.source
     if selection.note is not None:
         _warn_legacy_root_once(
@@ -327,10 +338,6 @@ def resolve_factory_root(
             f"{LEGACY_FACTORY_ROOT} is deprecated; run `ergane repo migrate-runtime-root` "
             f"to move it to {DEFAULT_RUNTIME_ROOT}"
         )
-    if selection.source is None:
-        if selection.choice is RuntimeRootChoice.NEW:
-            return DEFAULT_RUNTIME_ROOT, selection.choice, selection.source
-        return LEGACY_FACTORY_ROOT, selection.choice, selection.source
     return selection.path, selection.choice, selection.source
 
 
@@ -481,13 +488,16 @@ def ensure(
     is how the validity check alone passed a merge-base the merge queue then
     refused. A failed currency test rebuilds exactly as a failed validity test
     does — the worktree is rebuilt and the old branch is archived, never
-    deleted (FR-004).
+    deleted (FR-004). So does a landing, at any distance, that changed the epic's
+    own spec, plan or tasks.
 
     Reuse of any kind is conditional on the directory being a worktree of
     `target_repo`: `worktree_path` takes no repository, so two clones dispatched
     under one factory root resolve the same directory for the same node id, and
     an existing one belonging to the other clone raises `WorktreeOwnershipError`
-    rather than being returned or adopted (107 FR-002).
+    rather than being returned or adopted (107 FR-002). It is conditional, too, on
+    the tree being on the branch the node will push: one on an archive ref, or on
+    no branch, is archived where it stands and rebuilt.
     """
     repo = Path(target_repo)
     path = worktree_path(factory_root, epic_id, node_id)
@@ -507,7 +517,14 @@ def ensure(
         if not ownership.owned:
             raise WorktreeOwnershipError(_ownership_refusal(repo, path, ownership))
 
-        if recorded is not None:
+        if _checked_out_branch(path) != branch:
+            # Renamed under it, or detached: a commit made here would land
+            # anywhere but on the branch the push names, and the push would then
+            # say the node had committed nothing.
+            _sweep_worktree(repo, epic_id, node_id, path)
+            record_file.unlink(missing_ok=True)
+            recorded = None
+        elif recorded is not None:
             # FR-002: the directory, branch, pin and sidecar are untouched if
             # the recorded base_ref still belongs to the target's history.
             # One fetched head answers both checks, so they can never read
@@ -532,9 +549,16 @@ def ensure(
                 # landing arrives in — one squash-commit per story PR — rather
                 # than wall-clock time, which measures how long ago the pin was
                 # taken and not how far the branch has moved.
+                #
+                # Distance alone passed a pin one commit behind, where that
+                # commit had reworded this epic's spec: the tree's copy was no
+                # longer the one the dispatch had read, and the node died at
+                # attempt 0. So what those commits changed is asked too.
                 if (
                     _commits_behind(repo, recorded.base_ref, landing_head)
                     > stale_base_tolerance_commits
+                ) or _documents_changed(
+                    repo, epic_id, recorded.base_ref, landing_head
                 ):
                     # Same rebuild path the diverged arm below takes, so there
                     # is exactly one way for this module to discard a worktree:
@@ -542,7 +566,9 @@ def ensure(
                     _archive_node(repo, factory_root, epic_id, node_id, branch, path)
                     recorded = None
                 else:
-                    return recorded
+                    # At the path just checked: a sidecar written while the root
+                    # was relative recorded one only the writer could resolve.
+                    return replace(recorded, path=str(path))
             else:
                 # FR-003: the pin has diverged; archive and rebuild everything.
                 _archive_node(repo, factory_root, epic_id, node_id, branch, path)
@@ -579,10 +605,14 @@ def ensure(
         # the landing branch left behind is asking for a tree the currency
         # test would forbid, and refusing it would second-guess the one
         # authority this module already recognises. The check that stays is
-        # the validity one, kept exactly as it was.
-        if not _is_ancestor(repo, pinned):
+        # the validity one, and whether the epic's own documents are still the
+        # ones at the pin: a tree built from it would hold the old ones.
+        landing_head = _remote_head(repo)
+        if not _is_ancestor(repo, pinned, landing_head) or _documents_changed(
+            repo, epic_id, pinned, landing_head
+        ):
             _archive_node(repo, factory_root, epic_id, node_id, branch, path)
-            pinned = _remote_head(repo)
+            pinned = landing_head
 
     path.parent.mkdir(parents=True, exist_ok=True)
     if _branch_exists(repo, branch):
@@ -624,10 +654,22 @@ def salvage(
     Idempotent per attempt: a clean tree already carrying this attempt's marker
     returns the existing commit. A dirty one is committed regardless — the same
     attempt gaining a second commit is a cosmetic defect, losing the work is not.
+
+    Refuses, with nothing staged, a directory that is not its own checkout. An
+    attempt can destroy the `.git` file in its worktree, and git run there walks
+    up: with the runtime root inside a clone, `add -A` staged and committed that
+    clone's own uncommitted work as this node's salvage (2026-08-15).
     """
     path = worktree_path(factory_root, epic_id, node_id)
     if not path.is_dir():
         raise WorktreeError(f"node worktree does not exist: {path}")
+    identity = _repo_identity(path)
+    if identity is None or identity[0] != path.resolve():
+        raise WorktreeOwnershipError(
+            f"node worktree {path.resolve()} is no longer a git worktree "
+            f"({_resolved_to(None if identity is None else identity[0])}): "
+            f"nothing was committed, and the files are still in it"
+        )
 
     message = salvage_message(epic_id, node_id, termination, attempt, reoffer=reoffer)
     if _head_subject(path) == message and not _is_dirty(path):
@@ -1258,33 +1300,42 @@ def _ownership_refusal(
             f"{branch_clause}. Clear it from the owning clone and dispatch "
             f"again: git -C {ownership.owner} worktree remove --force {here}"
         )
-    where = (
-        f"git resolves its top level to {ownership.toplevel}, the clone it "
-        f"merely sits inside"
-        if ownership.toplevel is not None
-        else "git finds no repository there"
-    )
     return (
-        f"node worktree {here} is not a git worktree of any repository ({where}), "
+        f"node worktree {here} is not a git worktree of any repository "
+        f"({_resolved_to(ownership.toplevel)}), "
         f"and the dispatched target repo is {repo.resolve()}: refusing to "
         f"dispatch into a directory no repository owns. Remove it and dispatch "
         f"again: rm -rf {here}"
     )
 
 
+def _resolved_to(toplevel: Path | None) -> str:
+    """What git made of a directory that is not a worktree."""
+    if toplevel is None:
+        return "git finds no repository there"
+    return (
+        f"git resolves its top level to {toplevel}, the clone it merely sits inside"
+    )
+
+
 class OffMachine(StrEnum):
     """Whether a node's branch exists anywhere but this disk (047 FR-009).
 
-    Three answers, not two, and `UNKNOWN` is the one that earns its place. A
-    target clone with no remote is a normal target rather than a broken one —
-    the posture `_remote_head` already takes — and a remote that cannot be
-    reached leaves the question genuinely open. Collapsing either into `ABSENT`
-    would answer "not on the remote" for a repository that has no remote, which
-    is the one wrong answer an operator would act on: they would go looking for
-    a copy that was never supposed to exist, or stop looking for one that does.
+    `ANOTHER_COMMIT` is the answer an operator loses work without: the remote has
+    a branch of that name and does not have this tip. The name alone read as "on
+    the remote" beside a sha the remote had never seen.
+
+    `UNKNOWN` earns its place too. A target clone with no remote is a normal
+    target rather than a broken one — the posture `_remote_head` already takes —
+    and a remote that cannot be reached leaves the question genuinely open.
+    Collapsing either into `ABSENT` would answer "not on the remote" for a
+    repository that has no remote, which is the one wrong answer an operator
+    would act on: they would go looking for a copy that was never supposed to
+    exist, or stop looking for one that does.
     """
 
     PRESENT = "on the remote"
+    ANOTHER_COMMIT = "on the remote at another commit"
     ABSENT = "not on the remote"
     UNKNOWN = "unanswered"
 
@@ -1299,6 +1350,16 @@ class SalvageAttempt:
 
 
 @dataclass(frozen=True)
+class ArchivedBranch:
+    """A branch this node had, under the name teardown gave it."""
+
+    branch: str
+    sha: str
+    subject: str
+    off_machine: OffMachine
+
+
+@dataclass(frozen=True)
 class NodeSalvage:
     """What one node left behind in the target repository.
 
@@ -1308,6 +1369,8 @@ class NodeSalvage:
     the per-attempt refs are reported separately rather than as one answer: the
     refs are precisely what survives that deletion (047 FR-006), so a report
     that folded them into the branch would go silent at the moment it matters.
+    `archives` is where the branch of a killed or reset node went: the rename is
+    part of teardown, so for those it is the only name the work is under.
     """
 
     node_id: str
@@ -1317,6 +1380,7 @@ class NodeSalvage:
     attempts: tuple[SalvageAttempt, ...]
     off_machine: OffMachine
     off_machine_detail: str
+    archives: tuple[ArchivedBranch, ...] = ()
 
 
 #: Field separator for the one `for-each-ref` read below. A tab cannot appear in
@@ -1363,27 +1427,61 @@ def read_node_salvage(
     branch = branch_name(epic_id, node_id)
 
     tip = _rev_parse(repo, f"refs/heads/{branch}") if _branch_exists(repo, branch) else ""
-    off_machine, detail = _off_machine(repo, branch, remote=remote)
+    prefix = archive_branch_prefix(epic_id, node_id)
+    held, unanswered = _remote_heads(repo, remote, branch, f"{prefix}/*")
+    off_machine, detail = (
+        (OffMachine.UNKNOWN, unanswered)
+        if held is None
+        else _off_machine(repo, branch, tip, held.get(branch), remote=remote)
+    )
     return NodeSalvage(
         node_id=node_id,
         branch=branch,
         tip=tip,
         tip_subject=_subject(repo, tip) if tip else "",
-        attempts=_read_salvage_refs(repo, epic_id, node_id),
+        attempts=_named_commits(repo, salvage_ref_namespace(epic_id, node_id)),
         off_machine=off_machine,
         off_machine_detail=detail,
+        archives=tuple(
+            _archived_branch(repo, found, held, remote=remote)
+            for found in _named_commits(repo, f"refs/heads/{prefix}")
+        ),
     )
 
 
-def _read_salvage_refs(
-    repo: Path, epic_id: str, node_id: str
-) -> tuple[SalvageAttempt, ...]:
-    """Every per-attempt ref this node ever wrote, in git's own refname order.
+def _archived_branch(
+    repo: Path,
+    found: SalvageAttempt,
+    held: Mapping[str, str] | None,
+    *,
+    remote: str,
+) -> ArchivedBranch:
+    """One archive branch, and whether any branch the remote has of the node holds it.
+
+    Not only the one of its own name: the live branch may still be there with the
+    same commit, or another archive of the node may contain it.
+    """
+    name = found.ref.removeprefix("refs/heads/")
+    if held is None:
+        off_machine = OffMachine.UNKNOWN
+    elif any(
+        _has_commit(repo, sha) and _is_ancestor(repo, found.sha, sha)
+        for sha in held.values()
+    ):
+        off_machine = OffMachine.PRESENT
+    else:
+        off_machine = _off_machine(
+            repo, name, found.sha, held.get(name), remote=remote
+        )[0]
+    return ArchivedBranch(name, found.sha, found.subject, off_machine)
+
+
+def _named_commits(repo: Path, namespace: str) -> tuple[SalvageAttempt, ...]:
+    """Every ref under `namespace` and its commit, in git's own refname order.
 
     One `for-each-ref` rather than a resolve-per-ref loop, so the sha and the
     subject come from the same read as the name and cannot disagree with it.
     """
-    namespace = salvage_ref_namespace(epic_id, node_id)
     fields = _REF_FIELD_SEP.join(
         ("%(refname)", "%(objectname)", "%(contents:subject)")
     )
@@ -1400,26 +1498,63 @@ def _read_salvage_refs(
     return tuple(found)
 
 
-def _off_machine(
-    repo: Path, branch: str, *, remote: str
-) -> tuple[OffMachine, str]:
-    """Ask `remote` whether it holds this branch, without writing anything down.
+def _remote_heads(
+    repo: Path, remote: str, *branches: str, timeout_s: float = GIT_TIMEOUT_S
+) -> tuple[dict[str, str] | None, str]:
+    """The branches `remote` holds and their commits, without writing anything down.
 
-    The pattern is the full `refs/heads/<branch>`, not the short branch name:
-    `ls-remote` matches a pattern against the *tail* of a ref name, so the short
-    form also matches `refs/heads/anything/<branch>` and would report a branch
-    as off-machine on the strength of a different branch entirely.
+    `None`, with the reason, when nothing could be asked. The pattern is the full
+    `refs/heads/<branch>`, not the short branch name: `ls-remote` matches a
+    pattern against the *tail* of a ref name, so the short form also matches
+    `refs/heads/anything/<branch>` and would report a branch as off-machine on
+    the strength of a different branch entirely.
+    """
+    if not _has_remote(repo, remote):
+        return None, f"no '{remote}' remote is configured in {repo}"
+    try:
+        listing = _git(
+            repo, "ls-remote", "--heads", remote,
+            *(f"refs/heads/{branch}" for branch in branches),
+            timeout_s=timeout_s,
+        )
+    except (WorktreeError, OSError, subprocess.SubprocessError) as exc:
+        return None, str(exc)
+    held: dict[str, str] = {}
+    for line in listing.splitlines():
+        sha, _, name = line.partition("\t")
+        held[name.strip().removeprefix("refs/heads/")] = sha.strip()
+    return held, ""
+
+
+def _off_machine(
+    repo: Path, branch: str, tip: str, remote_tip: str | None, *, remote: str
+) -> tuple[OffMachine, str]:
+    """Whether the remote's branch of this name carries this commit.
+
+    A remote ahead of this clone does carry it. A remote commit this clone does
+    not have cannot be compared, so it is named rather than vouched for.
     """
     ref = f"refs/heads/{branch}"
-    if not _has_remote(repo, remote):
-        return OffMachine.UNKNOWN, f"no '{remote}' remote is configured in {repo}"
-    try:
-        listing = _git(repo, "ls-remote", "--heads", remote, ref)
-    except (WorktreeError, OSError, subprocess.SubprocessError) as exc:
-        return OffMachine.UNKNOWN, str(exc)
-    if listing.strip():
-        return OffMachine.PRESENT, f"{remote} holds {ref}"
-    return OffMachine.ABSENT, f"{remote} does not hold {ref}"
+    if remote_tip is None:
+        return OffMachine.ABSENT, f"{remote} does not hold {ref}"
+    if not tip or remote_tip == tip:
+        return OffMachine.PRESENT, f"{remote} holds {ref} at {remote_tip[:12]}"
+    apart = "this clone does not have that commit"
+    if _has_commit(repo, remote_tip):
+        if _is_ancestor(repo, tip, remote_tip):
+            return (
+                OffMachine.PRESENT,
+                f"{remote} holds {ref} at {remote_tip[:12]}, which contains {tip[:12]}",
+            )
+        missing = _commits_behind(repo, remote_tip, tip)
+        apart = (
+            "1 commit here is not in it" if missing == 1
+            else f"{missing} commits here are not in it"
+        )
+    return (
+        OffMachine.ANOTHER_COMMIT,
+        f"{remote} holds {ref} at {remote_tip[:12]}, not at {tip[:12]}: {apart}",
+    )
 
 
 def _subject(repo: Path, ref: str) -> str:
@@ -1782,8 +1917,8 @@ def reset(
     deletes the sidecar.  Idempotent: a second call finds nothing to do and
     returns `["nothing to do"]`.
 
-    The branch is renamed, never deleted; every commit reachable from the old
-    node branch remains reachable from an archive ref.
+    Only the branch's name goes: every commit reachable from the old node branch
+    remains reachable from an archive ref.
 
     **The remote half (100-US1).** Teardown used to stop at the edge of the local
     clone, and the ref it left on the remote is the one that matters: the next
@@ -1810,28 +1945,24 @@ def reset(
     """
     repo = Path(target_repo)
     path = worktree_path(factory_root, epic_id, node_id)
-    branch = branch_name(epic_id, node_id)
 
-    actions: list[str] = []
     had_directory = path.is_dir()
-    had_branch = _branch_exists(repo, branch)
-
-    if had_directory:
-        actions.append("committed dirty state")
-        actions.append("removed worktree")
 
     # After the local archive, never before: the ref that authorises the remote
     # deletion is the one `_archive_node` has just written.  Run the remote half
     # unconditionally: a retry where the local branch is already archived must
     # still report a remote ref the archive does not hold (FR-002).
-    actions.extend(
-        archive_and_clear_remote_branch(
-            repo, epic_id, node_id, factory_root=factory_root, remote=remote
-        )
+    actions = archive_and_clear_remote_branch(
+        repo, epic_id, node_id, factory_root=factory_root, remote=remote
     )
+    if had_directory and not path.is_dir():
+        # Said only once it is true: a directory that is not this clone's
+        # worktree is left where it is, and the archive half has named it.
+        actions = ["committed dirty state", "removed worktree", *actions]
 
+    # A directory left behind keeps its record: `_archive_node` decided that.
     sidecar = _record_file(factory_root, epic_id, node_id)
-    if sidecar.exists():
+    if not path.is_dir() and sidecar.exists():
         sidecar.unlink()
         actions.append("deleted sidecar")
 
@@ -1847,15 +1978,27 @@ def archive_and_clear_remote_branch(
     *,
     factory_root: Path | str = DEFAULT_FACTORY_ROOT,
     remote: str = "origin",
+    remote_timeout_s: float = GIT_TIMEOUT_S,
+    merged: bool = False,
 ) -> list[str]:
     """Archive the node's branch and clear its live name from `remote`.
 
     The archive half commits any dirty worktree state, removes the worktree,
     renames the local branch into `archive/factory/<epic>/<node>/<short-sha>`,
-    and deletes the sidecar.  The clear half pushes the archive ref to `remote`
-    and then deletes the live branch there, but only when an archive ref holds
-    the remote tip.  It returns report lines and never raises: an unreachable
-    remote or a tip no archive holds is reported and left alone.
+    and deletes the sidecar.  The clear half pushes the node's archive refs to
+    `remote` and deletes the live branch there, but only when an archive ref holds
+    the remote tip.  It returns report lines and never raises over `remote`: an
+    unreachable remote or a tip no archive holds is reported and left alone, and so
+    is a directory at the node's path that is not this clone's worktree.  A branch
+    checked out in a tree the factory did not make is kept, here and on `remote`.
+    A worktree whose leftovers git will not commit does raise, before anything is
+    removed or renamed.
+
+    `merged` archives on `remote` only the commit `remote` already has.  Anything
+    committed after it is what the merged tree still held when it was removed,
+    which nobody reviewed, so this call leaves it in this clone.  A later reset
+    that still finds the live branch on `remote` does not know the node merged,
+    and pushes every archive of it.
 
     Idempotent: a second call where everything is already archived and cleared
     returns an empty list, so callers that need a human-facing message can add
@@ -1866,15 +2009,36 @@ def archive_and_clear_remote_branch(
     branch = branch_name(epic_id, node_id)
 
     actions: list[str] = []
-    if path.is_dir() or _branch_exists(repo, branch):
-        _archive_node(repo, factory_root, epic_id, node_id, branch, path)
-        actions.append("archived branch")
+    had_branch = _branch_exists(repo, branch)
+    if path.is_dir() or had_branch:
+        try:
+            left = _archive_node(repo, factory_root, epic_id, node_id, branch, path)
+        except BranchCheckedOutError as exc:
+            return [f"kept {exc}"]
+        if left is None or had_branch:
+            actions.append("archived branch")
+        if left is not None:
+            actions.append(_left_alone(path, left))
 
     # Always run the remote half: a retry where the local branch is already
     # archived must still report a remote ref the archive does not hold.
-    actions.extend(_clear_remote_branch(repo, epic_id, node_id, branch, remote=remote))
+    actions.extend(
+        _clear_remote_branch(
+            repo, epic_id, node_id, branch,
+            remote=remote, timeout_s=remote_timeout_s, merged=merged,
+        )
+    )
 
     return actions
+
+
+def node_branch_kept(target_repo: Path | str, epic_id: str, node_id: str) -> bool:
+    """Whether the node's branch still has its live name after a teardown.
+
+    True only when somebody else's checkout holds it: every other teardown archives
+    the branch or raises.
+    """
+    return _branch_exists(Path(target_repo), branch_name(epic_id, node_id))
 
 
 def remove(
@@ -1891,12 +2055,20 @@ def remove(
     activity retry. The sidecar is removed with the directory, and missing either
     is success. The prune afterwards clears any admin entry left behind by a
     directory that went missing some other way.
+
+    Whatever the tree still holds is committed first (constitution VI): a landing
+    recovery that failed is swept with no salvage before it, and the deletion took
+    its last attempt's uncommitted work. For a merged node that can leave one
+    commit on top of what merged, and the merge does not push that one
+    (`archive_and_clear_remote_branch`). When the commit fails, or the directory
+    is not this clone's worktree, this raises and the directory stays.
     """
     repo = Path(target_repo)
     path = worktree_path(factory_root, epic_id, node_id)
     record_file = _record_file(factory_root, epic_id, node_id)
-    if path.is_dir():
-        _git(repo, "worktree", "remove", "--force", str(path))
+    left = _sweep_worktree(repo, epic_id, node_id, path)
+    if left is not None:
+        raise WorktreeOwnershipError(_left_alone(path, left))
     _git(repo, "worktree", "prune")
     record_file.unlink(missing_ok=True)
 
@@ -1963,53 +2135,176 @@ def _archive_node(
     node_id: str,
     branch: str,
     path: Path,
-) -> None:
+) -> WorktreeOwnership | None:
     """Archive a node branch, removing any worktree first and deleting the sidecar.
 
     Constitution VI: any uncommitted state in an abandoned tree is committed to
     its branch before the branch is renamed. The branch is moved into the archive
     namespace with a per-tip suffix so the name is unique and idempotent on retry
-    (trap 5). No existing ref is ever overwritten or deleted.
+    (trap 5). No archive ref is ever overwritten or deleted, and the node's own
+    name goes only once an archive ref holds the commit it was at.
+
+    Returns `None`, or who git says owns the node's directory when that is not
+    `repo`. Such a directory is neither committed in nor removed: git walks up
+    from one that lost its `.git` file, so the commit would take the enclosing
+    clone's own work (2026-08-15). The branch is archived all the same.
+
+    `git branch -m` moves every checkout of the branch, not only the one at
+    `path`, so the node's worktree under any other runtime root is swept first
+    and any other checkout raises `BranchCheckedOutError`.
     """
     record_file = _record_file(factory_root, epic_id, node_id)
-    if path.is_dir():
-        if _is_dirty(path):
-            _git(path, "add", "-A")
-            _git(
-                path,
-                "-c",
-                "commit.gpgsign=false",
-                "commit",
-                "--quiet",
-                "--allow-empty",
-                "-m",
-                archive_message(epic_id, node_id, _head(path)),
-                env_extra=_SALVAGE_IDENTITY,
-            )
-        _git(repo, "worktree", "remove", "--force", str(path))
+    left = _sweep_worktree(repo, epic_id, node_id, path)
     _git(repo, "worktree", "prune")
 
     if _branch_exists(repo, branch):
         # Resolve the tip after any dirty-state commit so the archive name embeds
         # the actual archived tip (trap 5).
+        _sweep_other_checkouts(repo, epic_id, node_id, branch)
         branch_tip = _rev_parse(repo, f"refs/heads/{branch}")
-        archive = f"{archive_branch_prefix(epic_id, node_id)}/{branch_tip[:12]}"
-        if _branch_exists(repo, archive):
-            existing = _rev_parse(repo, f"refs/heads/{archive}")
-            if existing != branch_tip:
-                raise WorktreeError(
-                    f"archive ref {archive} exists at a different commit "
-                    f"({existing[:12]}); refusing to overwrite (FR-004)"
-                )
-            # Same tip already archived: nothing to do for this ref.
-        else:
+        archive = _unused_archive_name(repo, epic_id, node_id, branch_tip)
+        if archive is not None:
             _git(repo, "branch", "-m", branch, archive)
+        else:
+            # That commit already has its archive ref: a detached tree swept at the
+            # branch's tip, or a second dispatch that ended where the first did.
+            # Left standing, the live name hands the dead run's work to the next
+            # dispatch. Deleted only while it is still at the archived commit.
+            _git(repo, "update-ref", "-d", f"refs/heads/{branch}", branch_tip)
 
-    record_file.unlink(missing_ok=True)
+    # Another clone's worktree keeps the record beside it: the pin in it is what
+    # that clone's next attempt is measured from.
+    if left is None or not left.is_worktree:
+        record_file.unlink(missing_ok=True)
+    return left
+
+
+def _sweep_worktree(
+    repo: Path, epic_id: str, node_id: str, path: Path
+) -> WorktreeOwnership | None:
+    """Commit what the node's worktree still holds, then remove the directory.
+
+    The one way this module deletes a node's directory. Returns `None` once
+    nothing is there, or the ownership that explains why it was left untouched. A
+    commit that fails raises before the removal, so uncommitted work is never
+    deleted (constitution VI).
+
+    A tree that is not on the node's branch keeps its commits under a new archive
+    ref. It is detached before anything is committed, because the branch it is on
+    may itself be an archive ref, whose name embeds its own tip. `update-ref` and
+    not `checkout --detach`, which refuses a tree with conflicts in it.
+    """
+    if not path.is_dir():
+        return None
+    ownership = _worktree_ownership(repo, path)
+    if not ownership.owned:
+        return ownership
+    on_its_branch = _checked_out_branch(path) == branch_name(epic_id, node_id)
+    if not on_its_branch:
+        _git(path, "update-ref", "--no-deref", "HEAD", _head(path))
+    _commit_leftovers(epic_id, node_id, path)
+    if not on_its_branch:
+        tip = _head(path)
+        archive = _unused_archive_name(repo, epic_id, node_id, tip)
+        if archive is not None:
+            _git(repo, "branch", archive, tip)
+    _git(repo, "worktree", "remove", "--force", str(path))
+    return None
+
+
+def _left_alone(path: Path, ownership: WorktreeOwnership) -> str:
+    """Why a teardown did not touch the directory at the node's path."""
+    why = (
+        f"it is a worktree of {ownership.owner}"
+        if ownership.owner is not None
+        else f"it is not a git worktree, {_resolved_to(ownership.toplevel)}"
+    )
+    return f"left {path.resolve()} as it is: {why}"
+
+
+def _commit_leftovers(epic_id: str, node_id: str, path: Path) -> None:
+    """Commit uncommitted work wherever this tree's HEAD points; nothing if clean.
+
+    Only for a tree the caller has asked git about: see `_sweep_worktree`.
+    """
+    if not _is_dirty(path):
+        return
+    _git(path, "add", "-A")
+    _git(
+        path,
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "--quiet",
+        "--allow-empty",
+        "-m",
+        archive_message(epic_id, node_id, _head(path)),
+        env_extra=_SALVAGE_IDENTITY,
+    )
+
+
+def _unused_archive_name(
+    repo: Path, epic_id: str, node_id: str, tip: str
+) -> str | None:
+    """The archive branch to give `tip`, or `None` when it already has it."""
+    archive = f"{archive_branch_prefix(epic_id, node_id)}/{tip[:12]}"
+    if not _branch_exists(repo, archive):
+        return archive
+    existing = _rev_parse(repo, f"refs/heads/{archive}")
+    if existing != tip:
+        raise WorktreeError(
+            f"archive ref {archive} exists at a different commit "
+            f"({existing[:12]}); refusing to overwrite (FR-004)"
+        )
+    return None
+
+
+def _checked_out_branch(path: Path) -> str | None:
+    """The branch this tree commits to, or `None` when its HEAD is detached."""
+    try:
+        return _git(path, "symbolic-ref", "--short", "--quiet", "HEAD").strip()
+    except WorktreeError:
+        return None
+
+
+def _sweep_other_checkouts(
+    repo: Path, epic_id: str, node_id: str, branch: str
+) -> None:
+    """Take the node's branch out of every checkout, so that it can be renamed.
+
+    A worker and a shell can resolve two runtime roots, and the node's worktree
+    under the other one is still the node's: its work is committed and it is
+    removed, as the one at this root is, and so is the record beside it. A pin left
+    there would build the node's next dispatch on the base of this one. A checkout
+    anywhere else, the clone's own included, belongs to whoever made it.
+    """
+    node_path = worktree_path(Path(), epic_id, node_id).parts
+    checkout: Path | None = None
+    main = True
+    for line in _git(repo, "worktree", "list", "--porcelain").splitlines():
+        if line.startswith("worktree "):
+            main = checkout is None
+            checkout = Path(line.split(" ", 1)[1])
+        elif checkout is not None and line == f"branch refs/heads/{branch}":
+            if main or checkout.parts[-len(node_path):] != node_path:
+                raise BranchCheckedOutError(
+                    f"branch {branch} under its own name: it is checked out in "
+                    f"{checkout}; switch that checkout to another branch and "
+                    f"reset the node again"
+                )
+            if _sweep_worktree(repo, epic_id, node_id, checkout) is None:
+                checkout.with_name(f"{node_id}.json").unlink(missing_ok=True)
 
 
 def _clear_remote_branch(
-    repo: Path, epic_id: str, node_id: str, branch: str, *, remote: str
+    repo: Path,
+    epic_id: str,
+    node_id: str,
+    branch: str,
+    *,
+    remote: str,
+    timeout_s: float,
+    merged: bool,
 ) -> list[str]:
     """Delete the node's branch from `remote` when an archive ref holds its tip.
 
@@ -2023,21 +2318,13 @@ def _clear_remote_branch(
     if not _has_remote(repo, remote):
         return []
 
-    # The full `refs/heads/<branch>`, not the short name: `ls-remote` matches a
-    # pattern against the *tail* of a ref name, so the short form also matches
-    # `refs/heads/anything/<branch>` — the lesson `_off_machine` carries, and
-    # here it would decide a deletion rather than a report.
-    ref = f"refs/heads/{branch}"
-    try:
-        listing = _git(repo, "ls-remote", "--heads", remote, ref)
-    except (WorktreeError, OSError, subprocess.SubprocessError) as exc:
-        return [f"could not reach {remote} to clear {branch}: {exc}"]
-
-    remote_tip = ""
-    for line in listing.splitlines():
-        sha, _, name = line.partition("\t")
-        if name.strip() == ref:
-            remote_tip = sha.strip()
+    prefix = archive_branch_prefix(epic_id, node_id)
+    held, unanswered = _remote_heads(
+        repo, remote, branch, f"{prefix}/*", timeout_s=timeout_s
+    )
+    if held is None:
+        return [f"could not reach {remote} to clear {branch}: {unanswered}"]
+    remote_tip = held.get(branch)
     if not remote_tip:
         return []
 
@@ -2049,31 +2336,65 @@ def _clear_remote_branch(
             "content (FR-002)"
         ]
 
-    try:
-        # The archive goes to the remote *before* the head leaves it, under the
-        # name 069's forge half uses, because that is a promise already made to
-        # an operator in `reset_note`: "the tip is kept under
-        # archive/factory/<epic>/<node>/". A local archive alone would leave that
-        # promise true only on the worker host. The ref names its own tip, so the
-        # write is idempotent and can never need a force.
-        _git(repo, "push", "--quiet", remote, f"{archive}:{archive}")
-    except (WorktreeError, OSError, subprocess.SubprocessError) as exc:
+    def push(*what: str) -> str:
+        """Push this to `remote`; why it was refused, or an empty string."""
+        try:
+            _git(repo, "push", "--quiet", remote, *what, timeout_s=timeout_s)
+        except (WorktreeError, OSError, subprocess.SubprocessError) as exc:
+            return str(exc) or type(exc).__name__
+        return ""
+
+    # The archive goes to the remote *before* the head leaves it, under the name
+    # 069's forge half uses, because that is a promise already made to an operator
+    # in `reset_note`: "the tip is kept under archive/factory/<epic>/<node>/". A
+    # local archive alone would leave that promise true only on the worker host.
+    # The ref names its own tip, so the write is idempotent and can never need a
+    # force. A remote refuses a whole push for one file it will not take, and an
+    # archive can hold leftovers. Refused, it may not keep the live name there,
+    # where it would refuse the next dispatch, so the commit the remote already has
+    # is archived by itself instead.
+    own_tip = f"refs/heads/{prefix}/{remote_tip[:12]}"
+    refused: dict[str, str] = {}
+    published = own_tip if merged else archive
+    refusal = push(f"{remote_tip if merged else archive}:{published}")
+    if refusal and published != own_tip:
+        refused[published] = refusal
+        published = own_tip
+        refusal = push(f"{remote_tip}:{published}")
+    if refusal:
         return [
-            f"kept {remote} branch {branch} at {remote_tip[:12]}: {archive} could "
-            f"not be put on {remote} first: {exc}"
+            f"kept {remote} branch {branch} at {remote_tip[:12]}: its archive could "
+            f"not be put on {remote} first: {refusal}"
         ]
 
-    try:
-        # A deletion, never a force push (FR-010): the content is held by
-        # `archive` on both sides now, and overwriting divergent history is the
-        # one thing this story may not do.
-        _git(repo, "push", "--quiet", remote, "--delete", ref)
-    except (WorktreeError, OSError, subprocess.SubprocessError) as exc:
-        return [f"kept {remote} branch {branch} at {remote_tip[:12]}: {exc}"]
-    return [
-        f"deleted {remote} branch {branch} at {remote_tip[:12]} "
-        f"(kept as {archive}, here and on {remote})"
-    ]
+    # A deletion, never a force push (FR-010): the content is held by an archive
+    # on both sides now, and overwriting divergent history is the one thing this
+    # story may not do.
+    if refusal := push("--delete", f"refs/heads/{branch}"):
+        return [f"kept {remote} branch {branch} at {remote_tip[:12]}: {refusal}"]
+    kept = (
+        f"kept as {archive}, here and on {remote}"
+        if archive == published
+        else f"kept as {published} on {remote}, and in {archive} here"
+    )
+    report = [f"deleted {remote} branch {branch} at {remote_tip[:12]} ({kept})"]
+    if merged:
+        return report
+
+    # Then the node's other archives: an earlier dispatch's, or the second name a
+    # detached tree leaves its commits under. One push each, so that one the remote
+    # refuses does not take the others with it.
+    for found in _named_commits(repo, f"refs/heads/{prefix}"):
+        if found.ref == published or found.ref.removeprefix("refs/heads/") in held:
+            continue
+        if found.ref not in refused:
+            refused[found.ref] = push(f"{found.ref}:{found.ref}")
+        if refused[found.ref]:
+            report.append(
+                f"kept {found.ref} in this clone only: it could not be put on "
+                f"{remote}: {refused[found.ref]}"
+            )
+    return report
 
 
 def ref_conflict_info(
@@ -2281,6 +2602,24 @@ def _commits_behind(repo: Path, ancestor: str, descendant: str | None = None) ->
             f"git rev-list --count {ancestor}..{descendant} failed in {repo}: {detail}"
         )
     return int(completed.stdout.strip())
+
+
+def _documents_changed(repo: Path, epic_id: str, old: str, new: str) -> bool:
+    """Whether the epic's spec, plan or tasks differ between two commits.
+
+    The three documents and not the directory they sit in: a sibling story may
+    land evidence beside them, and nothing this node reads has changed then. A
+    document missing at both commits is unchanged, which is every document of a
+    repository that keeps its specs somewhere else.
+    """
+    documents = [
+        f"specs/{epic_id}/{name}" for name in ("spec.md", "plan.md", "tasks.md")
+    ]
+    before, after = (
+        _git(repo, "ls-tree", "--full-tree", commit, "--", *documents)
+        for commit in (old, new)
+    )
+    return before != after
 
 
 def _branch_exists(repo: Path, branch: str) -> bool:

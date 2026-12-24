@@ -490,6 +490,31 @@ def test_the_transcript_directory_is_composed_and_never_opened(
     assert "attempt-1" not in run.stdout
 
 
+def test_an_earlier_dispatchs_transcript_is_named_where_it_was_set_aside(
+    seeded_store: Path,
+    factory_root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The newest verdict can be an ended dispatch's, whose transcripts a later
+    dispatch has moved out of the way of its own."""
+    patch_client(
+        monkeypatch, _FakeWhyClient(workflows={f"epic-{EPIC_ID}": why_document()})
+    )
+    conn = sqlite3.connect(seeded_store)
+    upsert_result(conn, store_result(node_id=DEAD_NODE, attempt=2, dispatch="run-old"))
+    conn.close()
+    moved = (
+        factory_root / "transcripts" / EPIC_ID / DEAD_NODE
+        / "dispatch-run-old" / "attempt-2"
+    )
+    moved.mkdir(parents=True)
+
+    run = invoke("build", "why", EPIC_ID, DEAD_NODE)
+
+    assert run.code == 0, run.stderr
+    assert f"transcript: {moved}" in run.stdout
+
+
 def test_the_transcript_path_resolves_the_declared_root_not_the_cwd(
     seeded_store: Path,
     factory_root: Path,

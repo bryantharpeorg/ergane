@@ -411,7 +411,7 @@ def add_init_parser(subparsers: argparse._SubParsersAction) -> argparse.Argument
         help="join a git repository to Ergane",
         description=(
             "Interview the operator and write the Ergane declarations "
-            "(ergane.yaml, .gitignore entry, .ergane/) into the repo. "
+            "(ergane.yaml, .gitignore entries, .ergane/) into the repo. "
             "Commits nothing."
         ),
     )
@@ -1870,14 +1870,14 @@ def _write_scaffold(repo_root: Path, manifest_text: str | None) -> None:
         manifest_path = repo_root / MANIFEST_NAME
         manifest_path.write_text(manifest_text, encoding="utf-8")
 
+    # The second is where the boundary detector keeps its snapshots: beside the
+    # runtime root, so that they outlive it.
     gitignore = repo_root / ".gitignore"
-    line = f"{RUNTIME_ROOT}/\n"
-    if gitignore.is_file():
-        current = gitignore.read_text(encoding="utf-8")
-        if f"{RUNTIME_ROOT}/" not in current.splitlines():
-            gitignore.write_text(current.rstrip("\n") + "\n" + line, encoding="utf-8")
-    else:
-        gitignore.write_text(line, encoding="utf-8")
+    for line in (f"{RUNTIME_ROOT}/", f"{RUNTIME_ROOT}-detector/"):
+        current = gitignore.read_text(encoding="utf-8") if gitignore.is_file() else ""
+        if line not in current.splitlines():
+            kept = current.rstrip("\n") + "\n" if current else ""
+            gitignore.write_text(f"{kept}{line}\n", encoding="utf-8")
 
     runtime_root = repo_root / RUNTIME_ROOT
     runtime_root.mkdir(exist_ok=True)

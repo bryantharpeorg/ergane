@@ -213,7 +213,8 @@ async def test_a_merge_during_the_recovery_attempt_offers_no_second_pull_request
     # The recovery's work landed nowhere, so it is committed before its tree goes.
     calls = script.sequence("us1")
     assert calls[calls.index("remove_worktree") - 1] == "salvage_worktree"
-    assert f"later work is on branch {node.branch}" in node.housekeeping_report
+    # The removal that follows renames the node's branch into its archive.
+    assert f"archived under archive/{node.branch}/" in node.housekeeping_report
 
 
 async def test_recovery_work_that_cannot_be_saved_keeps_its_worktree(env):

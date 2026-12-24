@@ -64,20 +64,26 @@ from factory.usage.models import Termination
 from factory.verify.factory_yaml import MANIFEST_NAME
 from factory.workgraph.worktree import (
     DIFF_CLIP_NOTICE,
+    STALE_BASE_TOLERANCE_COMMITS,
     MirrorOutcome,
+    OffMachine,
     PreparedWorktree,
     SalvageRef,
     SyncResult,
     WorktreeError,
+    WorktreeOwnershipError,
     _read_record,
+    archive_and_clear_remote_branch,
     capture_base_ref,
     diff,
     ensure,
     landing_branch,
     mirror_node_branch,
     push_branch,
+    read_node_salvage,
     record_salvage_ref,
     remove,
+    reset,
     salvage,
     sync_with_target,
     trees_identical,
@@ -639,6 +645,75 @@ def test_remove_of_a_worktree_that_never_existed_is_success(
 
     assert not (factory_root / "worktrees" / EPIC / NODE).exists()
     assert not (factory_root / "worktrees" / EPIC / f"{NODE}.json").exists()
+
+
+def test_remove_commits_what_the_tree_still_holds_before_it_goes(
+    repo: Path, factory_root: Path
+) -> None:
+    """A failed landing recovery is removed with no salvage in front of it.
+
+    What the last agent had not committed was then on no disk and no branch.
+    """
+    prepared = ensure(repo, EPIC, NODE, factory_root=factory_root)
+    dirty(Path(prepared.path))
+
+    remove(repo, EPIC, NODE, factory_root=factory_root)
+
+    assert not Path(prepared.path).exists()
+    assert sorted(changed_files(repo, BRANCH)) == sorted([NEW_FILE, TRACKED_FILE])
+
+
+def test_remove_keeps_the_commits_of_a_detached_head(
+    repo: Path, factory_root: Path
+) -> None:
+    prepared = ensure(repo, EPIC, NODE, factory_root=factory_root)
+    worktree = Path(prepared.path)
+    git(worktree, "checkout", "--quiet", "--detach")
+    dirty(worktree)
+
+    remove(repo, EPIC, NODE, factory_root=factory_root)
+
+    assert not worktree.exists()
+    [archive] = archive_refs(repo, EPIC, NODE)
+    assert sorted(changed_files(repo, archive)) == sorted([NEW_FILE, TRACKED_FILE])
+
+
+def test_remove_deletes_nothing_when_the_leftovers_cannot_be_committed(
+    repo: Path, factory_root: Path
+) -> None:
+    """A removal that cannot keep the work keeps the directory, and says so."""
+    prepared = ensure(repo, EPIC, NODE, factory_root=factory_root)
+    worktree = Path(prepared.path)
+    dirty(worktree)
+    index_lock = Path(
+        git(worktree, "rev-parse", "--path-format=absolute", "--git-path", "index.lock").strip()
+    )
+    index_lock.write_text("", encoding="utf-8")
+
+    with pytest.raises(WorktreeError):
+        remove(repo, EPIC, NODE, factory_root=factory_root)
+
+    assert (worktree / NEW_FILE).is_file()
+
+
+def test_remove_commits_nothing_from_a_directory_that_is_not_a_worktree(
+    repo: Path,
+) -> None:
+    """Git walks up from one, so the clone around it would be what it committed."""
+    (repo / ".git" / "info" / "exclude").write_text(".factory/\n", encoding="utf-8")
+    stray = repo / ".factory" / "worktrees" / EPIC / NODE
+    stray.mkdir(parents=True)
+    (repo / "operator-scratch.txt").write_text("mine\n", encoding="utf-8")
+    before = (head(repo), git(repo, "status", "--porcelain", "--untracked-files=all"))
+
+    with pytest.raises(WorktreeOwnershipError) as raised:
+        remove(repo, EPIC, NODE, factory_root=repo / ".factory")
+
+    assert str(stray.resolve()) in str(raised.value)
+    assert stray.is_dir()
+    assert before == (
+        head(repo), git(repo, "status", "--porcelain", "--untracked-files=all")
+    )
 
 
 # --- diff --------------------------------------------------------------------
@@ -1989,6 +2064,309 @@ def test_sync_with_target_raises_when_the_worktree_is_gone(
         sync_with_target(repo, EPIC, NODE, factory_root=factory_root)
 
     assert str(factory_root / "worktrees" / EPIC / NODE) in str(raised.value)
+
+
+# --- a worktree is on the branch its node pushes ------------------------------
+#
+# `git branch -m` takes every checkout of the branch with it. `reset` run under
+# one runtime root therefore left the worktree another root had made checked out
+# on `archive/...`, and the next dispatch there reused it: the agent committed on
+# the archive ref, and the push found no branch of the node's own name.
+
+
+def checked_out(path: Path) -> str:
+    """The branch a checkout is on, or an empty string when it is detached."""
+    shown = subprocess.run(
+        ["git", "-C", str(path), "symbolic-ref", "--short", "--quiet", "HEAD"],
+        capture_output=True, text=True, env=git_env(),
+    )
+    return shown.stdout.strip()
+
+
+def test_reset_under_another_root_sweeps_the_worktree_holding_the_branch(
+    repo: Path, factory_root: Path, tmp_path: Path
+) -> None:
+    prepared = ensure(repo, EPIC, NODE, factory_root=factory_root)
+    path = Path(prepared.path)
+    (path / NEW_FILE).write_text("VALUE = 1\n", encoding="utf-8")
+
+    reset(repo, EPIC, NODE, factory_root=tmp_path / "another-root")
+
+    assert not path.exists()
+    [archive] = archive_refs(repo, EPIC, NODE)
+    tip = head(repo, archive)
+    # The archive's name embeds its own tip, so nothing committed onto it later.
+    assert archive == f"refs/heads/{archive_ref(EPIC, NODE, tip)}"
+    assert git(repo, "show", f"{archive}:{NEW_FILE}") == "VALUE = 1\n"
+
+    again = ensure(repo, EPIC, NODE, factory_root=factory_root)
+    assert checked_out(Path(again.path)) == BRANCH
+
+
+def test_reset_under_another_root_drops_the_base_the_dead_run_was_pinned_to(
+    repo: Path, factory_root: Path, tmp_path: Path
+) -> None:
+    """The record beside the swept worktree goes too, or the relaunch reads it."""
+    prepared = ensure(repo, EPIC, NODE, factory_root=factory_root)
+    for landing in range(STALE_BASE_TOLERANCE_COMMITS + 1):
+        git(repo, "commit", "--quiet", "--allow-empty", "-m", f"landing {landing}")
+
+    reset(repo, EPIC, NODE, factory_root=tmp_path / "another-root")
+    again = ensure(repo, EPIC, NODE, factory_root=factory_root)
+
+    assert again.base_ref == head(repo, "HEAD") != prepared.base_ref
+
+
+def test_ensure_does_not_reuse_a_worktree_whose_branch_was_renamed_under_it(
+    repo: Path, factory_root: Path
+) -> None:
+    """Left behind by an earlier version's reset, the tree is on an archive ref."""
+    prepared = ensure(repo, EPIC, NODE, factory_root=factory_root)
+    path = Path(prepared.path)
+    tip = head(repo, BRANCH)
+    git(repo, "branch", "-m", BRANCH, archive_ref(EPIC, NODE, tip))
+    (path / NEW_FILE).write_text("VALUE = 1\n", encoding="utf-8")
+
+    again = ensure(repo, EPIC, NODE, factory_root=factory_root)
+
+    assert checked_out(Path(again.path)) == BRANCH
+    assert not (Path(again.path) / NEW_FILE).exists()
+    assert head(repo, archive_ref(EPIC, NODE, tip)) == tip, "an archive ref moved"
+    [kept] = [
+        ref for ref in archive_refs(repo, EPIC, NODE)
+        if ref != f"refs/heads/{archive_ref(EPIC, NODE, tip)}"
+    ]
+    assert kept == f"refs/heads/{archive_ref(EPIC, NODE, head(repo, kept))}"
+    assert git(repo, "show", f"{kept}:{NEW_FILE}") == "VALUE = 1\n"
+
+
+@pytest.mark.parametrize("recorded", [True, False], ids=["recorded", "adopted"])
+def test_ensure_keeps_the_commits_of_a_worktree_with_a_detached_head(
+    repo: Path, factory_root: Path, recorded: bool
+) -> None:
+    """Only a ref keeps a detached commit once its worktree is gone."""
+    prepared = ensure(repo, EPIC, NODE, factory_root=factory_root)
+    path = Path(prepared.path)
+    git(path, "checkout", "--quiet", "--detach")
+    (path / NEW_FILE).write_text("VALUE = 1\n", encoding="utf-8")
+    git(path, "add", "-A")
+    git(path, "commit", "--quiet", "-m", "work on no branch")
+    lost = head(path)
+    if not recorded:
+        (factory_root / "worktrees" / EPIC / f"{NODE}.json").unlink()
+
+    again = ensure(repo, EPIC, NODE, factory_root=factory_root)
+
+    assert checked_out(Path(again.path)) == BRANCH
+    assert head(repo, archive_ref(EPIC, NODE, lost)) == lost
+
+
+def _land_a_reworded_spec(repo: Path) -> None:
+    """Land a commit no surviving branch of the node descends from."""
+    spec = repo / "specs" / EPIC / "spec.md"
+    spec.parent.mkdir(parents=True, exist_ok=True)
+    spec.write_text("reworded\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "--quiet", "-m", "reword the spec")
+    git(repo, "push", "--quiet", "origin", "main")
+
+
+@pytest.mark.parametrize("landed", [False, True], ids=["same-base", "after-a-landing"])
+@pytest.mark.parametrize("teardown", ["reset", "kill"])
+def test_a_dead_runs_detached_work_is_archived_and_not_resumed(
+    origin_repo: tuple[Path, Path], factory_root: Path, teardown: str, landed: bool
+) -> None:
+    """The detached commit and the node's branch are then one commit, and keeping
+    it under its archive name used to leave the live name standing beside it."""
+    repo, _bare = origin_repo
+    worktree = Path(ensure(repo, EPIC, NODE, factory_root=factory_root).path)
+    dirty(worktree)
+    git(worktree, "add", "-A")
+    git(worktree, "commit", "--quiet", "-m", "the dead run's work")
+    git(worktree, "checkout", "--quiet", "--detach")
+    tip = head(worktree)
+
+    if teardown == "reset":
+        reset(repo, EPIC, NODE, factory_root=factory_root)
+        assert reset(repo, EPIC, NODE, factory_root=factory_root) == ["nothing to do"]
+    else:
+        remove(repo, EPIC, NODE, factory_root=factory_root)
+        archive_and_clear_remote_branch(repo, EPIC, NODE, factory_root=factory_root)
+
+    assert not ref_exists(repo, f"refs/heads/{BRANCH}")
+    assert archive_refs(repo, EPIC, NODE) == [
+        f"refs/heads/{archive_ref(EPIC, NODE, tip)}"
+    ]
+    assert head(repo, archive_ref(EPIC, NODE, tip)) == tip
+    if landed:
+        _land_a_reworded_spec(repo)
+    again = Path(ensure(repo, EPIC, NODE, factory_root=factory_root).path)
+    assert checked_out(again) == BRANCH
+    assert not (again / NEW_FILE).exists()
+
+
+def test_a_node_reset_twice_with_nothing_committed_can_still_be_relaunched(
+    origin_repo: tuple[Path, Path], factory_root: Path
+) -> None:
+    """Both dispatches end at the base commit, so the second archives a tip the
+    first already gave a name to. The branch it left stood in the way later."""
+    repo, _bare = origin_repo
+    for _ in range(2):
+        ensure(repo, EPIC, NODE, factory_root=factory_root)
+        reset(repo, EPIC, NODE, factory_root=factory_root)
+        assert not ref_exists(repo, f"refs/heads/{BRANCH}")
+    _land_a_reworded_spec(repo)
+
+    again = ensure(repo, EPIC, NODE, factory_root=factory_root)
+
+    assert checked_out(Path(again.path)) == BRANCH
+    assert head(Path(again.path)) == head(repo, "main")
+
+
+def test_every_commit_a_detached_tree_held_reaches_the_remote(
+    origin_repo: tuple[Path, Path], factory_root: Path
+) -> None:
+    """Two archive refs hold the pushed tip, and one of them holds the leftovers."""
+    repo, bare = origin_repo
+    worktree = Path(ensure(repo, EPIC, NODE, factory_root=factory_root).path)
+    dirty(worktree)
+    pushed = salvage(
+        EPIC, NODE, termination=Termination.KILLED, attempt=1, factory_root=factory_root
+    )
+    push_branch(repo, EPIC, NODE, factory_root=factory_root)
+    git(worktree, "checkout", "--quiet", "--detach")
+    (worktree / "src" / "late.py").write_text("LATE = 1\n", encoding="utf-8")
+
+    remove(repo, EPIC, NODE, factory_root=factory_root)
+    archive_and_clear_remote_branch(repo, EPIC, NODE, factory_root=factory_root)
+
+    kept = archive_refs(repo, EPIC, NODE)
+    assert len(kept) == 2 and head(repo, archive_ref(EPIC, NODE, pushed)) == pushed
+    assert archive_refs(bare, EPIC, NODE) == kept
+    assert not ref_exists(bare, f"refs/heads/{BRANCH}")
+    assert {
+        archive.off_machine for archive in read_node_salvage(repo, EPIC, NODE).archives
+    } == {OffMachine.PRESENT}
+
+
+def refuse_pushes_of(bare: Path, name: str) -> None:
+    """Make the remote refuse every ref of a push that carries this file."""
+    hook = bare / "hooks" / "pre-receive"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text(
+        "#!/bin/sh\n"
+        "while read old new ref; do\n"
+        "  case $new in *[!0]*) ;; *) continue ;; esac\n"
+        f"  if git cat-file -e $new:{name} 2>/dev/null; then exit 1; fi\n"
+        "done\n",
+        encoding="utf-8",
+    )
+    hook.chmod(0o755)
+
+
+def pushed_and_reset(
+    repo: Path, factory_root: Path, value: str, *leftovers: str
+) -> tuple[str, list[str]]:
+    """One dispatch: work that is pushed, files that are not, and a reset."""
+    worktree = Path(ensure(repo, EPIC, NODE, factory_root=factory_root).path)
+    (worktree / NEW_FILE).write_text(value, encoding="utf-8")
+    pushed = salvage(
+        EPIC, NODE, termination=Termination.KILLED, attempt=1, factory_root=factory_root
+    )
+    push_branch(repo, EPIC, NODE, factory_root=factory_root)
+    for name in leftovers:
+        (worktree / name).write_text(value, encoding="utf-8")
+    return pushed, reset(repo, EPIC, NODE, factory_root=factory_root)
+
+
+def test_leftovers_the_remote_refuses_do_not_keep_the_live_branch(
+    origin_repo: tuple[Path, Path], factory_root: Path
+) -> None:
+    """What the remote already had is archived there; the rest is named as local.
+
+    A forge refuses a whole push for one file that is too large, and the live name
+    is what refuses the next dispatch.
+    """
+    repo, bare = origin_repo
+    refuse_pushes_of(bare, "too-large.bin")
+
+    pushed, report = pushed_and_reset(repo, factory_root, "1", "too-large.bin")
+
+    assert not ref_exists(bare, f"refs/heads/{BRANCH}")
+    assert head(bare, archive_ref(EPIC, NODE, pushed)) == pushed
+    [leftovers] = archive_refs(repo, EPIC, NODE)
+    assert git(repo, "show", f"{leftovers}:too-large.bin") == "1"
+    assert any(leftovers in line and "this clone" in line for line in report)
+
+
+def test_leftovers_the_remote_takes_are_archived_there_under_one_name(
+    origin_repo: tuple[Path, Path], factory_root: Path
+) -> None:
+    repo, bare = origin_repo
+
+    pushed, _report = pushed_and_reset(repo, factory_root, "1", "small.txt")
+
+    [kept] = archive_refs(bare, EPIC, NODE)
+    assert archive_refs(repo, EPIC, NODE) == [kept]
+    assert git(bare, "rev-parse", f"{kept}^").strip() == pushed
+
+
+def test_an_earlier_archive_the_remote_refuses_holds_up_nothing_later(
+    origin_repo: tuple[Path, Path], factory_root: Path
+) -> None:
+    """Each archive is pushed alone, so one refusal does not take the others along."""
+    repo, bare = origin_repo
+    refuse_pushes_of(bare, "too-large.bin")
+    pushed_and_reset(repo, factory_root, "1", "too-large.bin")
+    [refused] = archive_refs(repo, EPIC, NODE)
+
+    pushed, report = pushed_and_reset(repo, factory_root, "2", "small.txt")
+
+    assert any(line.startswith("deleted ") for line in report)
+    assert not ref_exists(bare, f"refs/heads/{BRANCH}")
+    [kept] = set(archive_refs(repo, EPIC, NODE)) - {refused}
+    assert git(bare, "show", f"{kept}:small.txt") == "2"
+    assert git(bare, "rev-parse", f"{kept}^").strip() == pushed
+    assert not ref_exists(bare, refused)
+    assert any(refused in line for line in report)
+
+
+def test_an_archive_the_remote_holds_under_another_name_is_on_the_remote(
+    origin_repo: tuple[Path, Path], factory_root: Path
+) -> None:
+    """A branch origin still has carries the commit, whatever it is called there."""
+    repo, _bare = origin_repo
+    worktree = Path(ensure(repo, EPIC, NODE, factory_root=factory_root).path)
+    dirty(worktree)
+    salvage(EPIC, NODE, termination=Termination.KILLED, attempt=1, factory_root=factory_root)
+    push_branch(repo, EPIC, NODE, factory_root=factory_root)
+    pushed = head(repo, BRANCH)
+    remove(repo, EPIC, NODE, factory_root=factory_root)
+    git(repo, "branch", "-m", BRANCH, archive_ref(EPIC, NODE, pushed))
+
+    [archive] = read_node_salvage(repo, EPIC, NODE).archives
+
+    assert (archive.sha, archive.off_machine) == (pushed, OffMachine.PRESENT)
+
+
+def test_reset_leaves_a_checkout_the_factory_did_not_make(
+    repo: Path, factory_root: Path, tmp_path: Path
+) -> None:
+    """An operator reading a dead node's branch keeps their tree, on that branch."""
+    ensure(repo, EPIC, NODE, factory_root=factory_root)
+    remove(repo, EPIC, NODE, factory_root=factory_root)
+    tip = head(repo, BRANCH)
+    looking = tmp_path / "looking-at-us1"
+    git(repo, "worktree", "add", "--quiet", str(looking), BRANCH)
+    (looking / NEW_FILE).write_text("mine\n", encoding="utf-8")
+
+    report = "; ".join(reset(repo, EPIC, NODE, factory_root=factory_root))
+
+    assert checked_out(looking) == BRANCH
+    assert head(repo, BRANCH) == tip
+    assert (looking / NEW_FILE).read_text(encoding="utf-8") == "mine\n"
+    assert str(looking) in report
+    assert "archived branch" not in report
 
 
 # --- ensure reuse verification (US1, 028-epic-relaunch-reset) ----------------

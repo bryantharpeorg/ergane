@@ -276,7 +276,11 @@ def test_init_writes_scaffold_and_manifest_parses(
 
     gitignore = repo / ".gitignore"
     assert gitignore.exists()
-    assert any(".ergane/" in line for line in gitignore.read_text(encoding="utf-8").splitlines())
+    # The runtime root, and the detector's directory beside it.
+    assert gitignore.read_text(encoding="utf-8").splitlines() == [
+        ".ergane/",
+        ".ergane-detector/",
+    ]
 
     ergane_root = repo / ".ergane"
     assert ergane_root.is_dir()
@@ -363,6 +367,21 @@ def test_init_leaves_git_history_and_status_unchanged(
     assert (repo / ".ergane").is_dir()
     assert list((repo / ".ergane").iterdir()) == []
     assert (repo / ".specify" / "memory" / "constitution.md").is_file()
+
+
+def test_init_adds_only_the_ignore_line_a_joined_repository_lacks(
+    scripted: Callable[..., Run], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = make_bare_repo(
+        tmp_path, {"README.md": "# app\n", ".gitignore": "build/\n.ergane/\n"}
+    )
+    monkeypatch.chdir(repo)
+
+    assert scripted("init", answers=list(DEFAULT_ANSWERS)).code == EXIT_OK
+
+    assert (repo / ".gitignore").read_text(encoding="utf-8") == (
+        "build/\n.ergane/\n.ergane-detector/\n"
+    )
 
 
 # -----------------------------------------------------------------------------

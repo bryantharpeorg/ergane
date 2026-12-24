@@ -2514,6 +2514,9 @@ async def test_salvage_precedes_removal_on_every_terminal_path(
         ("us1", TARGET_REPO),
         ("us3", TARGET_REPO),
     ]
+    # Only the merged node's branch has nothing left to do on the remote, and it
+    # goes with the removal that already ran there: no activity was added.
+    assert [r.retire_branch for r in script.removals] == [False, True]
 
 
 async def test_the_adapters_termination_never_shortcuts_verification(

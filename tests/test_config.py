@@ -630,6 +630,8 @@ async def test_antigravity_child_environment_is_the_home_and_passthrough_only(
     """US1-S7 / FR-003: `HOME`, the pass-through variables and the archive
     directory. No Claude token, no Anthropic variable, no gateway key, no
     `CODEX_HOME` — although the worker carries each of them."""
+    # Passed through too, and set or not by whichever shell runs the suite.
+    monkeypatch.delenv("TERM", raising=False)
     result, backend = await _run_antigravity_stand_in(tmp_path, monkeypatch, context_window=200000)
 
     assert result.termination == Termination.COMPLETED
