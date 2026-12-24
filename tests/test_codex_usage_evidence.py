@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Iterator
 
 import pytest
 from temporalio.testing import ActivityEnvironment
 
+from factory.attestation.journal import record_scoring_evaluation
+from factory.attestation.models import JudgeEvaluationRecord
 from factory.usage.ledger import (
     connect,
     rollup,
@@ -40,6 +44,7 @@ from tests.test_ledger_schema import make_record
 
 GATEWAY_PERSONA = "gateway-CHANGEME"
 SUBSCRIPTION_PERSONA = "subscription-CHANGEME"
+JUDGE_PERSONA = "judge-CHANGEME"
 
 
 def completed_stream() -> list[str]:
@@ -405,3 +410,108 @@ async def test_subscription_records_codex_cli_and_no_spend(
     assert record.spend_usd is None
     assert record.usage_source == "codex_cli"
     assert record.final_usage_confirmed is True
+
+
+# --- the judge's own usage, scored beside the builder's archive --------------
+
+
+CLAUDE_BACKEND = "claude-code-subscription"
+
+
+@pytest.fixture
+def journal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / "attestation.db"
+    monkeypatch.setenv("ERGANE_ATTESTATION_DB", str(path))
+    return path
+
+
+async def issue_judge(env: ActivityEnvironment, route: str, *, run: str = "run-1") -> KeyLease:
+    """The judge's lease on the builder's own attempt."""
+    return await env.run(issue_attempt_key, IssueKeyInput(
+        node_id=NODE, epic_id=EPIC, attempt=ATTEMPT, persona=JUDGE_PERSONA, spec_ref=SPEC_REF, route=route,
+        target="org/repo", spec_revision="rev", spec_fingerprint="f" * 64, epic_workflow_id="wf", epic_run_id=run,
+        invocation_id=f"{run}:{NODE}:judge:score:{ATTEMPT}", launch_ordinal=1, scoring_job_id=f"{NODE}:{ATTEMPT}:score",
+    ))
+
+
+def score(journal: Path, lease: KeyLease, ordinal: int, prompt: int | None, completion: int | None, cached: int | None = None) -> None:
+    """Journal one scoring call, as the judge activity does before the lease is torn down."""
+    record_scoring_evaluation(journal, JudgeEvaluationRecord(
+        evaluation_id=f"{lease.invocation_id}:valid:{ordinal}", scoring_job_id=lease.scoring_job_id, scoring_call_ordinal=ordinal,
+        invocation_id=lease.invocation_id, key_alias=lease.key_alias, criteria_fingerprint="c" * 64, tested_revision="tree",
+        status="valid", model_alias="judge-CHANGEME", route="subscription", backend=CLAUDE_BACKEND,
+        prompt_tokens=prompt, completion_tokens=completion, cached_input_tokens=cached,
+    ))
+
+
+def corroborations(ledger_path: Path) -> list[str]:
+    with connect(ledger_path) as ledger:
+        return [row[0] for row in ledger.execute("SELECT key_alias FROM codex_usage_evidence")]
+
+
+@pytest.mark.parametrize("builder_ran_codex", [True, False])
+async def test_a_subscription_judge_is_charged_its_own_tokens_and_not_the_builders(
+    activity_env: ActivityEnvironment, ledger_path: Path, archive: Path, journal: Path,
+    monkeypatch: pytest.MonkeyPatch, builder_ran_codex: bool,
+) -> None:
+    monkeypatch.setenv("ERGANE_LEDGER_PATH", str(ledger_path))
+    if builder_ran_codex:
+        write_usage(archive)
+    lease = await issue_judge(activity_env, "subscription")
+    another = await issue_judge(activity_env, "subscription", run="run-2")
+    score(journal, lease, 1, 100, 20, 40)
+    score(journal, lease, 2, 7, 3)
+    score(journal, another, 1, 9000, 900)
+
+    record = await activity_env.run(teardown_attempt, TeardownInput(lease=lease, termination=Termination.COMPLETED))
+
+    assert (record.prompt_tokens, record.completion_tokens, record.cache_read_tokens) == (107, 23, 40)
+    assert (record.usage_status, record.usage_source) == ("partial", CLAUDE_BACKEND)
+    assert (record.request_count, record.spend_usd, record.final_usage_confirmed) == (None, None, False)
+    assert corroborations(ledger_path) == []
+
+
+@pytest.mark.parametrize("scored", [True, False], ids=("scored-without-counts", "never-scored"))
+async def test_a_judge_that_reported_no_tokens_is_unknown_not_the_builders(
+    activity_env: ActivityEnvironment, ledger_path: Path, archive: Path, journal: Path,
+    monkeypatch: pytest.MonkeyPatch, scored: bool,
+) -> None:
+    monkeypatch.setenv("ERGANE_LEDGER_PATH", str(ledger_path))
+    write_usage(archive)
+    lease = await issue_judge(activity_env, "subscription")
+    (archive / "usage-session.json").write_text(json.dumps({
+        "epic_id": EPIC, "node_id": NODE, "attempt": ATTEMPT, "route": "subscription", "source": "claude-code",
+        "started_at": "2999-01-01T00:00:00Z", "status": "complete", "aggregate": {"prompt_tokens": 5, "completion_tokens": 5},
+    }))
+    if scored:
+        score(journal, lease, 1, None, None)
+
+    record = await activity_env.run(teardown_attempt, TeardownInput(lease=lease, termination=Termination.COMPLETED))
+
+    assert (record.prompt_tokens, record.completion_tokens, record.usage_status) == (None, None, "unknown")
+
+
+async def test_a_judge_lease_without_a_scoring_job_is_still_not_charged_the_builders_tokens(
+    activity_env: ActivityEnvironment, ledger_path: Path, archive: Path, journal: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A lease a running epic was handed before `scoring_job_id` existed."""
+    monkeypatch.setenv("ERGANE_LEDGER_PATH", str(ledger_path))
+    write_usage(archive)
+    lease = replace(await issue_judge(activity_env, "subscription"), persona="judge", scoring_job_id="")
+
+    record = await activity_env.run(teardown_attempt, TeardownInput(lease=lease, termination=Termination.COMPLETED))
+
+    assert (record.prompt_tokens, record.completion_tokens, record.usage_status) == (None, None, "unknown")
+
+
+async def test_only_the_builders_lease_stores_the_builders_codex_evidence(
+    activity_env: ActivityEnvironment, proxy: FakeLiteLLM, ledger_path: Path, archive: Path, journal: Path,
+) -> None:
+    write_usage(archive)
+    judge = await issue_judge(activity_env, "gateway")
+    builder = await issue(activity_env, GATEWAY_PERSONA, "gateway")
+    for lease in (judge, builder):
+        spend_rows_for(proxy, lease.key)
+        record = await activity_env.run(teardown_attempt, TeardownInput(lease=lease, termination=Termination.COMPLETED))
+        assert record.prompt_tokens == 600
+    assert corroborations(ledger_path) == [builder.key_alias]

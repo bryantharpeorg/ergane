@@ -91,7 +91,10 @@ reads only the frontmatter, so delete the line or make it agree.
 
 A clean run ends with the all-pass sentence and, beneath it, a report of exactly
 what the judge will be shown for each node: the diff, the criteria (each story's
-own scenarios), and the declared gates.
+own scenarios), and the declared gates. The report ends with warnings that never
+reach the exit code: a Then clause that rests only on the test its scenario
+promises, and one that gives an approximate figure ("about 5 minutes", "toward
+~2m40s"), which a judge can read as a limit.
 
 ---
 
@@ -155,7 +158,10 @@ findings store, and `ergane findings triage` reads them back.
 
 The scaffold contains sentinels marking the blanks an author must fill.
 `ergane spec derive` refuses while any remain, and `validate` reports them on
-the "noted, not a refusal" channel with a count.
+the "noted, not a refusal" channel with a count. A blank is the `ERGANE-TODO:`
+token at the start of a line, or anywhere on a task line (`- [ ]`). In
+backticks, in a fenced example or in the middle of a prose sentence the token is
+a mention, not a blank.
 
 ---
 

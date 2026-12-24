@@ -44,10 +44,10 @@ Judge/debugger attribution keys are NOT minted here — the caller uses componen
 
 | | |
 |---|---|
-| **Input** | `{criteria: CriteriaSet, diff_text, virtual_key, proxy_url, model_alias, judge_attempt, prior_feedback?}` |
+| **Input** | `{criteria: CriteriaSet, diff_text, virtual_key, proxy_url, model_alias, judge_attempt, prior_feedback?, unreadable_is_unavailable?}` |
 | **Output** | `JudgeVerdict` |
-| **Errors** | `JUDGE_UNAVAILABLE` (application error) after in-activity HTTP retries exhaust — caller maps to gates-only fallback + notification (spec edge case). Malformed responses are NOT errors: they consume a judge attempt and, once `judge_attempt` exceeds the cap, come back as `outcome=FAIL` with the parse failure as feedback (R5). |
-| **Semantics** | One `POST {proxy_url}/chat/completions`, Bearer = the judge's per-attempt virtual key (minted by the caller via component 1), `temperature 0`, `max_tokens 16000` (sized for a reasoning model's thinking, which shares the output budget), diff truncated per R6 with `truncated_input` flagged. A reply with `finish_reason: "length"` raises `JUDGE_UNAVAILABLE` rather than consuming a judge attempt. Strict JSON verdict schema per [judge.md](judge.md); per-scenario coverage enforced; stricter-interpretation cross-check applied. |
+| **Errors** | `JUDGE_UNAVAILABLE` (application error) after in-activity HTTP retries exhaust — the caller records the attempt FAIL with `judge_unavailable = true` and holds it for a re-score; it never passes on its gates alone (D-124). A malformed response consumes a judge attempt and comes back as RETRY with the parse failure as feedback (R5). On the last attempt it raises `JUDGE_UNAVAILABLE`, not retryable, with the parse failure as its reason (D-130). A caller that does not set `unreadable_is_unavailable`, because its run began before that hold, gets `outcome=FAIL` there instead. |
+| **Semantics** | One `POST {proxy_url}/chat/completions`, Bearer = the judge's per-attempt virtual key (minted by the caller via component 1), `temperature 0`, `max_tokens 16000` (sized for a reasoning model's thinking, which shares the output budget), diff and gate results sent whole, or refused as `INCOMPLETE_REVIEW_INPUT` before any request when together they exceed 128 KiB (D-078). A reply with `finish_reason: "length"` raises `JUDGE_UNAVAILABLE` rather than consuming a judge attempt. Strict JSON verdict schema per [judge.md](judge.md); per-scenario coverage enforced; stricter-interpretation cross-check applied. |
 | **Idempotency** | Each invocation is one judge attempt; the caller controls `judge_attempt` numbering and the ≤ 1+2 bound (SC-003). |
 
 ## `record_verification`

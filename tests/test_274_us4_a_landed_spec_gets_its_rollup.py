@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import hashlib
+import io
 import json
 import zipfile
 from contextlib import asynccontextmanager
@@ -39,6 +40,7 @@ from factory.workgraph.landed import fingerprint, landed_facts
 from factory.workgraph.worktree import landing_branch
 from tests.roadmap_script import ScriptedEpicWorkflow, _SCRIPT, landed_status
 from tests.target_repo import build_target_repo, git
+from tests.test_attestation_lifecycle import oversized, seed_verdict
 from tests.test_roadmap_scheduler import (
     HARNESS_REVISION,
     TARGET_REPO,
@@ -118,12 +120,13 @@ def _target(tmp_path: Path, stories: tuple[int, ...] = (1, 2, 3), manifest: str 
 
 
 def _launch(world: Target, run: str, node: str, *, revision: str = NEW, ordinal: int = 1, epic: str = SPEC) -> str:
-    """Record one launch; the call order is the journal's row order."""
+    """Record one launch and its verdict; the call order is the journal's row order."""
     invocation = f"{run}:{node}"
     record_launch(world.journal, LaunchRecord(
         world.target, revision, REVISED.get(revision, NEW_PRINT), epic, f"wf-{run}", run, node, invocation,
         1, ordinal, "builder", "attempt", None, None, None, f"{epic}:{node}", None, RungSelection(), (), "test",
     ))
+    seed_verdict(world.root / "verification.db", epic, node, dispatch=run)
     return invocation
 
 
@@ -253,6 +256,20 @@ def test_usage_is_listed_under_its_execution_with_the_launch_phase(tmp_path: Pat
     assert listed[("run-b", "run-b:us2")].metrics["spend_usd"] is None
 
 
+def test_every_observation_of_a_launch_is_listed_and_counted(tmp_path: Path) -> None:
+    from factory.attestation.spec_rollup import roll_up_spec
+
+    world = _target(tmp_path, (1, 2))
+    _seed(world, unknown_spend=False)
+    _observe(world, "run-b:us1", "request-1b")  # one launch makes many requests
+    rollup = roll_up_spec(world.root, world.target, SPEC).rollup
+
+    assert [record.source_id for record in rollup.usage_history if record.invocation_id == "run-b:us1"] == ["request-1", "request-1b"]
+    assert len(rollup.usage_history) == 4
+    assert (rollup.known_totals["gateway"]["prompt_tokens"], rollup.known_totals["gateway"]["request_count"]) == (40, 4)
+    assert rollup.totals_complete is True
+
+
 # --- US4-S4: the archive under _spec, by digest, written once ---------------
 
 
@@ -304,6 +321,34 @@ def test_a_rollup_with_every_packet_and_metric_is_complete(tmp_path: Path) -> No
     assert {status["status"] for status in manifest["completeness"].values()} == {"included"}
     assert result.rollup.totals_complete is True
     assert result.rollup.unknown_usage_contributors == 0
+
+
+def test_a_gap_nobody_asked_about_makes_a_rollup_partial_and_strict_still_accepts_it(tmp_path: Path) -> None:
+    from factory.attestation.spec_rollup import roll_up_spec
+
+    world = _target(tmp_path, (1, 2))
+    _seed(world, unknown_spend=False)
+    seed_verdict(world.root / "verification.db", SPEC, "us2", [oversized("coverage.xml")], dispatch="run-b")
+    _packet(world, "us2")
+
+    result = roll_up_spec(world.root, world.target, SPEC)
+
+    completeness = verify_spec_rollup(result.export.archive, strict=True)["completeness"]
+    assert {name: item["status"] for name, item in completeness.items()} == {"stories/us1.zip": "included", "stories/us2.zip": "partial"}
+    assert result.export.complete is False
+
+
+def test_neither_a_rollup_nor_the_packets_inside_it_carry_the_checkout_path(tmp_path: Path) -> None:
+    from factory.attestation.spec_rollup import roll_up_spec
+
+    world = _target(tmp_path, (1, 2))
+    _seed(world)
+    result = roll_up_spec(world.root, world.target, SPEC)
+    assert result.export.manifest["target"] == world.repo.name
+    assert sorted(result.export.nested_bytes) == ["stories/us1.zip", "stories/us2.zip"]
+    archives = [result.export.archive.read_bytes(), *result.export.nested_bytes.values()]
+    for archive in map(zipfile.ZipFile, map(io.BytesIO, archives)):
+        assert all(str(tmp_path).encode() not in archive.read(name) for name in archive.namelist())
 
 
 async def test_a_rollup_without_usage_reaches_the_workflow_as_a_bool(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

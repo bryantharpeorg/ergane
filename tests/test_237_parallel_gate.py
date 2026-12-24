@@ -5,6 +5,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import resource
 import shutil
 import subprocess
 import sys
@@ -34,6 +35,24 @@ def test_collection_failure_retains_supervisor_refusal(tmp_path):
     assert ownership['reason'] == 'supervisor_error'
     assert ownership['recorder_pid'] is None
     assert ownership['remaining'] == []
+
+
+@pytest.mark.parametrize('inherited', ['systemd-default', 'already-high'])
+def test_a_worker_never_runs_at_a_low_open_files_limit(tmp_path, inherited):
+    root = fixture_repo(tmp_path / 'repo')
+    output = root / '.cache/owned'
+    output.mkdir(parents=True)
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    given = min(hard, 1024) if inherited == 'systemd-default' else hard
+    report = 'import json,resource,sys; json.dump(resource.getrlimit(resource.RLIMIT_NOFILE),open(sys.argv[1],"w"))'
+    resource.setrlimit(resource.RLIMIT_NOFILE, (given, hard))
+    try:
+        result = gate.run_owned([sys.executable, '-c', report, str(output / 'limits.json')], root, output, 10,
+                                gate.partition.collect_inventory(root, gate.ARGS)['selected'])
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+    assert result.returncode == 0, result.stdout
+    assert gate.read(output / 'limits.json') == [max(given, min(hard, 65536)), hard]
 
 
 def fixture_repo(root: Path, *, failure: bool = False) -> Path:
@@ -233,6 +252,39 @@ def test_scaled_command_through_real_declared_backend(tmp_path):
     report = json.loads((root / ".cache/boundary/aggregate.json").read_text())
     assert report["status"] == "PASS"
     assert len(report["outcomes"]) == 4
+
+
+def test_a_passing_gate_names_the_tests_that_did_not_run(tmp_path):
+    root = fixture_repo(tmp_path / 'repo')
+    (root / 'tests/test_0.py').write_text(
+        'import pytest\n'
+        '@pytest.mark.skipif(True, reason="never here")\n'
+        'def test_guarded(): raise AssertionError\n'
+        '@pytest.mark.xfail(reason="known")\n'
+        'def test_expected_failure(): raise AssertionError\n'
+        '@pytest.mark.xfail\n'
+        'def test_bare_expected_failure(): raise AssertionError\n'
+        'def test_imperative_expected_failure(): pytest.xfail()\n')
+    process = subprocess.run([sys.executable, '-m', 'scripts.ci_evidence.parallel_gate',
+        '--repo', str(root), '--timeout', '30', '--scaled'], capture_output=True, text=True)
+    assert process.returncode == 0, process.stdout + process.stderr
+    lines = process.stdout.splitlines()
+    assert [line for line in lines if line.startswith('SKIPPED ')] == ['SKIPPED tests/test_0.py::test_guarded']
+    assert '1 skipped: these tests did not run' in lines
+    # An expected failure ran, with or without a reason, and the machine-read
+    # verdict stays the last line.
+    assert 'expected_failure' not in process.stdout
+    assert json.loads(lines[-1]) == {'status': 'PASS', 'errors': []}
+
+
+def test_the_skip_report_is_bounded_and_counts_what_it_drops():
+    skipped = {'setup': {'outcome': 'skipped'}}
+    outcomes = {f'tests/test_{index:04}.py::test_live': skipped for index in range(gate.SKIPS_NAMED + 7)}
+    lines = gate.skip_report(outcomes | {'tests/test_ran.py::test_ok': {'call': {'outcome': 'passed'}}})
+    assert lines[0] == f'{gate.SKIPS_NAMED + 7} skipped: these tests did not run'
+    assert len([line for line in lines if line.startswith('SKIPPED ')]) == gate.SKIPS_NAMED
+    assert lines[-1] == '7 skipped tests are not named here'
+    assert gate.skip_report({'tests/test_ran.py::test_ok': {'call': {'outcome': 'passed'}}}) == []
 
 
 def test_exact_checkout_and_independent_receipt(completed):

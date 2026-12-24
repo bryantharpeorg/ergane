@@ -26,6 +26,8 @@ class CollectPacketEvidenceInput:
 @dataclass(frozen=True)
 class FinalizeAttemptPacketInput:
     packet_id: str; evidence_id: str; target: str; epic_id: str; node_id: str; attempt: int; outcome: str
+    # `max_evidence_bytes` bounds what collection lists. The packet itself is bounded by the archive
+    # limits every other export of the story uses, or a finalized packet would hold less than the next one.
     reason: str = ""; max_evidence_bytes: int = 64 * 1024
     root: str = ""
 
@@ -136,7 +138,7 @@ async def finalize_attempt_packet(request: FinalizeAttemptPacketInput) -> Finali
     if evidence is None:
         return FinalizePacketOutput(_record(journal, request, "failed", "collection evidence missing", "no retained packet evidence"))
     try:
-        result = export_packet(root, f"{request.target}:{request.epic_id}/{request.node_id}", limits=_limits(request.max_evidence_bytes))
+        result = export_packet(root, f"{request.target}:{request.epic_id}/{request.node_id}", attempt=request.attempt)
     except Exception as error:
         record = _record(journal, request, "failed", request.reason or "finalization failed", str(error))
         return FinalizePacketOutput(record)

@@ -10,12 +10,11 @@ into a false PASS, so each gets its own section here.
   response must echo (FR-003). Criteria are the ground truth: a prompt that
   paraphrased or dropped one would move the goalposts silently, which is the
   same failure as a hallucinating parser one module upstream.
-- **The diff is capped, and a cap is not a deletion.** Over 60 KiB the diff is
-  truncated per file in proportion to what each file contributed, keeping every
-  file's head and tail, with explicit `[... N lines truncated ...]` markers and
-  the full file list retained (R6). The markers exist so the judge reads an
-  elision as an elision instead of as missing implementation — an unmarked cut
-  turns a large, correct node into a confident FAIL.
+- **The evidence is sent complete or not at all.** Above `JUDGE_EVIDENCE_LIMIT`
+  the diff and gate results are refused before transport (D-078). Only the
+  legacy `prepare_diff` helper still truncates per file, with explicit
+  `[... N lines truncated ...]` markers and the full file list retained (R6),
+  so that a reader takes an elision as an elision instead of as missing work.
 - **What comes back is parsed strictly, and the stricter reading wins.** Every
   dispatched scenario must appear exactly once; a `verdict: pass` alongside a
   `pass: false` finding is a RETRY, never a pass (R5). Holistic passing is the
@@ -23,10 +22,10 @@ into a false PASS, so each gets its own section here.
   is actually enforced.
 - **Garbage never becomes a pass, and never becomes unbounded spend.** A
   malformed response consumes one judge attempt and asks for another; on the
-  last attempt it becomes FAIL carrying the parse failure as feedback (SC-002,
-  SC-003). The HTTP layer retries a briefly-unreachable backend and then gives
-  up with `JudgeUnavailableError` — the gates-only fallback is the verdict
-  composer's decision, not one this module may take on its behalf.
+  last attempt the judge is unavailable, carrying the parse failure as its
+  reason (SC-002, SC-003, D-130). The HTTP layer retries a briefly-unreachable
+  backend and then gives up with `JudgeUnavailableError` — what happens to the
+  attempt is the workflow's decision, not one this module may take.
 
 Two credential facts are asserted rather than assumed. The judge authenticates
 with the per-attempt virtual key component 1 minted for it, and the master key
@@ -59,7 +58,9 @@ from factory.config import load_personas
 from factory.verify.judge import (
     DEFAULT_MAX_JUDGE_RETRIES,
     DIFF_INPUT_LIMIT,
+    GATE_OUTPUT_TAIL_LIMIT,
     GATE_SECTION_HEADING,
+    JUDGE_EVIDENCE_LIMIT,
     MAX_HTTP_ATTEMPTS,
     MAX_OUTPUT_TOKENS,
     SYSTEM_PROMPT,
@@ -804,6 +805,11 @@ def test_a_node_with_no_scenarios_has_nothing_for_the_judge_to_score() -> None:
 # --- diff bounds --------------------------------------------------------------
 
 
+def one_line(text: str) -> str:
+    """`text` with its wrapping undone, so a rule reads the same however it wraps."""
+    return " ".join(text.split())
+
+
 def test_the_input_cap_is_96_kib() -> None:
     # A pin, not a tautology: moving the cap must be a decision that edits
     # this line in the same diff. 64 KiB → 96 KiB was decided 2026-09-25
@@ -812,16 +818,38 @@ def test_the_input_cap_is_96_kib() -> None:
     assert DIFF_INPUT_LIMIT == 96 * 1024
 
 
-def test_the_judge_contract_and_prompt_share_the_corrected_bound_wording() -> None:
-    """The fixed prompt and contract agree that the bound is 96 KiB."""
-    contract = (
-        Path(__file__).resolve().parents[1]
-        / "specs/002-verification-gating/contracts/judge.md"
-    ).read_text()
+def test_the_judges_stated_limits_are_the_ones_the_code_applies() -> None:
+    """Ordinary scoring sends the diff whole or refuses it (D-078), so nothing
+    that describes it may promise an abridgement or a limit it no longer has."""
+    root = Path(__file__).resolve().parents[1]
+    contract = one_line((root / "specs/002-verification-gating/contracts/judge.md").read_text())
+    step = one_line(
+        (root / "docs/architecture.md").read_text().split("**LLM judge**", 1)[1]
+        .split("**Composed verdict", 1)[0]
+    )
+    evidence_limit = f"{JUDGE_EVIDENCE_LIMIT // 1024} KiB"
 
-    assert DIFF_INPUT_LIMIT == 96 * 1024
-    assert "capped at 96 KiB" in contract
-    assert "96 KiB input limit" in SYSTEM_PROMPT
+    for text in (one_line(SYSTEM_PROMPT), contract, step):
+        assert "lines truncated" not in text
+        assert "may be abridged" not in text
+        assert "96 KiB" not in text and "60 KiB" not in text
+    for text in (contract, step):
+        assert evidence_limit in text
+        assert "INCOMPLETE_REVIEW_INPUT" in text
+    assert f'"max_tokens": {MAX_OUTPUT_TOKENS}' in contract
+    assert f"{MAX_OUTPUT_TOKENS:,} tokens" in step
+
+
+def test_the_prompt_explains_the_one_cut_the_factory_still_makes() -> None:
+    """A failing gate's output is the only evidence shortened, and its marker is
+    quoted as the assembler writes it, or a judge reads our cut as the
+    command's silence."""
+    gate = GateResult("test", "pytest", "FAIL", 1, 1.0, "x" * (GATE_OUTPUT_TAIL_LIMIT + 7))
+    user = str(build_prompt(CRITERIA, SMALL_DIFF, gate_results=[gate]).messages[1]["content"])
+    marker = "[... {} earlier characters elided ...]"
+
+    assert marker.format(7) in user
+    assert marker.format("N") in one_line(SYSTEM_PROMPT)
 
 
 def test_a_diff_under_the_cap_arrives_whole() -> None:
@@ -1301,27 +1329,54 @@ async def test_malformed_below_the_cap_is_a_retry(
     assert verdict.outcome is JudgeOutcome.RETRY
 
 
-async def test_the_last_judge_attempt_turns_malformed_into_fail(
+async def test_a_judge_that_is_never_readable_is_unavailable_not_a_fail(
     proxy: FakeJudgeProxy,
 ) -> None:
-    """Garbage never becomes a pass (SC-002), and never becomes unbounded spend
-    either (SC-003): 1 + 2 retries is the whole budget."""
+    """The work was never scored, so the story is not charged for it (D-130):
+    garbage still never becomes a pass (SC-002) or unbounded spend (SC-003),
+    because 1 + 2 retries is the whole budget and the refusal is permanent."""
     proxy.reply("nope, not JSON")
+    records: list[Any] = []
+
+    with pytest.raises(JudgeUnavailableError) as failure:
+        await judge(
+            proxy,
+            judge_attempt=1 + DEFAULT_MAX_JUDGE_RETRIES,
+            evaluation_sink=records.append,
+        )
+
+    with pytest.raises(JudgeParseError) as parse_failure:
+        parse("nope, not JSON")
+    assert str(parse_failure.value) in str(failure.value)
+    assert failure.value.permanent and not failure.value.outage
+    assert [(record.status, record.parse_error) for record in records] == [
+        ("parse_error", str(parse_failure.value))
+    ]
+
+
+async def test_a_tighter_judge_budget_runs_out_sooner(proxy: FakeJudgeProxy) -> None:
+    """The cap is a deployment knob, so the first attempt can also be the last."""
+    proxy.reply("nope, not JSON")
+
+    with pytest.raises(JudgeUnavailableError):
+        await judge(proxy, judge_attempt=1, max_judge_retries=0)
+
+
+async def test_a_readable_fail_on_the_last_ask_is_still_a_fail(
+    proxy: FakeJudgeProxy,
+) -> None:
+    proxy.reply(
+        verdict_json(
+            verdict="fail",
+            scenarios=[(scenario_id, False) for scenario_id in SCENARIO_IDS],
+            feedback="nothing here satisfies US2",
+        )
+    )
 
     verdict = await judge(proxy, judge_attempt=1 + DEFAULT_MAX_JUDGE_RETRIES)
 
     assert verdict.outcome is JudgeOutcome.FAIL
-    assert verdict.findings == []
-    assert verdict.feedback
-
-
-async def test_a_tighter_judge_budget_fails_sooner(proxy: FakeJudgeProxy) -> None:
-    """The cap is a deployment knob, so the first attempt can also be the last."""
-    proxy.reply("nope, not JSON")
-
-    verdict = await judge(proxy, judge_attempt=1, max_judge_retries=0)
-
-    assert verdict.outcome is JudgeOutcome.FAIL
+    assert len(verdict.findings) == len(SCENARIO_IDS)
 
 
 def test_the_judge_retry_budget_is_the_deployments() -> None:

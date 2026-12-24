@@ -318,7 +318,7 @@ def _read_events(events_path: Path) -> tuple[list[dict], int]:
 
 def _phase_entry(event: dict) -> dict:
     entry = {"outcome": event["outcome"], "duration_ms": event["duration_ms"]}
-    if event.get("wasxfail"):
+    if "wasxfail" in event:
         entry["wasxfail"] = event["wasxfail"]
         entry["xfail_strict"] = event.get("xfail_strict", False)
     return entry
@@ -327,7 +327,7 @@ def _phase_entry(event: dict) -> dict:
 def _call_absent_reason(setup: dict | None, status: str) -> str:
     if setup is None:
         return "process-terminated" if status != "completed" else "setup-unobserved"
-    if setup.get("wasxfail"):
+    if "wasxfail" in setup:
         return "xfail-in-setup"
     if setup["outcome"] == "skipped":
         return "skipped-in-setup"

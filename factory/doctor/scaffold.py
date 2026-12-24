@@ -23,6 +23,21 @@ _CREDENTIAL_RE = re.compile(r"sk-[A-Za-z0-9_\-]{8,}")
 #: Sentinel placed on every mandatory blank in a generated scaffold.
 ERGANE_TODO = "ERGANE-TODO:"
 
+#: The sentinel at the start of a line, after nothing but a list marker, a task
+#: id or bracketed labels such as `[P]` or `[US2-S1]`.
+_LEADING_BLANK_RE = re.compile(
+    r"^\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:T\d+\s+)?(?:\[[^\[\]]+\]\s*)*" + re.escape(ERGANE_TODO)
+)
+
+#: A task line, which is where a scaffold puts every blank it writes.
+_TASK_LINE_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\[[ xX]\]\s")
+
+#: An inline code span, delimiters included.
+_CODE_SPAN_RE = re.compile(r"(`+).+?\1")
+
+#: A code-fence delimiter: its run of backticks or tildes, then whatever follows.
+_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
+
 #: The last task of every scaffold. A story ends at its development command;
 #: the factory runs the declared gates on the worktree after the builder stops.
 _VERIFICATION_TASK = (
@@ -298,16 +313,58 @@ def _sanitize_text(value: str | None) -> str | None:
 
 
 def scan_sentinels(text: str) -> list[tuple[int, str]]:
-    """Return every line containing the ERGANE-TODO sentinel, 1-indexed.
+    """Return every line that is an unfilled scaffold blank, 1-indexed.
+
+    A blank is the ERGANE-TODO sentinel at the start of a line, or anywhere on a
+    task line outside backticks. In backticks, in a fenced example or in the
+    middle of a prose sentence it is a mention: the spec that introduced the
+    sentinel names it five times, and a plain substring match refused to derive
+    it. What this gives up is a token an author typed mid-sentence in prose as a
+    note to themselves; that no longer counts.
 
     Pure: text in, (line_no, line_text) list out.  Used by US3 to append
     sentinels to the validate report and by tests to assert their placement.
     """
-    return [
-        (index, line)
-        for index, line in enumerate(text.splitlines(), start=1)
-        if ERGANE_TODO in line
-    ]
+    lines = text.splitlines()
+    blanks: list[tuple[int, str]] = []
+    index = 0
+    while index < len(lines):
+        closed_at = _fence_close(lines, index)
+        if closed_at is not None:
+            index = closed_at + 1
+            continue
+        if _is_blank(lines[index]):
+            blanks.append((index + 1, lines[index]))
+        index += 1
+    return blanks
+
+
+def _is_blank(line: str) -> bool:
+    """Whether this line, outside any fence, still has something to fill in."""
+    if _LEADING_BLANK_RE.match(line):
+        return True
+    return bool(_TASK_LINE_RE.match(line)) and ERGANE_TODO in _CODE_SPAN_RE.sub("", line)
+
+
+def _fence_close(lines: list[str], start: int) -> int | None:
+    """The index closing the fence opened at `start`, or None.
+
+    None when no fence opens there, and also when one opens and never closes. An
+    unclosed fence is read as ordinary text, the opposite of
+    `criteria.mask_fences`, because masking to the end of the file would hide
+    every blank after a stray delimiter.
+    """
+    opened = _FENCE_RE.match(lines[start])
+    if opened is None:
+        return None
+    fence = opened.group(1)
+    if "`" in fence and "`" in opened.group(2):
+        return None  # A code span that fills its line, not a fence.
+    for index in range(start + 1, len(lines)):
+        match = _FENCE_RE.match(lines[index])
+        if match and match.group(1).startswith(fence) and not match.group(2).strip():
+            return index
+    return None
 
 
 def _sanitize_finding(finding: Finding) -> Finding:

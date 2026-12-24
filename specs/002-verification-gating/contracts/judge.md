@@ -34,10 +34,29 @@ scenario includes reachable defaults and omitted-option invocations unless the
 criterion explicitly narrows them; and that a concrete contradiction must fail the
 closest dispatched scenario rather than be relegated only to PASS feedback.
 
+A test the gate results list as skipped did not run, so it is not evidence that an
+outcome happened. A scenario with other evidence is scored on that evidence; one
+resting only on the skipped test does not pass, and the feedback says the operator
+must run it where its guard is open. Skips are found by the wording a gate prints, so a
+gate that lists none has not shown that every test ran.
+
 Universal safety claims — for example "sanitized", "never", "every" and
 "unchanged" — cover every externally controlled field and every reachable branch
 visible in the evidence, including a path that bypasses a nested helper. A single
 violating field or branch fails the closest dispatched scenario.
+
+A figure given with "about", "roughly", "~" or "toward" is an aim, not a limit. Only
+explicit wording such as "at most", "under", "no more than" or "at least" sets a
+threshold.
+
+Command output pasted into the diff is described as pasted output, never as a run:
+it is text the agent committed, not a measurement this factory made. That changes
+the reasoning, not the score.
+
+Text the diff adds that states a dispatched requirement or scenario is not met, or
+is deferred, stubbed or only partly done, is a contradiction and not an
+advisory note: the closest dispatched scenario fails, and the feedback names the
+unmet requirement. A note about work outside the dispatched criteria is not one.
 
 A defect that does not contradict any dispatched criterion or scenario remains
 advisory feedback; it must not fail a scenario or invent a new acceptance
@@ -49,10 +68,17 @@ criterion.
 2. Every acceptance scenario with its steps, verbatim, each tagged with its exact
    `scenario_id` (`US<n>-S<k>`; the response must echo these ids).
 3. `prior_feedback` when this is a judge-initiated retry (verbatim, FR-006).
-4. The diff: unified format, capped at 96 KiB with proportional per-file head+tail
-   truncation and explicit `[... N lines truncated ...]` markers (research R6);
-   full file list + diffstat always included. Truncation is disclosed in the
-   prompt and flagged `truncated_input` in the verdict.
+4. This attempt's gate results, when the caller supplies them (116): each gate's
+   name, status, exit code and command. A failing gate adds the end of its recorded
+   output, cut with an explicit `[... N earlier characters elided ...]` marker. A
+   passing gate adds only the lines that report skipped tests, bounded, with the
+   tests in files the diff changes first.
+5. The diff: unified format, whole, behind its full file list and diffstat.
+
+The diff and the gate results together may not exceed 128 KiB
+(`JUDGE_EVIDENCE_LIMIT`). Above that, scoring is refused as
+`INCOMPLETE_REVIEW_INPUT` before any request is sent; evidence is never abridged
+to fit (225, D-078).
 
 ## Response schema (strict)
 
@@ -76,16 +102,18 @@ Parsing rules (`factory/verify/judge.py`, pure):
   even if `verdict` says `pass` — the stricter interpretation always wins (FR-003;
   holistic passing prohibited).
 - Malformed responses consume one judge attempt (spec edge case). After the cap,
-  the judgment is `FAIL` with the parse failure as feedback — garbage never
-  becomes a pass (SC-002).
+  the judge is `JUDGE_UNAVAILABLE` with the parse failure as its reason: the work
+  was not scored, and garbage never becomes a pass (SC-002, D-130). A run that
+  began before an unscored attempt was held (D-124) records `FAIL` there instead.
 
 ## Bounds (SC-003)
 
 - ≤ 1 + 2 judge invocations per verification cycle (`max_judge_retries = 2`),
   within the node's total attempt cap (default 3).
 - HTTP failures retry briefly in-activity; persistent unavailability surfaces as
-  `JUDGE_UNAVAILABLE` → verdict falls back to deterministic-gates-only with
-  `judge_unavailable = true` and an operator notification (spec edge case).
+  `JUDGE_UNAVAILABLE` → the attempt is recorded FAIL with
+  `judge_unavailable = true` and held for the operator to re-score. It never
+  passes on its gates alone (D-124).
 - `max_tokens` is sized for a *reasoning* model, not for the verdict: thinking is
   billed to the same output budget and returned in `reasoning_content`, which the
   parser never reads. A reply carrying `finish_reason: "length"` is therefore

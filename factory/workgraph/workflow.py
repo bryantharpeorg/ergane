@@ -371,6 +371,10 @@ JUDGE_PERSONA = "judge"
 #: every evaluation travels over.
 JUDGE_SCORING_BACKEND = "litellm-chat-completions"
 
+#: Patch marker: packets this run records carry its run id in their names.
+#: Reached only when the target's packet policy is enabled.
+PACKET_NAMES_ITS_RUN = "packet-names-its-run-v1"
+
 
 def _subscription_scoring_backend(agent: str) -> str:
     """288 FR-010: Claude Code's transport, preserving 191's Codex value."""
@@ -1915,7 +1919,7 @@ class EpicWorkflow:
             nodes.append(PacketNode(node.id, state, reason, self._packet_records.get(packet_id) or "missing"))
         try:
             await workflow.execute_activity(finalize_epic_packet, FinalizeEpicPacketInput(
-                packet_id=f"{graph.epic_id}:_epic", target=graph.target_repo, epic_id=graph.epic_id,
+                packet_id=self._packet_name(f"{graph.epic_id}:_epic"), target=graph.target_repo, epic_id=graph.epic_id,
                 outcome="killed" if self._kill_requested else "completed", nodes=tuple(nodes),
                 max_evidence_bytes=self._packet_policy.max_evidence_bytes),
                 start_to_close_timeout=_PROXY["start_to_close_timeout"],
@@ -4748,6 +4752,10 @@ class EpicWorkflow:
                 "reasoning_effort": judge.reasoning_effort,
                 "timeout_s": judge.timeout_s,
             } if subscribed else {}),
+            # The answer `_verify` got for this run, re-read rather than decided
+            # again. A run without the hold passes an unavailable judge on its
+            # gates, so there an unreadable one has to stay a FAIL (D-130).
+            unreadable_is_unavailable=workflow.patched("judge-outage-holds-the-attempt"),
         )
         if self._scoring_requirements is not None:
             route = (
@@ -5161,7 +5169,20 @@ class EpicWorkflow:
             await self._finalize_node_packet(graph, node.id, record, outcome=state.value.lower() if state else "terminal")
 
     def _packet_id(self, epic_id: str, node_id: str, attempt: int, outcome: str) -> str:
-        return f"{epic_id}:{node_id}:{attempt}:{outcome}".replace(" ", "-")
+        return self._packet_name(f"{epic_id}:{node_id}:{attempt}:{outcome}".replace(" ", "-"))
+
+    def _packet_name(self, name: str) -> str:
+        """`name`, told apart from the same packet of another dispatch of this epic.
+
+        The journal never rewrites a completed packet row and does overwrite its
+        evidence, so a name shared by two dispatches recorded the first one's
+        packet and the second one's evidence under it. A run that began naming
+        packets before this marker keeps the old name throughout: its finalize
+        has to find what its collect stored.
+        """
+        if not workflow.patched(PACKET_NAMES_ITS_RUN):
+            return name
+        return f"{name}:{workflow.info().run_id}"
 
     async def _collect_node_packet(self, graph: WorkGraph, node_id: str, record: NodeRecord, *, outcome: str) -> None:
         if not self._packet_policy.enabled: return

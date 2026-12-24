@@ -54,11 +54,15 @@ from factory.supervision.deploy import SweepReport
 from factory.supervision.units import (
     BRIDGE_UNIT,
     LEGACY_WORKER_UNIT,
+    MANAGED_TEMPORAL_MODE,
     SLICE_UNIT,
     TEMPORAL_UNIT,
     CommandResult,
+    InstallLayout,
     _run_command,
+    instance_build_id,
     supervision_home,
+    worker_instance,
 )
 
 HEALTHY = "healthy"
@@ -82,13 +86,16 @@ STATE_FILE = "probe.json"
 class ProbeConfig:
     """The thresholds, and the units this installation supervises."""
 
-    #: 082-US4 renamed the worker unit this watches to what it now is — the
-    #: legacy one. What it does NOT do is change which units are watched: a
-    #: host that has migrated off it runs versioned instances instead, and
-    #: naming them is a resolution against the deployments directory
-    #: (`units.deployed_instances`) rather than a constant. That belongs with
-    #: whoever owns this file's sweep, not to the story that retired the name.
+    #: What a host with no deployed version is asked about. `install` stopped
+    #: writing the first of these when versioned deploys arrived, so a new host
+    #: reads as degraded until its first deploy, which is true: it has no worker.
+    #: Which version should be up afterwards is a reading of the deployments
+    #: directory rather than a constant: `main` passes `_watched_units()`.
     units: tuple[str, ...] = (LEGACY_WORKER_UNIT, BRIDGE_UNIT, TEMPORAL_UNIT)
+    #: Worker versions a later deploy replaced, still here because an epic may be
+    #: pinned to them. One that failed is a note rather than a problem: the
+    #: versions serving new work are up, and nothing ends that state on its own.
+    superseded: tuple[str, ...] = ()
     slice_unit: str = SLICE_UNIT
     dial: tuple[tuple[str, int], ...] = ()
     mem_warn_gib: int = 16
@@ -226,6 +233,8 @@ class UnitReading:
     name: str
     active: bool
     down_for_s: float
+    #: systemd stopped trying to start it, as opposed to it being stopped.
+    failed: bool = False
 
 
 def read_unit(name: str, host: Host) -> UnitReading:
@@ -255,7 +264,7 @@ def read_unit(name: str, host: Host) -> UnitReading:
     down_for = 0.0
     if not active and since_us:
         down_for = max(0.0, host.uptime_s() - since_us / 1_000_000)
-    return UnitReading(name, active, down_for)
+    return UnitReading(name, active, down_for, failed=lines[:1] == ["failed"])
 
 
 @dataclasses.dataclass(frozen=True)
@@ -277,6 +286,28 @@ class Verdict:
         return body
 
 
+def _as_served(
+    config: ProbeConfig, serving: str | None
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The units that should be up and the other worker versions, once Temporal
+    has said which build it sends new work to.
+
+    `config` takes that from the link a deploy leaves. A rollback made by hand
+    moves the server and not the link, and watching the link then calls an
+    outage of the serving worker healthy. A build this host does not hold is
+    another host's worker, so it changes nothing here.
+    """
+    known = (*config.units, *config.superseded)
+    if serving is None or worker_instance(serving) not in known:
+        return config.units, config.superseded
+    unit = worker_instance(serving)
+    versions = [name for name in known if name == worker_instance(instance_build_id(name))]
+    return (
+        (unit, *(name for name in config.units if name not in versions)),
+        tuple(name for name in versions if name != unit),
+    )
+
+
 def assess(config: ProbeConfig, host: Host) -> Verdict:
     """Read the machine once and render a verdict.
 
@@ -287,9 +318,16 @@ def assess(config: ProbeConfig, host: Host) -> Verdict:
     problems: list[str] = []
     notes: list[str] = []
 
-    readings = [read_unit(name, host) for name in config.units]
+    swept = host.sweep()
+    units, superseded = _as_served(config, swept.serving)
+    readings = [read_unit(name, host) for name in units]
     down = [reading for reading in readings if not reading.active]
     problems += [f"{reading.name} not active" for reading in down]
+    notes += [
+        f"{name} failed, so any epic pinned to it has no worker"
+        for name in superseded
+        if read_unit(name, host).failed
+    ]
 
     available = _available_gib(host.meminfo())
     if available is not None and available < config.mem_crit_gib:
@@ -319,7 +357,7 @@ def assess(config: ProbeConfig, host: Host) -> Verdict:
     # 082-US3: a note, never a problem. A stuck drain is disk, not an outage,
     # and a version that will not reap would otherwise page on every firing —
     # the muting FR-013 forbids. A sweep with nothing to say says nothing.
-    notes += host.sweep().notes
+    notes += swept.notes
 
     return Verdict(
         status=DEGRADED if problems else HEALTHY,
@@ -509,9 +547,68 @@ def _default_dial() -> tuple[tuple[str, int], ...]:
         return ()
 
 
+def _watched_units() -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The units that should be up on this host, worker first, and the worker
+    versions a later deploy replaced.
+
+    The worker is the build `deployments/current` names. An older version is
+    stopped and removed once it drains, so its unit being down is not by itself
+    an outage. Until then epics may be pinned to it, and this probe cannot ask
+    how many, so it is handed over separately for `assess` to note if it failed.
+    A host whose last deploy predates the link is asked about every version it
+    holds, and one with no deployments about the retired unit. A unit that no
+    host of this kind has would keep the verdict at degraded, so a real worker
+    outage would change nothing and page nobody.
+
+    Imported here and swallowed for `_default_dial`'s reason: a probe that cannot
+    read the deployments directory still has a host to watch.
+    """
+    installed = ProbeConfig().units
+    try:
+        from factory.supervision.deploy import linked_build
+        from factory.supervision.units import deployed_instances, resolve_layout
+
+        layout = resolve_layout()
+        if _temporal_is_elsewhere(layout):
+            installed = tuple(unit for unit in installed if unit != TEMPORAL_UNIT)
+        deployed = deployed_instances(layout)
+        current = linked_build(layout)
+    except Exception:
+        return installed, ()
+    workers = deployed if current is None else (worker_instance(current),)
+    if not workers:
+        return installed, ()
+    return (
+        (*workers, *(unit for unit in installed if unit != LEGACY_WORKER_UNIT)),
+        tuple(unit for unit in deployed if unit not in workers),
+    )
+
+
+def _temporal_is_elsewhere(layout: InstallLayout) -> bool:
+    """Whether this host has no Temporal unit because its server is not its own.
+
+    `install` writes none when the mode is `external`, and the dial still says
+    if that server answers. A host that runs one anyway, or whose mode cannot be
+    read, keeps being asked about it.
+    """
+    from factory.supervision.units import declared_temporal_mode
+
+    if (layout.unit_dir / TEMPORAL_UNIT).exists():
+        return False
+    try:
+        return declared_temporal_mode() != MANAGED_TEMPORAL_MODE
+    except Exception:
+        return False
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """`python3 -m factory.supervision.probe` — what the timer runs."""
-    run = run_probe(ProbeConfig(dial=_default_dial()), real_host(), supervision_home())
+    units, superseded = _watched_units()
+    run = run_probe(
+        ProbeConfig(units=units, superseded=superseded, dial=_default_dial()),
+        real_host(),
+        supervision_home(),
+    )
     return run.exit_code
 
 
