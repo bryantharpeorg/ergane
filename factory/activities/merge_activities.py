@@ -49,6 +49,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import threading
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -361,6 +362,20 @@ def _forge(*, repo_path: str) -> Forge:
     return _client_factory(repo_path=repo_path)
 
 
+#: One lock per proposal, held while its landing is asked for or withdrawn.
+_landing_request_locks: dict[tuple[str, int], threading.Lock] = {}
+
+
+def _landing_request_lock(target_repo: str, pr_number: int) -> threading.Lock:
+    """What makes a withdrawal wait for a request the forge is still answering.
+
+    A kill cancels the workflow's wait for `enqueue_landing`, not the forge call
+    behind it, and asks for the withdrawal at once. Side by side on two threads,
+    the withdrawal could finish first and leave a killed landing armed.
+    """
+    return _landing_request_locks.setdefault((target_repo, pr_number), threading.Lock())
+
+
 def _landing_body_dir() -> Path:
     """Where prepared PR bodies are written, under the worker's state directory.
 
@@ -537,9 +552,10 @@ async def enqueue_landing(request: EnqueueLandingInput) -> EnqueueResult:
     """
 
     def _request() -> None:
-        _forge(repo_path=request.target_repo).request_landing(
-            request.pr_number, declared_method=request.merge_method
-        )
+        with _landing_request_lock(request.target_repo, request.pr_number):
+            _forge(repo_path=request.target_repo).request_landing(
+                request.pr_number, declared_method=request.merge_method
+            )
 
     try:
         await asyncio.to_thread(_request)
@@ -569,7 +585,8 @@ async def disable_auto_merge(request: DisableAutoMergeInput) -> DisableResult:
     """
 
     def _withdraw() -> None:
-        _forge(repo_path=request.target_repo).withdraw_landing(request.pr_number)
+        with _landing_request_lock(request.target_repo, request.pr_number):
+            _forge(repo_path=request.target_repo).withdraw_landing(request.pr_number)
 
     try:
         await asyncio.to_thread(_withdraw)

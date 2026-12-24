@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import subprocess
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -200,3 +201,53 @@ def test_a_hung_gh_is_ended_before_its_activity_is_given_up_on() -> None:
     landing_allowance = workflow._FAST["start_to_close_timeout"].total_seconds()
 
     assert gh_module.GH_TIMEOUT_S < landing_allowance
+
+
+class ArmableForge:
+    """One proposal's auto-merge arm, whose arming holds until it is let go."""
+
+    def __init__(self) -> None:
+        self.armed = False
+        self.arming = threading.Event()
+        self.let_go = threading.Event()
+
+    def request_landing(self, _proposal: int, *, declared_method: str) -> None:
+        self.arming.set()
+        assert self.let_go.wait(GIVE_UP_S)
+        self.armed = True
+
+    def withdraw_landing(self, _proposal: int) -> None:
+        self.armed = False
+
+
+async def test_a_withdrawal_waits_for_the_request_it_withdraws(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A kill during a re-sent enqueue must leave the proposal unarmed.
+
+    On threads of their own the withdrawal could answer first and the request
+    then armed a landing its epic had already given up on.
+    """
+    forge = ArmableForge()
+    monkeypatch.setattr(merge_activities, "_client_factory", lambda *, repo_path: forge)
+
+    enqueue = asyncio.create_task(
+        ActivityEnvironment().run(
+            merge_activities.enqueue_landing,
+            merge_activities.EnqueueLandingInput(PR, "squash", TARGET),
+        )
+    )
+    assert await asyncio.to_thread(forge.arming.wait, GIVE_UP_S)
+    withdraw = asyncio.create_task(
+        ActivityEnvironment().run(
+            merge_activities.disable_auto_merge,
+            merge_activities.DisableAutoMergeInput(PR, TARGET),
+        )
+    )
+    done, _ = await asyncio.wait({withdraw}, timeout=0.2)
+    assert not done, "the withdrawal answered while the request was still being made"
+
+    forge.let_go.set()
+    assert (await enqueue).rejected is False
+    assert (await withdraw).failed is False
+    assert forge.armed is False
