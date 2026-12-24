@@ -30,6 +30,8 @@ from tests.test_roadmap_scheduler import (
 BLOCK_S = 0.30
 TICK_S = 0.01
 MIN_TICKS = 5
+#: How long a status may take to show a finished pass before the test gives up.
+SETTLED_WITHIN_S = 10.0
 
 
 def _activity_is_registered(activities: list[object], target: object) -> bool:
@@ -330,6 +332,28 @@ def _ready_only_drift() -> Any:
     return compute_drift
 
 
+def _slow_drift(_request: Any) -> bool:
+    """A drift answer that is still being computed when a hasty reader asks."""
+    time.sleep(BLOCK_S)
+    return True
+
+
+async def _status_after_a_drift_pass(handle: Any, dispatched: str) -> RoadmapStatus:
+    """The first status in which `dispatched`, a held ready spec, is running.
+
+    The workflow publishes a drift pass whole, after its last activity has
+    returned, and dispatches from it afterwards. A running child therefore proves
+    the status already shows that pass. A drift activity that has merely started
+    proves nothing: until the pass is published, every spec reads as undrifted.
+    """
+    async with asyncio.timeout(SETTLED_WITHIN_S):
+        while True:
+            status = await handle.query("roadmap_status", result_type=RoadmapStatus)
+            if dispatched in status.running:
+                return status
+            await asyncio.sleep(TICK_S)
+
+
 @pytest.mark.asyncio
 async def test_a_landed_amended_spec_still_renders_amended(
     temporal_env: WorkflowEnvironment,
@@ -344,27 +368,17 @@ async def test_a_landed_amended_spec_still_renders_amended(
             "002-held": dict(state=SpecState.READY),
         },
     )
-    world = RoadmapWorld(drift_runner=lambda _request: True)
+    world = RoadmapWorld(drift_runner=_slow_drift)
     activity_calls: list[tuple[str, str | None]] = []
-    queried: RoadmapStatus | None = None
     async with run_roadmap(
         temporal_env,
         world,
         str(specs_root),
-        hold_specs={"epic-002-held"},
+        hold_specs={"002-held"},
         interceptors=[_ActivityRecordingInterceptor(activity_calls)],
     ) as handle:
-        for _ in range(100):
-            if any(
-                name == "drift_for_spec" and account == "001-amended"
-                for name, account in activity_calls
-            ):
-                break
-            await asyncio.sleep(0.01)
-        candidate = await handle.query("roadmap_status", result_type=RoadmapStatus)
-        queried = candidate
-        assert queried is not None
-        amended = next(spec for spec in queried.specs if spec.spec_dir == "001-amended")
+        status = await _status_after_a_drift_pass(handle, "002-held")
+        amended = next(spec for spec in status.specs if spec.spec_dir == "001-amended")
         assert amended.drifted is True
         assert amended.rendered_state == "amended"
         assert any(
@@ -395,17 +409,11 @@ async def test_amendment_control_detects_a_narrowed_drift_read(
         temporal_env,
         world,
         str(specs_root),
-        hold_specs={"epic-002-held"},
+        hold_specs={"002-held"},
         interceptors=[_ActivityRecordingInterceptor(activity_calls)],
     ) as handle:
-        for _ in range(100):
-            status = await handle.query("roadmap_status", result_type=RoadmapStatus)
-            if any(spec.spec_dir == "001-amended" for spec in status.specs):
-                amended = next(
-                    spec for spec in status.specs if spec.spec_dir == "001-amended"
-                )
-                break
-            await asyncio.sleep(0.01)
+        status = await _status_after_a_drift_pass(handle, "002-held")
+        amended = next(spec for spec in status.specs if spec.spec_dir == "001-amended")
         assert amended.drifted is False
         assert amended.rendered_state == "landed"
         assert not any(
