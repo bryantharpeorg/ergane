@@ -3,6 +3,8 @@ from dataclasses import replace
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -297,6 +299,32 @@ def test_unusable_completion_results_preserve_query_refusal(monkeypatch, fault, 
         assert outcome.json['nodes'] == {} and outcome.json['execution_status'] == 'COMPLETED'
 
 
+async def test_the_stub_is_up_only_once_its_whole_record_can_be_read(tmp_path):
+    from tests.stub_codex import (
+        PROCESS_FILE, RECORD_DIRNAME, STUB_CODEX_PATH, is_up, last_invocation,
+    )
+
+    assert not is_up(tmp_path)
+    stub = subprocess.Popen(
+        [sys.executable, str(STUB_CODEX_PATH)], cwd=tmp_path, env={'HOME': str(tmp_path)},
+        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True)
+    try:
+        # The prompt has not all arrived, so the stub has said who it is and no more.
+        said_who = tmp_path / RECORD_DIRNAME / '1' / PROCESS_FILE
+        await wait_for(lambda: said_who.exists() and said_who.read_text().endswith('}'),
+                       what='the stub to record its process')
+        assert not is_up(tmp_path)
+        with pytest.raises(FileNotFoundError):
+            last_invocation(tmp_path)
+        stub.stdin.write('the prompt')
+        stub.stdin.close()
+        await wait_for(lambda: is_up(tmp_path), what='the stub to finish its record')
+        assert last_invocation(tmp_path)['pid'] == stub.pid
+    finally:
+        stub.kill()
+        stub.wait()
+
+
 @pytest.mark.parametrize('cancel', [False, True])
 async def test_recorded_subscription_launch_uses_exact_owned_credential_and_finite_allowance(
     env, tmp_path, monkeypatch, litellm_env, cancel,
@@ -309,7 +337,7 @@ async def test_recorded_subscription_launch_uses_exact_owned_credential_and_fini
     from factory.workgraph.codex_credential import (
         CredentialDeclaration, CredentialOwnerRoots, admit_codex_owner, release_codex_owner,
     )
-    from tests.stub_codex import install_as, last_invocation, write_control
+    from tests.stub_codex import install_as, is_up, last_invocation, write_control
     from tests.test_155_us3_codex_subscription import _write_auth_json
 
     path, entries = registry_file(tmp_path, monkeypatch)
@@ -381,7 +409,7 @@ async def test_recorded_subscription_launch_uses_exact_owned_credential_and_fini
                           config=VerificationConfig(max_attempts=1, debugger_cycles=0),
                           heartbeat_throttle_s=.05) as handle:
         if cancel:
-            await wait_for(lambda: 'us2' in worktrees and (worktrees['us2'] / '.stub-codex/1/process.json').exists(),
+            await wait_for(lambda: 'us2' in worktrees and is_up(worktrees['us2']),
                            what='owned subscription child', timeout=10)
             launched = last_invocation(worktrees['us2'])
             await handle.signal(EpicWorkflow.kill_epic)

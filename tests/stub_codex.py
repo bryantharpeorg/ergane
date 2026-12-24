@@ -149,10 +149,26 @@ def flag_value(argv: list[str], name: str) -> str | None:
     return None
 
 
+def _record_dirs(cwd: Path | str) -> list[Path]:
+    """Every launch's record directory in `cwd`, in launch order."""
+    root = Path(cwd) / RECORD_DIRNAME
+    return sorted(root.iterdir(), key=lambda item: int(item.name)) if root.is_dir() else []
+
+
+def is_up(cwd: Path | str) -> bool:
+    """Whether the most recent launch in `cwd` has finished recording itself.
+
+    Only the stdin record proves it, because the stub writes that one last. Wait
+    on this before `last_invocation`: the other files appear while the record is
+    still incomplete.
+    """
+    directories = _record_dirs(cwd)
+    return bool(directories) and (directories[-1] / STDIN_FILE).exists()
+
+
 def last_invocation(cwd: Path | str) -> dict[str, Any]:
     """The most recent launch's record; raises if the stub never ran there."""
-    root = Path(cwd) / RECORD_DIRNAME
-    directories = sorted(root.iterdir(), key=lambda item: int(item.name)) if root.is_dir() else []
+    directories = _record_dirs(cwd)
     if not directories:
         raise LookupError(f"the stub codex never ran in {cwd} (no {RECORD_DIRNAME}/ records)")
     directory = directories[-1]
