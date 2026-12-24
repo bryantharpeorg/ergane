@@ -52,6 +52,11 @@ Command output pasted into the diff is described as pasted output, never as a ru
 it is text the agent committed, not a measurement this factory made. That changes
 the reasoning, not the score.
 
+Text the diff adds that states a dispatched requirement or scenario is not met, or
+is deferred, stubbed or only partly done, is a contradiction and not an
+advisory note: the closest dispatched scenario fails, and the feedback names the
+unmet requirement. A note about work outside the dispatched criteria is not one.
+
 A defect that does not contradict any dispatched criterion or scenario remains
 advisory feedback; it must not fail a scenario or invent a new acceptance
 criterion.

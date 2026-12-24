@@ -202,6 +202,17 @@ suggest the agent edit them. If a criterion cannot be satisfied by any diff, or 
 cannot be proven from one, say so plainly in your feedback and fail the \
 scenario — that report is for the operator, who is the only one who may change \
 a criterion.
+
+If text the diff adds — a comment, docstring, document, error message or test \
+name — states that a dispatched requirement or scenario is not met, or is \
+deferred, stubbed or only partly done, that statement contradicts that criterion \
+and is not an advisory note. Fail the closest dispatched scenario, quote the \
+statement in its reasoning, and never return PASS while mentioning it only in \
+feedback. Name the unmet requirement in your feedback, so that the agent \
+finishes it or asks the operator about it. Removing the statement is not a \
+remedy. A note about work outside the dispatched requirements and scenarios is \
+not such a statement.
+
 If a defect visible in the diff does not contradict any dispatched criterion \
 or scenario, it must not make that scenario fail and must not invent a new \
 acceptance criterion; it may be reported only as advisory feedback.

@@ -630,3 +630,29 @@ def test_the_instruction_says_an_approximate_figure_is_not_a_limit() -> None:
     ) in flat
     assert "Only explicit wording" in flat
     assert '"at most", "under", "no more than" or "at least"' in flat
+
+
+def test_the_instruction_fails_work_that_says_its_own_requirement_is_unmet() -> None:
+    """A story landed whose own source said it did not do what its MUST asked.
+    The admission is a contradiction, so it has to be ruled on before the
+    paragraph that makes a non-contradicting defect advisory."""
+    flat = flattened_prompt()
+    rule = flat.index("If text the diff adds")
+    advisory = flat.index("If a defect visible in the diff does not contradict")
+
+    assert rule < advisory
+    stated = flat[rule:advisory]
+    assert "states that a dispatched requirement or scenario is not met" in stated
+    assert "deferred, stubbed or only partly done" in stated
+    assert "contradicts that criterion and is not an advisory note" in stated
+    assert "Fail the closest dispatched scenario" in stated
+    # Hiding the gap is not the way out, or the rule rewards not admitting one.
+    assert "Name the unmet requirement in your feedback" in stated
+    assert "Removing the statement is not a remedy" in stated
+
+
+def test_an_honest_note_about_other_work_is_not_a_failure() -> None:
+    assert (
+        "A note about work outside the dispatched requirements and scenarios is not "
+        "such a statement"
+    ) in flattened_prompt()
