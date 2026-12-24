@@ -252,6 +252,11 @@ cycle, or a malformed block each fail by name and emit nothing. The Spec Kit
 templates under `.specify/templates/` are **not** forked — the convention is
 enforced by validation, which keeps the operator on the upstream upgrade path.
 
+An FR belongs to the story whose diff will contain its code, because the judge
+scores a story on its own diff and nothing else. `ergane spec validate` advises,
+under `slice_coverage`, on an FR one story implements when only another story's
+tasks cite it.
+
 A spec opts in to named consumed artifacts by declaring `consumes` on any story
 (or declaring `kind`); it then declares `consumes` on every story, using `{}`
 for none. Every edge must then be a merge-edge (`depends_on_merged`) naming the

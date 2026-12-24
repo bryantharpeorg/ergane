@@ -74,6 +74,10 @@ actual derived graph. Inferred edges exist only where the target declares
 declared `depends_on_merged`, or declare the matching ownership; do not remove a
 path from tasks to hide contention.
 
+Assign each requirement to the story whose diff will contain its code. The judge
+scores a story only on its own diff, so a requirement that a dependency builds
+can never pass where it is assigned.
+
 Do not add an edge for caution. Two stories that only share a file stay
 parallel; order them only when one consumes what the other lands.
 

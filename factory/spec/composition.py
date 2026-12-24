@@ -44,7 +44,11 @@ from factory.workgraph.derive import (
 )
 from factory.workgraph.models import WorkGraph
 from factory.workgraph.shape import graph_shape
-from factory.workgraph.preflight import check_prompt_assembly, check_slice_coverage
+from factory.workgraph.preflight import (
+    check_prompt_assembly,
+    check_slice_coverage,
+    requirement_partition_findings,
+)
 
 from factory.spec.report import SpecFinding as _ValidateFinding
 from factory.spec.report import SpecValidation
@@ -198,6 +202,12 @@ def validate_spec(
         for entry in coverage:
             target = information if entry.informational else findings
             target.append(_ValidateFinding("slice_coverage", str(entry)))
+        # The same slices, asked about requirements instead of tasks. Advice: a
+        # story may satisfy a requirement its task prose never cites.
+        findings.extend(
+            _ValidateFinding("slice_coverage", str(entry), severity="advisory")
+            for entry in requirement_partition_findings(graph, tasks_text=tasks_text)
+        )
         checked.append("slice_coverage")
     else:
         skipped.append(
