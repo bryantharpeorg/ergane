@@ -157,6 +157,9 @@ id, use [`ergane answer`](answer.md) instead.
 With no escalation id, list the epic's pending escalations. With one, record the
 choice.
 
+Both listings print each deadline with the time left of it, as [`ergane
+escalations list`](escalations.md) does.
+
 An escalation is a **fixed choice**, not free text — that is the difference from
 `answer`. See [escalations.md](escalations.md) for what the offered choices mean
 and why silence is a legitimate answer.

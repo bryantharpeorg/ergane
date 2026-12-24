@@ -44,7 +44,7 @@ from temporalio.client import Client, WorkflowFailureError, WorkflowQueryFailedE
 from temporalio.api.enums.v1.workflow_pb2 import PendingActivityState
 from temporalio.exceptions import WorkflowAlreadyStartedError
 from temporalio.service import RPCError, RPCStatusCode
-from datetime import timezone
+from datetime import datetime, timezone
 
 #: The server answered but the workflow would not answer this query. A read that
 #: is refused degrades: the command reports the cause and still exits 0.
@@ -72,6 +72,7 @@ from factory.cli.errors import (
     EXIT_USER,
     OperatorError,
 )
+from factory.cli.expiry import expiry_phrase
 from factory.env import (
     ERGANE_ROOT_ENV,
     ERGANE_VERIFICATION_DB_PATH_ENV,
@@ -2321,9 +2322,11 @@ async def _answer(epic_id: str, question_id: str | None, text: str | None) -> in
             if not questions:
                 print(f"no pending questions for epic '{epic_id}'")
                 return EXIT_OK
+            now = datetime.now(timezone.utc)
             for q in questions:
                 print(
-                    f"{q.question_id}  {q.node_id}  expires {q.expires_at}\n"
+                    f"{q.question_id}  {q.node_id}  "
+                    f"expires {expiry_phrase(q.expires_at, now)}\n"
                     f"  {q.question_text}"
                 )
             return EXIT_OK
@@ -2765,10 +2768,12 @@ async def _resolve(
             if not escalations:
                 print(f"no pending escalations for epic '{epic_id}'")
                 return EXIT_OK
+            now = datetime.now(timezone.utc)
             for e in escalations:
                 choices = ", ".join(sorted(c.value for c in e.choices))
                 print(
-                    f"{e.escalation_id}  {e.node_id}  expires {e.expires_at}\n"
+                    f"{e.escalation_id}  {e.node_id}  "
+                    f"expires {expiry_phrase(e.expires_at, now)}\n"
                     f"  choices: {choices}"
                 )
             return EXIT_OK

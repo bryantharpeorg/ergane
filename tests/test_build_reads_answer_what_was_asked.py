@@ -11,7 +11,7 @@ Ergane's own text.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import replace
+from contextlib import closing
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -20,16 +20,24 @@ import pytest
 from factory.cli.main import main as ergane_main
 from factory.cli.nouns.build import render_attempts, render_status
 from factory.config import WriteScope
+from factory.env import (
+    ERGANE_VERIFICATION_DB_PATH_ENV,
+    FACTORY_VERIFICATION_DB_PATH_ENV,
+)
 from factory.verify.models import (
+    EscalationChoice,
+    EscalationRecord,
     GateResult,
     GateStatus,
     JudgeOutcome,
     JudgeVerdict,
     OutputCheck,
+    QuestionRecord,
     VerificationForm,
     VerificationResult,
     compose_result,
 )
+from factory.verify.store import connect, insert_escalation, insert_question
 
 EPIC_ID = "014-goto"
 
@@ -51,6 +59,62 @@ def run(capsys: pytest.CaptureFixture[str]) -> Callable[..., Run]:
         return Run(0 if code is None else int(code), captured.out, captured.err)
 
     return invoke
+
+
+@pytest.fixture
+def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """An existing, empty verification store, named the way the worker's is."""
+    path = tmp_path / "runtime" / "verification.db"
+    connect(path).close()
+    monkeypatch.setenv(ERGANE_VERIFICATION_DB_PATH_ENV, str(path))
+    monkeypatch.delenv(FACTORY_VERIFICATION_DB_PATH_ENV, raising=False)
+    return path
+
+
+SENT_AT = "2026-08-05T09:30:00Z"
+EXPIRES_AT = "2026-08-05T17:30:00Z"
+
+
+def ask(store: Path, epic_id: str, question_id: str) -> None:
+    with closing(connect(store)) as conn:
+        insert_question(
+            conn,
+            QuestionRecord(
+                question_id=question_id,
+                workflow_id=question_id,
+                epic_id=epic_id,
+                node_id="us2",
+                attempt=1,
+                question_text=f"what does {question_id} mean?",
+                sent_at=SENT_AT,
+                expires_at=EXPIRES_AT,
+            ),
+        )
+
+
+def escalate(store: Path, epic_id: str, escalation_id: str) -> None:
+    with closing(connect(store)) as conn:
+        insert_escalation(
+            conn,
+            EscalationRecord(
+                escalation_id=escalation_id,
+                workflow_id=escalation_id,
+                epic_id=epic_id,
+                node_id="us2",
+                choices=[EscalationChoice.RETRY, EscalationChoice.KILL],
+                history_summary="gate failure",
+                sent_at=SENT_AT,
+                expires_at=EXPIRES_AT,
+            ),
+        )
+
+
+#: The two verbs that list what is pending, each with the writer of its rows.
+PENDING = pytest.mark.parametrize(
+    ("verb", "raise_one"),
+    [("answer", ask), ("resolve", escalate)],
+    ids=["questions", "escalations"],
+)
 
 
 def judged(outcome: JudgeOutcome, feedback: str = "") -> JudgeVerdict:
@@ -169,3 +233,21 @@ def test_attempts_prints_what_the_judge_answered() -> None:
     assert "FAIL  judge not run  judge input:" in lines[0]
     assert "FAIL  judge RETRY  judge input:" in lines[1]
     assert "PASS  judge PASS  judge input:" in lines[2]
+
+
+# --- a deadline says how much of it is left -------------------------------------
+
+
+@PENDING
+def test_a_pending_listing_says_whether_the_window_is_still_open(
+    verb: str,
+    raise_one: Callable[[Path, str, str], None],
+    run: Callable[..., Run],
+    store: Path,
+) -> None:
+    raise_one(store, EPIC_ID, "aaaa11112222")
+
+    listed = run("build", verb, EPIC_ID)
+
+    assert listed.code == 0, listed.stderr
+    assert f"expires {EXPIRES_AT} (passed " in listed.stdout
