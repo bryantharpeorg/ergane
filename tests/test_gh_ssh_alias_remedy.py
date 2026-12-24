@@ -5,8 +5,9 @@ SSH host alias only through `~/.ssh/config`, which the engine container does not
 have. So a remote that works for git everywhere is a refusal in the container,
 and the refusal named neither the alias nor what to do about it.
 
-The remedy is decided from the repository's own remotes, never from how `gh`
-words its refusal: that wording is `gh`'s to change.
+The remedy is decided from the repository's own remotes. How `gh` words a refusal
+is `gh`'s to change, so its words can only take the remedy away: a refusal that
+GitHub itself sent proves the remote was resolved.
 """
 
 from __future__ import annotations
@@ -107,6 +108,23 @@ async def test_one_remote_gh_can_read_is_enough(
     git(repo, "remote", "add", "upstream", "https://github.com/acme/app.git")
 
     assert "set-url" not in await onboarding_says(repo, monkeypatch)
+
+
+@pytest.mark.parametrize("said", [
+    "HTTP 429: slow down (https://api.github.com/graphql)",
+    "GraphQL: Resource protected (repository)",
+])
+def test_a_refusal_github_sent_is_not_blamed_on_the_remote(said: str, repo: Path) -> None:
+    """The alias works on this host. Rewriting it would fix nothing, and would
+    drop the SSH identity the operator chose for pushes."""
+    git(repo, "remote", "add", "origin", "git@github-personal:acme/app.git")
+    gh = FakeGh()
+    gh.expect_error("repo", "view", stderr=said)
+
+    with pytest.raises(GhError) as refused:
+        GhClient(repo=str(repo), runner=gh).repo_view()
+
+    assert refused.value.stderr_tail == said
 
 
 async def test_a_credential_in_the_remote_is_not_repeated(

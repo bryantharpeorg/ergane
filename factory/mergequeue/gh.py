@@ -158,6 +158,10 @@ _NO_ANSWER_RE = re.compile(
     re.IGNORECASE | re.MULTILINE,
 )
 
+#: What `gh` prints when the refusal it reports is GitHub's own. Like the pattern
+#: above it decides one thing only, and text it does not recognise changes nothing.
+_FROM_GITHUB_RE = re.compile(r"\bHTTP \d{3}\b|\bGraphQL: ")
+
 #: How much of a refused command's stderr is kept for the escalation to quote.
 _STDERR_TAIL_LIMIT = 2048
 
@@ -570,7 +574,8 @@ class GhClient:
         without a second `gh` invocation.
 
         This is the first command that resolves the remote, so it is where a
-        remote `gh` cannot resolve is refused, with what to do about it.
+        remote `gh` cannot resolve is refused, with what to do about it. A refusal
+        that came from GitHub is past that: `gh` resolved the remote to ask.
         """
         try:
             payload = self._run_json(
@@ -578,7 +583,8 @@ class GhClient:
                 "nameWithOwner,visibility,isInOrganization,defaultBranchRef"
             )
         except GhError as error:
-            remedy = "" if error.unanswered else _remote_remedy(self._repo)
+            asked = error.unanswered or _FROM_GITHUB_RE.search(error.stderr_tail)
+            remedy = "" if asked else _remote_remedy(self._repo)
             if error.kind != GH_REFUSED or not remedy:
                 raise
             raise GhError(
