@@ -3,8 +3,8 @@
 US1-S1/FR-001: a worker whose advertised revision differs from the CLI's tree
 revision is refused before `start_workflow`, with both revisions and the restart
 remedy in one line (US1-S5). US1-S3/FR-003: an advertisement of `None` — a
-pre-053 or non-git worker — refuses with the "unknown" wording, the conservative
-direction. US1-S4: a CLI that cannot resolve its own revision never refuses; its
+pre-053 worker, or one git could not name — refuses with the "unknown" wording,
+the conservative direction. US1-S4: a CLI that cannot resolve its own revision never refuses; its
 own blindness must not lock the operator out. US1-S2/FR-006: the aligned case
 behaves byte-identically to today — same output, same exit code, no skew text.
 
@@ -458,21 +458,18 @@ async def test_a_cli_that_cannot_resolve_its_own_revision_does_not_refuse(
 ) -> None:
     """US1-S4: the CLI's own blindness must not lock the operator out.
 
-    `_cli_revision` degrades to `None` off a git checkout; on that degenerate
-    reading the refusal must not fire, even against a worker that advertises a
-    revision — the comparison simply cannot be made.
+    `_cli_revision` degrades to `None` on a checkout git cannot read; on that
+    degenerate reading the refusal must not fire, even against a worker that
+    advertises a revision — the comparison simply cannot be made.
     """
     client = start_env(worker_revision_seam=WORKER_REVISION_B)
     graph_path = _write_graph(tmp_path)
     # Genuine blindness, both halves: the test seam cleared to its no-override
     # answer (so `_cli_revision` falls through to the real read) and that read
-    # made to fail the way it does off a git checkout.
+    # answering what it answers when git will not read the checkout. Patched on
+    # its own module, which `factory.cli.main` does not reload.
     monkeypatch.setattr(nouns_package, "_cli_revision_for_tests", lambda: None)
-    monkeypatch.setattr(
-        build_module.subprocess,
-        "check_output",
-        lambda *a: (_ for _ in ()).throw(OSError("not a git repository")),
-    )
+    monkeypatch.setattr("factory.build_identity.code_identity", lambda _package: None)
 
     result = await run_async("build", "start", str(graph_path))
 

@@ -194,6 +194,7 @@ from factory.workgraph.preflight import prompt_assembly_preflight
 
 from tests.conftest import FAKE_MASTER_KEY, FakeLiteLLM
 from tests.roadmap_script import _SCRIPT
+from tests.test_interpreter import PERSONAS
 from tests.test_roadmap_schedule_discovery import (  # noqa: F401  (fake_temporal)
     BARE_ID,
     SPECS_ROOT,
@@ -618,9 +619,9 @@ async def test_build_start_refuses_an_epic_whose_prompts_cannot_assemble(
 
     `ergane build start` runs the preflight before it starts a workflow, and an
     operator starting the reconstructed 043 epic by hand would otherwise watch
-    the same four nodes die one tick later. The registry is empty and the proxy
-    is a fake that serves everything asked of it, so the only thing that can
-    speak here is the assembly check.
+    the same four nodes die one tick later. The registry holds every persona the
+    graph names and the proxy is a fake that serves all their models, so the only
+    thing that can speak here is the assembly check.
     """
     from factory.cli.nouns import build as build_noun
 
@@ -634,7 +635,13 @@ async def test_build_start_refuses_an_epic_whose_prompts_cannot_assemble(
     )
 
     fake = FakeLiteLLM()
-    monkeypatch.setattr(build_noun, "_preflight_registry", dict)
+    fake.served_models = {
+        alias
+        for persona in PERSONAS.values()
+        for alias in (persona.model, persona.fallback)
+        if alias
+    }
+    monkeypatch.setattr(build_noun, "_preflight_registry", PERSONAS.copy)
     monkeypatch.setattr(
         build_noun,
         "_open_preflight_client",

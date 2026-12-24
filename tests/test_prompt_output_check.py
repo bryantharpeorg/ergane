@@ -97,7 +97,7 @@ from factory.verify.models import (
     HygieneViolation,
     OutputCheck,
 )
-from factory.workgraph.prompt import AttemptEvidence
+from factory.workgraph.prompt import _GATE_FAILURE_NOT_SEEN_HERE, AttemptEvidence
 from tests.test_prompt import (
     ATTEMPT_ONE_TAIL,
     EVIDENCE_SECTION,
@@ -118,7 +118,11 @@ NOTHING_FAILED_LOUDLY = "No failing gate output and no judge feedback were recor
 #: prior_two_attempts())` and slicing from `EVIDENCE_SECTION`. It is inline
 #: rather than a file for the reason that module already states about its own
 #: fixtures: read from disk, this suite would be testing the reader.
-EVIDENCE_SECTION_GOLDEN = """\
+#:
+#: The corpus's latest attempt has a failed gate, so its section now ends with the
+#: fixed block for that case. `tests/test_prompt.py` owns that block's text. It is
+#: appended by name here, and everything before it is still the captured bytes.
+EVIDENCE_SECTION_GOLDEN = f"""\
 ## Prior attempt evidence
 
 Earlier attempts at this node did not pass. Their evidence is reproduced
@@ -149,6 +153,8 @@ Judge — RETRY:
 ATTEMPT-2-JUDGE-FEEDBACK: scenario US1-S2 is not covered — nothing refuses
 a second loan of the same book.
 ```
+
+{_GATE_FAILURE_NOT_SEEN_HERE}
 """
 
 # --- planted evidence ---------------------------------------------------------

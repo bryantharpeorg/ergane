@@ -82,6 +82,7 @@ from factory.roadmap.workflow import (
     RoadmapWorkflow,
     roadmap_workflow_id,
 )
+from factory.supervision.engine_identity import loopback_gateway
 from factory.usage.litellm_client import PROXY_URL_ENV
 from factory.verify.models import VerificationConfig
 from factory.workgraph.cli import workflow_id as epic_workflow_id
@@ -243,8 +244,10 @@ def _workflow_id(args: argparse.Namespace) -> str:
     return roadmap_workflow_id(args.specs_root)
 
 
-def _resolved_proxy_url() -> str:
+def _resolved_proxy_url(typed: str | None) -> str:
     """The gateway a roadmap's child epics will be started against (048 FR-006).
+
+    `typed` is `--proxy-url`, which wins over both the environment and the config.
 
     Resolved here rather than at parser-construction time: an argparse default
     is evaluated on every `ergane roadmap --help`, and reading the operator's
@@ -255,12 +258,20 @@ def _resolved_proxy_url() -> str:
         resolve_proxy_url,
     )
 
-    try:
-        return resolve_proxy_url().url
-    except ControlPlaneResolutionError as error:
-        raise OperatorError(
-            f"{error}; child epics need a proxy to issue virtual keys"
-        ) from error
+    if typed:
+        url, source = typed, "--proxy-url"
+    else:
+        try:
+            endpoint = resolve_proxy_url()
+        except ControlPlaneResolutionError as error:
+            raise OperatorError(
+                f"{error}; child epics need a proxy to issue virtual keys"
+            ) from error
+        url, source = endpoint.url, endpoint.source
+    unreachable = loopback_gateway(url, source)
+    if unreachable is not None:
+        raise OperatorError(f"{unreachable} No roadmap was started.")
+    return url
 
 
 async def roadmap_start_command(args: argparse.Namespace) -> int:
@@ -275,7 +286,7 @@ async def roadmap_start_command(args: argparse.Namespace) -> int:
     if not specs_root.exists():
         raise OperatorError(f"specs root {specs_root} does not exist")
 
-    proxy_url = args.proxy_url or _resolved_proxy_url()
+    proxy_url = _resolved_proxy_url(args.proxy_url)
 
     client = await _connect()
     workflow_id = _workflow_id(args)

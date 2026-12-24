@@ -14,11 +14,15 @@ that control, imported here and never edited.
 """
 
 import json
+import re
+import subprocess
 from dataclasses import asdict, replace
+from pathlib import Path
 
 import pytest
 
-from factory.verify import factory_yaml
+from factory.verify import diffbounds, factory_yaml
+from factory.workgraph import worktree
 from factory.workgraph.prompt import OutputCeiling
 from factory.workgraph.workflow import EpicInput
 from tests.test_238_complete_review_input import cell, dispatched_prompt
@@ -87,6 +91,71 @@ def test_a_prompt_with_no_ceiling_and_no_command_is_todays_bytes() -> None:
     commanded = build(output_check_command="ergane check output . --base-ref " + BASE)
     assert "## Exact output preflight" in commanded
     assert "## Output size" not in commanded
+
+
+# --- the estimate a builder can run -------------------------------------------
+
+
+def _size_section(base: str) -> str:
+    return section_of(
+        build(output_ceiling=OutputCeiling(base, SCOPE, LIMIT)), "## Output size"
+    )
+
+
+def test_the_size_section_says_which_way_the_estimate_errs() -> None:
+    """A builder that trims to the estimate is refused, so it is told it reads low."""
+    normalized = " ".join(_size_section(BASE).split())
+
+    assert "always reads low" in normalized
+    assert "fair estimate" not in normalized
+    # The large error first, with its remedy; then the small one.
+    assert "Commit your work first" in normalized
+    assert "untracked files" in normalized
+    assert "adds a list of changed files" in normalized
+    assert "room" in normalized
+
+
+def test_the_command_in_the_prompt_reads_below_the_factorys_measurement(
+    tmp_path: Path,
+) -> None:
+    """The claim above, measured: the prompt's own command against the real check."""
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+            cwd=tmp_path, check=True, capture_output=True, text=True,
+        ).stdout.strip()
+
+    git("init", "-q")
+    (tmp_path / "loans.py").write_text("LOANS = 0\n")
+    git("add", "-A")
+    git("commit", "-q", "-m", "base")
+    base = git("rev-parse", "HEAD")
+
+    command = re.search(r"`(git diff [^`]* \| wc -c)`", _size_section(base))
+    assert command, "the size section names no command to estimate with"
+
+    def estimate_and_measurement() -> tuple[int, int]:
+        ran = subprocess.run(
+            ["bash", "-c", command.group(1)],
+            cwd=tmp_path, check=True, capture_output=True, text=True,
+        )
+        measured, _ = diffbounds.assembled(worktree.diff(tmp_path, base_ref=base))
+        return int(ran.stdout), measured
+
+    (tmp_path / "loans.py").write_text("LOANS = 1\n")
+    new_file = "".join(f"line {n}\n" for n in range(500))
+    (tmp_path / "returns.py").write_text(new_file)
+
+    # Not committed: the new file is missing from the estimate altogether.
+    estimate, measured = estimate_and_measurement()
+    assert measured - estimate > len(new_file)
+
+    # Committed: what is left is the factory's list of changed files.
+    git("add", "-A")
+    git("commit", "-q", "-m", "work")
+    estimate, measured = estimate_and_measurement()
+    assert 0 < measured - estimate < 1024
 
 
 # --- S4 and S5: the real workflow's markers -----------------------------------

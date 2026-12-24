@@ -38,6 +38,7 @@ from typing import Any, Awaitable, Callable, Iterable
 from factory.registry import RegistryError, load_registry
 from factory.roadmap.discovery import RoadmapLocation, RoadmapOwner
 from factory.roadmap.workflow import roadmap_workflow_id
+from factory.supervision.engine_identity import loopback_gateway
 from factory.verify.factory_yaml import (
     FactoryConfigError,
     load_factory_config,
@@ -375,13 +376,21 @@ def apply_schedule(desired: RoadmapSchedule) -> ScheduleStep:
         return ScheduleStep(FAILED, desired.schedule_id, str(unavailable))
 
 
+def _gateway_note(proxy_url: str) -> str:
+    """What every step that leaves a schedule says of a gateway its epics cannot use."""
+    if not proxy_url:
+        return " (note: LITELLM_PROXY_URL is unset, so child epics cannot issue keys)"
+    unreachable = loopback_gateway(proxy_url, "LITELLM_PROXY_URL")
+    return f" (note: {unreachable})" if unreachable is not None else ""
+
+
 async def _apply(desired: RoadmapSchedule) -> ScheduleStep:
     client = await _schedule_client_factory()
     live = await describe_schedule(client, desired.schedule_id)
+    note = _gateway_note(desired.proxy_url)
 
     if live is None:
         await create_schedule(client, desired)
-        note = "" if desired.proxy_url else " (note: LITELLM_PROXY_URL is unset, so child epics cannot issue keys)"
         return ScheduleStep(
             CREATED,
             desired.schedule_id,
@@ -415,11 +424,15 @@ async def _apply(desired: RoadmapSchedule) -> ScheduleStep:
 
     moved = disagreements(desired, live)
     if not moved:
-        return ScheduleStep(UNCHANGED, desired.schedule_id, "already satisfied; nothing changed")
+        return ScheduleStep(
+            UNCHANGED, desired.schedule_id, f"already satisfied; nothing changed{note}"
+        )
 
     await update_schedule(client, desired)
     return ScheduleStep(
-        UPDATED, desired.schedule_id, "reconciled to the manifest — " + "; ".join(moved)
+        UPDATED,
+        desired.schedule_id,
+        f"reconciled to the manifest — {'; '.join(moved)}{note}",
     )
 
 

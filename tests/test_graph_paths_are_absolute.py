@@ -9,6 +9,7 @@ relative path, naming the field and value, before any key is minted.
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 from dataclasses import asdict
 from pathlib import Path
@@ -16,7 +17,9 @@ from typing import Any
 
 import pytest
 
+from factory.cli.nouns import build as build_noun
 from factory.cli.nouns.build import WorkGraphError, load_workgraph
+from factory.workgraph import cli as workgraph_cli
 from factory.workgraph.cli import derive_command
 from factory.workgraph.models import WorkGraph
 
@@ -121,6 +124,47 @@ def test_load_refuses_relative_path_before_key_mint(tmp_path: Path) -> None:
     message = str(caught.value)
     assert "specs_root" in message
     assert "specs" in message
+
+
+@pytest.mark.parametrize("field", ["specs_root", "target_repo"])
+def test_the_workgraph_modules_own_loader_refuses_a_relative_path(
+    tmp_path: Path, field: str
+) -> None:
+    """The guard is in the one loader, whichever module it is reached through.
+
+    Two copies of `load_workgraph` drifted: the `build` noun's refused a relative
+    path and this module's accepted it.
+    """
+    absolute = {"specs_root": "/srv/specs", "target_repo": "/srv/target"}
+    graph = WorkGraph(
+        epic_id="042-short-links",
+        feature="042-short-links",
+        nodes=[],
+        **{**absolute, field: "somewhere/relative"},
+    )
+    artifact = tmp_path / "workgraph.json"
+    artifact.write_text(json.dumps(asdict(graph)), encoding="utf-8")
+
+    with pytest.raises(WorkGraphError) as caught:
+        workgraph_cli.load_workgraph(artifact)
+
+    assert field in str(caught.value)
+    assert "somewhere/relative" in str(caught.value)
+
+
+def test_the_factory_defines_one_workgraph_loader() -> None:
+    """A guard added to a second copy would pass its own test and protect nothing."""
+    package = Path(workgraph_cli.__file__).resolve().parents[1]
+    definitions = [
+        str(path.relative_to(package))
+        for path in sorted(package.rglob("*.py"))
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name == "load_workgraph"
+    ]
+
+    assert definitions == ["workgraph/cli.py"]
+    assert build_noun.load_workgraph is workgraph_cli.load_workgraph
 
 
 def test_derive_reports_missing_specs_root_as_resolved_absolute_path(

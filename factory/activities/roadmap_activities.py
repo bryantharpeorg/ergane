@@ -57,6 +57,7 @@ from factory.attestation.archive import PacketError
 from factory.attestation.journal import journal_path
 from factory.attestation.rollup import RollupError
 from factory.attestation.spec_rollup import roll_up_spec
+from factory.build_identity import code_identity
 from factory.config import Persona, load_personas, with_target_personas
 from factory.mergequeue.models import TargetRepoProfile
 from factory.roadmap.models import SPEC_NAME, LandedKind, LandedStatus
@@ -1185,30 +1186,18 @@ _tree_revision_runner: Callable[[str], str | None] | None = None
 def _tree_revision_from_git(target_repo: str) -> str | None:
     """The revision the tree this process imported its code from is at.
 
-    Same capture `_worker_revision` (`factory/worker.py`) makes at boot, made
-    at ask time instead: an activity runs in the worker process, where the
-    workflow's modules were imported, so the answer is the tree the worker's
-    code was loaded from — the "tree revision" half of FR-004's comparison.
-    `None` when the tree is not a git checkout, degrading to "unknown" the
-    same way the boot stamp does. The `target_repo` argument is part of the
-    sibling seams' shared call shape, not a path the read resolves against:
-    the revision that decides skew is the one the worker's *own* code was
-    loaded from (FR-005), wherever the target clone sits.
+    The same reading `factory/worker.py` stamps at boot, made at ask time
+    instead: an activity runs in the worker process, where the workflow's
+    modules were imported, so the answer is the tree the worker's code was
+    loaded from — the "tree revision" half of FR-004's comparison. A packaged
+    install answers with its version, which moves when it is upgraded under a
+    running worker. `None` when the checkout cannot be read, degrading to
+    "unknown" the same way the boot stamp does. The `target_repo` argument is
+    part of the sibling seams' shared call shape, not a path the read resolves
+    against: the revision that decides skew is the one the worker's *own* code
+    was loaded from (FR-005), wherever the target clone sits.
     """
-    import subprocess
-
-    try:
-        return (
-            subprocess.check_output(
-                ["git", "rev-parse", "--short", "HEAD"],
-                cwd=Path(__file__).resolve().parent.parent,
-                stderr=subprocess.DEVNULL,
-                text=True,
-            ).strip()
-            or None
-        )
-    except Exception:
-        return None
+    return code_identity(Path(__file__).resolve().parent.parent)
 
 
 @activity.defn

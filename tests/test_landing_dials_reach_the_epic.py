@@ -805,9 +805,10 @@ def test_the_workgraph_cli_site_carries_the_operator_set_config(
 
 
 class _Resolved:
-    """What `resolve_proxy_url()` hands back: a resolution carrying a URL."""
+    """What `resolve_proxy_url()` hands back: a URL and what supplied it."""
 
     url = "http://proxy.test/v1"
+    source = "LITELLM_PROXY_URL"
 
 
 # --- the assembler, on its own -------------------------------------------------

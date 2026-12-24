@@ -235,7 +235,17 @@ control, and judge evidence dependencies remain unchanged: a builder's report
 of success cannot substitute for a verdict.
 
 Do not weaken tests, skip gates, or narrow acceptance criteria to reach a green
-run. A diff that passes by deleting the check fails the outer loop."""
+run. A diff that passes by deleting the check fails the outer loop.
+
+Only call something measured if you ran it in this attempt, and commit the
+command and the output that shows it with the claim. Your sandbox does not have
+every command this story may mention. If one is missing, write
+"not run: <command> is not available here" where the claim would go, and do not
+copy expected output from the plan as if you had seen it.
+
+Before you commit pasted output, replace host names, user names, home paths and
+private network addresses in it with placeholders such as `<host>`, and leave the
+rest as it was printed."""
 
 #: 101 FR-001/FR-002/FR-003: what the gate boundary does not carry across, and
 #: the two lines that make a toolchain dependency survive it.
@@ -266,6 +276,16 @@ run. A diff that passes by deleting the check fails the outer loop."""
 #: `CONFIG_ERROR` in 0.0s before any gate runs (`factory.yaml:38-42`), so advice
 #: to declare one would trade this failure for a worse one.
 #:
+#: The gate command lives in the file `resolve_manifest_path` reads: `ergane.yaml`,
+#: or the retired `factory.yaml` where that is the only one. The example names the
+#: first, because an edit to an ignored file is the 3/3 failure over again, and
+#: the text after it covers the second, because a new manifest beside an old one
+#: replaces every gate the old one declares.
+#:
+#: That file also decides what grades the node, so the last sentence sends a
+#: builder whose spec does not name it to the operator before the edit. Told only
+#: how to make the edit, a builder would follow the recipe into a refusal.
+#:
 #: A git-ignored directory is what keeps the two invariants apart: an ignored
 #: path is not in the judge's diff and does not read as a gate that dirtied the
 #: worktree (084), while still being there when the gate runs.
@@ -285,12 +305,16 @@ command too, because the tool re-reads the variable on every invocation:
 echo '/.cache/' >> .gitignore
 PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" npx playwright install chromium
 
-# 2. the same variable in front of the gate command, in factory.yaml:
+# 2. the same variable in front of the gate command, in ergane.yaml:
 #    smoke: "PLAYWRIGHT_BROWSERS_PATH=$PWD/.cache/ms-playwright npx playwright test"
 ```
 
 Both steps or neither: the install alone leaves the dependency present in the
-worktree and invisible to the tool."""
+worktree and invisible to the tool. If this repository has only `factory.yaml`,
+edit that one; do not add `ergane.yaml` beside it, because then only the new file
+is read. The one you edit decides what grades your work, so if none of this story's
+`spec.md`, `plan.md` and `tasks.md` names it, ask under `## OPERATOR QUESTION`
+before you edit it."""
 
 _OUTPUT_PREFLIGHT = """## Exact output preflight
 
@@ -318,11 +342,14 @@ look for one: not on `PATH`, in a host cache, in a deployment tree, in another
 checkout, nor, when this repository is Ergane itself, in this worktree's own
 copy.
 
-Size the work to fit comfortably below the ceiling. `git diff {base_ref} | wc -c`
-is a fair estimate, not the measurement. Never remove a required test or
-negative control to make room: reduce duplicated scaffolding and verbose
-committed evidence first, and keep full logs outside the judged patch. If the
-work cannot fit comfortably, ask the operator (below) rather than trimming."""
+Size the work to fit comfortably below the ceiling. Commit your work first, then
+`git diff {base_ref} | wc -c`
+gives an estimate, not the measurement, and it always reads low: it leaves out
+untracked files, and the factory adds a list of changed files (about one line per
+file). Leave at least a few KiB of room. Never remove a required test or negative
+control to make room: reduce duplicated scaffolding and verbose committed
+evidence first, and keep full logs outside the judged patch. If the work cannot
+fit comfortably, ask the operator (below) rather than trimming."""
 
 _OPERATOR_QUESTION = """## If you are blocked, ask the operator
 
@@ -445,6 +472,59 @@ _NOTHING_FAILED_LOUDLY = (
     "No failing gate output and no judge feedback were recorded for this "
     "attempt."
 )
+
+#: Closes the evidence when a gate of the last verified attempt ran and failed. A
+#: retry that could not reproduce such a failure called it a fault of the host,
+#: returned the tree unchanged, and spent its attempt on the same failure. The gate
+#: sets a git identity (`BwrapGateExecutor._identity_env`) that no builder can see
+#: from its own sandbox, so the text carries a line that sets the same things, for
+#: the reason `_GATE_BOUNDARY` does: a described mechanism is worse than silence.
+#: The line starts from an empty environment because the gate drops every name
+#: outside `SCRUBBED_ENV_ALLOWLIST`: a variable the builder exported would make the
+#: test pass here and leave it failing there. It puts back `PATH`, `LANG` and the uv
+#: cache, which both sandboxes have; a declared cache's variable is in both too, but
+#: only the manifest knows its name. `tests/test_prompt.py` runs the line and
+#: compares it with the gate.
+#:
+#: A test the story has nothing to do with may be one that comes and goes. There the
+#: text says to leave it and stop, because the next gate run settles it, and a test
+#: that keeps failing reaches the operator when the ladder runs out
+#: (`ladder.next_action`). It says not to ask: a question stops the whole epic until
+#: it is answered or expires, and an expired one brings the same prompt back.
+#:
+#: Only for `FAIL`. After a gate that never started, a manifest that would not
+#: parse or a gate that wrote into the worktree, this would be the wrong advice.
+_GATE_FAILURE_NOT_SEEN_HERE = """### If the gate failure does not happen here
+
+The gate ran in the factory's own sandbox, not in this one. There `HOME` is empty,
+nothing you exported exists, and the git identity variables are set, which outrank
+any `git config user.name`. Run the failing test, not the whole gate, the same way:
+
+```bash
+env -i PATH="$PATH" ${LANG:+LANG="$LANG"} ${UV_CACHE_DIR:+UV_CACHE_DIR="$UV_CACHE_DIR"} \\
+  HOME="$(mktemp -d)" \\
+  GIT_AUTHOR_NAME="Ergane Gate" GIT_AUTHOR_EMAIL=gate@ergane.local \\
+  GIT_COMMITTER_NAME="Ergane Gate" GIT_COMMITTER_EMAIL=gate@ergane.local \\
+  bash -c '<the failing test>'
+```
+
+The gate also sets each variable the manifest already names under `caches:`. If
+there is one, add it to the line as `NAME="$NAME"`.
+
+If this story added or changed the failing test, or changed anything that test
+runs, a failure that does not happen here is still this node's to fix, not a fault
+of the host to set aside. Look for what differs between the two, and change the
+code or the test so that it passes in both. Do not return the tree unchanged: the
+same gate runs on the same code again, and that spends this attempt. If it cannot
+be made to pass in both, ask under `## OPERATOR QUESTION`.
+
+If this story did neither, and the test passes with the line above, it may be a
+test that fails only some of the time. When it failed in more than one attempt
+above, first look again for a way your change could cause it. If there is none, do
+not edit the test and do not ask about it. Finish what is left of the story, name
+the test and what you ran in your final message, and stop. The factory runs the
+gates again, and a test that keeps failing reaches the operator without your
+asking."""
 
 #: 045-US3: why an output-check failure comes with neither a failing gate nor
 #: judge feedback beside it. `judge_required` skips the judge the moment this
@@ -989,6 +1069,13 @@ def _evidence_section(prior_attempts: Sequence[AttemptEvidence]) -> str:
         _attempt_block(position, evidence)
         for position, evidence in enumerate(prior_attempts, start=1)
     ]
+    # Not simply the last entry: one with no result is a launch that never reached
+    # an agent (`_LaunchFailed`), so the failure before it is still unanswered.
+    verified = [e.result for e in prior_attempts if e.result is not None]
+    if verified and any(
+        gate.status is GateStatus.FAIL for gate in verified[-1].gate_results
+    ):
+        blocks.append(_GATE_FAILURE_NOT_SEEN_HERE)
     return "\n\n".join([_EVIDENCE_HEADING, _EVIDENCE_PREAMBLE, *blocks])
 
 

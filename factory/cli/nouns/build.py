@@ -31,8 +31,8 @@ import argparse
 import asyncio
 import dataclasses
 import json
+import re
 import sqlite3
-import subprocess
 import sys
 from collections import Counter
 from contextlib import closing
@@ -69,6 +69,7 @@ from factory.cli.errors import (
     EXIT_USER,
     OperatorError,
 )
+from factory.build_identity import code_identity, is_packaged
 from factory.cli.expiry import expiry_phrase
 from factory.env import (
     ERGANE_ROOT_ENV,
@@ -118,7 +119,12 @@ from factory.notify.service import (
 # clipper rather than a second one. The clipper is promoted to this public name
 # in that module, behaviour and bound unchanged; before this story no production
 # module imported a private name from `factory.notify.messages`.
-from factory.notify.messages import EVIDENCE_TAIL_LINES, tail
+from factory.notify.messages import (
+    EVIDENCE_TAIL_LINES,
+    criteria_drift_line,
+    output_check_line,
+    tail,
+)
 from factory.usage.litellm_client import LiteLLMClient
 from factory.usage.models import UsageSnapshot
 from factory.verify.models import (
@@ -157,14 +163,13 @@ from factory.workgraph.models import (
     NodeState,
     WorkGraph,
     WorkGraphError,
-    WorkNode,
     validate_workgraph,
-    validate_satisfied_stories,
 )
 from factory.workgraph.preflight import (
     PreflightFinding,
     check_aliases,
     engine_skew_findings,
+    landed_story_findings,
     landing_readiness_preflight,
     prompt_assembly_preflight,
 )
@@ -173,6 +178,7 @@ from factory.workgraph.cli import (
     SPEC_NAME,
     STATUS_READ_TIMEOUT_S,
     _StatusDeadline,
+    load_workgraph,
 )
 from factory.workgraph.derive import DerivationError, derive_workgraph
 from factory.workgraph.credential_status import (
@@ -187,7 +193,10 @@ from factory.mergequeue.forge import (
     UnknownForgeError,
     resolve_forge_for_repo,
 )
+from factory.supervision.deploy import describe_deployment
+from factory.supervision.engine_identity import loopback_gateway
 from factory.supervision.worker_readiness import freeze_builder_requirements
+from factory.versioning import DEPLOYMENT_NAME
 from factory.mergequeue.models import LandingConfig
 from factory.mergequeue.reset import reset_node_on_forge, reset_note
 from factory.workgraph.worktree import (
@@ -224,10 +233,11 @@ KILL_SIGNAL = "kill_epic"
 #: the seam below rather than re-deriving it (046 plan, trap 7).
 EPIC_ID_PREFIX = "epic-"
 
-#: 156 US1: the command that clears a worker running code the tree has moved
-#: past, on this host (systemd user units, `ergane worker install`). Named once:
-#: the refusal at `_start_epic` and every message it composes must spell the
-#: same remedy, so an operator never diagnoses a skew they could have restarted.
+#: 156 US1: the command that clears an *unversioned* worker running code the tree
+#: has moved past (systemd user units, `ergane worker install`). Named once: every
+#: message `skew_refusal` composes for one must spell the same remedy, so an
+#: operator never diagnoses a skew they could have restarted. A deployed version
+#: has no such unit, and `skew_refusal` names the deploy instead.
 RESTART_REMEDY = "systemctl --user restart ergane-worker"
 
 
@@ -319,71 +329,12 @@ def _positive_int(value: str) -> int:
     return parsed
 
 
-def load_workgraph(path: str | Path) -> WorkGraph:
-    """Read a compiled artifact back into the graph the workflow dispatches."""
-    location = Path(path)
-    try:
-        document = json.loads(location.read_text(encoding="utf-8"))
-    except OSError as error:
-        raise WorkGraphError(f"cannot read {location}: {error}") from error
-    except json.JSONDecodeError as error:
-        raise WorkGraphError(f"{location} is not valid JSON: {error}") from error
-
-    if not isinstance(document, dict) or not isinstance(document.get("nodes"), list):
-        raise WorkGraphError(
-            f"{location} is not a compiled workgraph: expected an object with a "
-            "'nodes' list (write one with `ergane spec derive`)"
-        )
-
-    for field in ("specs_root", "target_repo"):
-        value = document.get(field)
-        if value is None:
-            continue
-        try:
-            resolved = Path(value).resolve()
-        except (OSError, ValueError) as error:
-            raise WorkGraphError(
-                f"{location} is not dispatchable: {field} is not a resolvable "
-                f"path: {value!r} ({error})"
-            ) from error
-        if not resolved.is_absolute() or str(resolved) != str(value):
-            raise WorkGraphError(
-                f"{location} is not dispatchable: {field} must be an absolute "
-                f"path, got {value!r} (resolved to {resolved})"
-            )
-
-    try:
-        graph = WorkGraph(
-            epic_id=document["epic_id"],
-            feature=document["feature"],
-            specs_root=document["specs_root"],
-            target_repo=document["target_repo"],
-            nodes=[WorkNode(**node) for node in document["nodes"]],
-            satisfied_stories=_satisfied_stories(document, location),
-        )
-        validate_satisfied_stories(graph)
-        return graph
-    except (KeyError, TypeError) as error:
-        raise WorkGraphError(
-            f"{location} is not a compiled workgraph: {error}"
-        ) from error
-
-
-def _satisfied_stories(document: Mapping[str, Any], location: Path) -> dict[str, str]:
-    """Load the additive satisfied account without inventing omitted provenance."""
-    account = document.get("satisfied_stories", {})
-    if account is None:
-        account = {}
-    if not isinstance(account, dict):
-        raise WorkGraphError(
-            f"{location} is not a compiled workgraph: satisfied_stories must be "
-            "a mapping from story key to landing revision"
-        )
-    return dict(account)
-
-
 def _persona_registry(graph: WorkGraph) -> Mapping[str, Persona]:
     """A registry that answers for every persona the graph names, and no more.
+
+    Structural only: it lets `validate_workgraph` check the graph's shape, and its
+    membership rule cannot fail against it. Whether the real registry holds each
+    persona is `unknown_persona_findings`' question, asked in the preflight.
 
     `skills` is reserved and unused (062-US3 FR-009): structural personas pass an
     empty tuple only to satisfy the dataclass.
@@ -1082,6 +1033,7 @@ def start_command(args: argparse.Namespace) -> int:
             landing_overrides=landing_overrides,
             halt_after_pass=halt_after_pass,
             packet_policy=packet_policy,
+            rebuild_landed=getattr(args, "rebuild_landed", False),
             **({"complete_input_path": args.complete_input_grant}
                if getattr(args, "complete_input_grant", None) else {}),
         )
@@ -1110,12 +1062,16 @@ def _resolved_proxy_url() -> str:
     )
 
     try:
-        return resolve_proxy_url().url
+        endpoint = resolve_proxy_url()
     except ControlPlaneResolutionError as error:
         raise OperatorError(
             f"{error}; the agent's virtual key is only honored at the proxy, "
             "so no epic can be started without it"
         ) from error
+    unreachable = loopback_gateway(endpoint.url, endpoint.source)
+    if unreachable is not None:
+        raise OperatorError(f"{unreachable} Nothing was dispatched.")
+    return endpoint.url
 
 
 async def _start_epic(
@@ -1131,6 +1087,7 @@ async def _start_epic(
     halt_after_pass: bool = False,
     packet_policy: PacketPolicy = PacketPolicy(),
     complete_input_path: str | None = None,
+    rebuild_landed: bool = False,
 ) -> int:
     client = await _connect()
 
@@ -1138,6 +1095,15 @@ async def _start_epic(
         findings = await _run_preflight(graph)
     except ConfigError as error:
         raise OperatorError(f"preflight: {error}") from error
+
+    if not rebuild_landed:
+        # Beside `_run_preflight` rather than in it: that is the set of checks the
+        # roadmap runs too, and the roadmap derives its own delta.
+        for finding in landed_story_findings(graph):
+            if finding.passed:
+                print(f"ergane: note: {finding.detail}", file=sys.stderr)
+            else:
+                findings.append(finding)
 
     exit_code = await _preflight_exit_code(findings)
     if findings:
@@ -1242,7 +1208,10 @@ async def _start_epic(
 
 
 def _cli_revision() -> str | None:
-    """The revision of the CLI code that is running this command."""
+    """The revision of the CLI code that is running this command.
+
+    A commit from a checkout, `wheel-<version>` from a packaged install.
+    """
     # Tests patch the package-level seam; when present, use it so a reload does
     # not rebind to the real `git rev-parse`.
     from factory.cli.nouns import _cli_revision_for_tests
@@ -1250,21 +1219,13 @@ def _cli_revision() -> str | None:
     seam = _cli_revision_for_tests()
     if seam is not None:
         return seam
-    try:
-        return subprocess.check_output(
-            ["git", "rev-parse", "--short", "HEAD"],
-            cwd=Path(__file__).resolve().parent,
-            stderr=subprocess.DEVNULL,
-            text=True,
-        ).strip() or None
-    except Exception:
-        return None
+    return code_identity(Path(__file__).resolve().parents[2])
 
 
 #: What `_worker_advertisement` returns when no advertisement can be read: no
 #: open epic, an unanswered listing, a refused query. Deliberately distinct from
 #: `None`, which is an *advertisement* — a worker that answered "I have no
-#: revision" (pre-053, or not a git checkout) and is refused for it (US1-S3).
+#: revision" (pre-053, or an unreadable checkout) and is refused for it (US1-S3).
 #: Unreadable is not unknown; the two `None`s must never meet, or every first
 #: `build start` on an empty floor would refuse and lock the operator out.
 _UNREADABLE = object()
@@ -1273,22 +1234,58 @@ _UNREADABLE = object()
 Advertisement = str | None | object
 
 
+class DeployedRevision(str):
+    """A revision read off the worker deployment rather than off an open epic.
+
+    Only the remedy depends on the difference: a versioned worker is replaced by
+    deploying, and there is no unit to restart.
+    """
+
+
+async def _current_deployed_revision(client: Client) -> DeployedRevision | None:
+    """The version Temporal starts a new epic on, or `None` when it names none.
+
+    `None` covers a floor that never deployed a version, an unversioned worker, a
+    server without the call and a client without the seam. The caller falls back
+    to what an open epic says, which is right on every one of those floors.
+    """
+    try:
+        info = await describe_deployment(
+            client, DEPLOYMENT_NAME, namespace=client.namespace
+        )
+    except TRANSPORT_FAILED:
+        return None
+    except AttributeError:
+        return None
+    if info is None:
+        return None
+    current = info.routing_config.current_deployment_version.build_id
+    return DeployedRevision(current) if current else None
+
+
 async def _worker_advertisement(client: Client) -> Advertisement:
     """What the serving worker advertises about its revision, or `_UNREADABLE`.
 
-    156 US1 (FR-002): the comparison must use the values the existing seam
-    already produces — `EpicStatus.worker_revision`, the field 053's interceptor
-    stamps into every `EpicInput` and `epic_status` answers with. The epic this
-    command would start does not exist yet, so the advertisement is read off an
-    epic that is already open: the interceptor re-stamps every activation, so
-    any open epic's answer advertises the revision of the worker serving it
-    *now* — exactly the comparison the refusal needs, whatever the epic is.
+    The worker that matters is the one a *new* epic would run on. On a floor
+    deployed with `ergane worker deploy` that is the deployment's current version,
+    and only the server knows it: running epics stay pinned to the version they
+    started on, so after a deploy they answer with the draining one.
+
+    On any other floor there is one worker, and the comparison uses the value the
+    existing seam already produces (156 US1, FR-002): `EpicStatus.worker_revision`,
+    the field 053's interceptor stamps into every `EpicInput` and `epic_status`
+    answers with. The interceptor re-stamps every activation, so any open epic
+    advertises the revision of the worker serving it *now*, and the first one is
+    asked rather than the whole floor.
+
+    An open epic is what activates the check on both floors. With none open the
+    answer is `_UNREADABLE` whatever is deployed: a checkout that is ahead of the
+    deployed commit is the ordinary state of a repository that lands its own work,
+    and refusing on it would lock the operator out of an idle factory.
 
     The listing is the roadmap capacity read's own production shape
     (`factory/activities/roadmap_activities.py`, `ExecutionStatus = "Running"`),
-    narrowed server-side the way `_running_epics` narrows it; the first open
-    epic's query is taken rather than the whole floor's, because one
-    advertisement is the fact and every open epic answers the same worker.
+    narrowed server-side the way `_running_epics` narrows it.
 
     Everything the read can hit — an empty floor, a server that will not answer
     the listing, an epic that refuses the query, one that closed between the
@@ -1314,6 +1311,9 @@ async def _worker_advertisement(client: Client) -> Advertisement:
         return _UNREADABLE
     if listed is None:
         return _UNREADABLE
+    deployed = await _current_deployed_revision(client)
+    if deployed is not None:
+        return deployed
     try:
         document = await client.get_workflow_handle(listed).query("epic_status")
     except TRANSPORT_FAILED:
@@ -1330,17 +1330,55 @@ async def _worker_advertisement(client: Client) -> Advertisement:
     return _UNREADABLE
 
 
+#: What `git rev-parse --short` prints: at least seven hex digits.
+_ABBREVIATED_COMMIT = re.compile(r"[0-9a-f]{7,40}")
+
+
+def _same_revision(one: str, other: str) -> bool:
+    """Whether two revisions name one commit.
+
+    `git rev-parse --short` picks a length for the clone it runs in, so the
+    deployed checkout and the operator's can abbreviate one commit differently.
+    Only commits are compared by prefix; anything else has to be equal.
+    """
+    if one == other:
+        return True
+    if not all(_ABBREVIATED_COMMIT.fullmatch(each) for each in (one, other)):
+        return False
+    return one.startswith(other) or other.startswith(one)
+
+
+def _no_skew_to_name(worker_revision: str | None, cli_revision: str | None) -> bool:
+    """Whether the two agree, or this CLI cannot tell.
+
+    A CLI that cannot name itself is blind, and its blindness must not lock the
+    operator out (US1-S4). A packaged CLI is as blind to a commit as one with no
+    revision at all. A worker that cannot be named is not blindness on this side,
+    so it is not silent here (US1-S3).
+    """
+    if cli_revision is None:
+        return True
+    if worker_revision is None:
+        return False
+    return _same_revision(worker_revision, cli_revision) or (
+        is_packaged(cli_revision) and not is_packaged(worker_revision)
+    )
+
+
 def _skew_notice(worker_revision: str | None, cli_revision: str | None) -> str | None:
     """A human-readable notice when the worker and CLI disagree, or None."""
+    if _no_skew_to_name(worker_revision, cli_revision):
+        return None
     if worker_revision is None:
         return (
-            f"worker revision is unknown (CLI revision {cli_revision or 'unknown'}); "
-            "the worker predates this check or is not a git checkout"
+            f"worker revision is unknown (CLI revision {cli_revision}); the worker "
+            "predates this check, or git could not read its checkout"
         )
-    if cli_revision is None:
-        return None
-    if worker_revision == cli_revision:
-        return None
+    if is_packaged(worker_revision) and not is_packaged(cli_revision):
+        return (
+            f"worker is a packaged install ({worker_revision}) and this CLI is a "
+            f"checkout (CLI revision {cli_revision}), so the two cannot be compared"
+        )
     return (
         f"worker is running different code: worker revision {worker_revision}, "
         f"CLI revision {cli_revision}"
@@ -1351,34 +1389,47 @@ def skew_refusal(worker_revision: str | None, cli_revision: str | None) -> str |
     """The dispatch refusal for a skewed worker, or None when dispatch may proceed.
 
     156 US1 (FR-001): at dispatch the notice is not enough — an epic started
-    under skew wedges its first workflow task in retry. Same `None` arms as
-    `_skew_notice`, verbatim: worker-`None` is an unknown revision, which cannot
-    be compared and refuses (the conservative direction, US1-S3); CLI-`None` is
-    this CLI's own blindness, which must not lock the operator out (US1-S4);
-    equality is the aligned case, which composes nothing (FR-006).
+    under skew wedges its first workflow task in retry. The same arms as
+    `_skew_notice`, through the same `_no_skew_to_name`: a worker that cannot be
+    compared refuses (the conservative direction, US1-S3), a CLI that cannot name
+    itself does not (US1-S4), and the aligned case composes nothing (FR-006).
 
     The difference is the third fact: a refusal the operator reads at a terminal
-    carries its remedy in the same line — worker revision, tree revision,
-    restart command (US1-S5). One line, so scrollback is a record (US3).
+    carries its remedy in the same line — worker revision, tree revision, and the
+    command that clears it (US1-S5). One line, so scrollback is a record (US3).
+    That command depends on where the revision came from: an unversioned worker is
+    restarted, a deployed one is replaced by a deploy, and a packaged one is met
+    with the same package, because restarting it changes nothing.
 
     A separate function, not a flag on the notice: the notice renders in status
     output for every epic past and present, and the refusal must fire only where
     an epic would be created (plan trap 1).
     """
+    if _no_skew_to_name(worker_revision, cli_revision):
+        return None
     if worker_revision is None:
         return (
-            f"worker revision is unknown (CLI revision {cli_revision or 'unknown'}); "
+            f"worker revision is unknown (CLI revision {cli_revision}); "
             f"refusing to start an epic the worker would wedge. "
             f"Remedy: {RESTART_REMEDY}."
         )
-    if cli_revision is None:
-        return None
-    if worker_revision == cli_revision:
-        return None
+    if is_packaged(worker_revision) and not is_packaged(cli_revision):
+        return (
+            f"worker is a packaged install ({worker_revision}) and this CLI is a "
+            f"checkout (CLI revision {cli_revision}), so the two cannot be compared "
+            f"— refusing to start an epic the worker might wedge. Remedy: run this "
+            f"command with the packaged ergane the worker runs."
+        )
+    remedy = RESTART_REMEDY
+    if isinstance(worker_revision, DeployedRevision):
+        remedy = (
+            f"ergane worker deploy {cli_revision}, or run this command with the "
+            f"ergane of {worker_revision}, the version new epics run on"
+        )
     return (
         f"worker is running different code: worker revision {worker_revision}, "
         f"CLI revision {cli_revision} — refusing to start an epic the worker "
-        f"would wedge in workflow-task retry. Remedy: {RESTART_REMEDY}."
+        f"would wedge in workflow-task retry. Remedy: {remedy}."
     )
 
 
@@ -1467,13 +1518,17 @@ def ship_command(args: argparse.Namespace) -> int:
     derive_args = argparse.Namespace(**vars(args))
     if derive_args.output is None:
         derive_args.output = str(spec_dir / ARTIFACT_NAME)
+    # Resolve the artifact path exactly the way derive does.
+    artifact_path = Path(args.output) if args.output else spec_dir / ARTIFACT_NAME
+    earlier = _written_at(artifact_path)
     derive_code = derive_spec_command(derive_args)
     if derive_code != EXIT_OK:
         return derive_code
 
-    # Resolve the artifact path exactly the way derive does.
-    artifact_path = Path(args.output) if args.output else spec_dir / ARTIFACT_NAME
-    if not artifact_path.is_file():
+    # A delta with nothing left to build succeeds and writes no file. A graph that
+    # an earlier run left at this path is not its answer, and must not be loaded.
+    written = _written_at(artifact_path)
+    if written is None or (args.delta and written == earlier):
         raise OperatorError(
             f"ship expected compiled graph at {artifact_path}; "
             "derive reported success but wrote no artifact"
@@ -1507,6 +1562,11 @@ def ship_command(args: argparse.Namespace) -> int:
     # Ship sets exactly one attribute on its namespace: the compiled graph path.
     args.graph = str(artifact_path)
     return start_command(args)
+
+
+def _written_at(path: Path) -> int | None:
+    """When a file was last written, or None if there is no such file."""
+    return path.stat().st_mtime_ns if path.is_file() else None
 
 
 def _landing_head(document: Mapping[str, Any]) -> tuple[str, str] | None:
@@ -1905,6 +1965,10 @@ def render_attempts(epic_id: str, results: Sequence[VerificationResult]) -> str:
             if result.judge is not None and result.judge.outcome is not JudgeOutcome.UNAVAILABLE:
                 line += f"  {_judge_input_token(result.output_check)}"
             lines.append(line)
+            if not result.output_check.passed:
+                lines.append(f"    {output_check_line(result.output_check)}")
+            if result.criteria_drift:
+                lines.append(f"    {criteria_drift_line(result)}")
             lines += _contradiction_lines(result)
     return "\n".join(lines)
 
@@ -2152,12 +2216,14 @@ def _why_failing_gate(result: VerificationResult) -> list[str]:
 
 
 def _why_attempt_lines(result: VerificationResult) -> list[str]:
-    """One attempt's half of the chain: verdict, gates, judge."""
+    """One attempt's half of the chain: verdict, gates, output check, judge."""
     lines = [
         f"  attempt {result.attempt}: {result.verdict.value} "
         f"({result.form.value}, verified at {result.finished_at})"
     ]
     lines += [f"    {line}" for line in _why_failing_gate(result)]
+    if not result.output_check.passed:
+        lines.append(f"    {output_check_line(result.output_check)}")
     if result.judge is None:
         lines.append(f"    {_JUDGE_NOT_RUN}")
     else:
@@ -2166,6 +2232,8 @@ def _why_attempt_lines(result: VerificationResult) -> list[str]:
             lines.append("    judge feedback:")
             for tail_line in tail(result.judge.feedback).splitlines():
                 lines.append(f"      {tail_line}")
+    if result.criteria_drift:
+        lines.append(f"    {criteria_drift_line(result)}")
     return lines
 
 
@@ -3170,6 +3238,18 @@ def _add_graph_location(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _add_rebuild_landed_flag(parser: argparse.ArgumentParser) -> None:
+    """The one way past `landed_story_findings`, on both verbs that dispatch."""
+    parser.add_argument(
+        "--rebuild-landed",
+        action="store_true",
+        help=(
+            "build stories that are already on the landing branch again, for "
+            "example after a revert (default: refuse a graph that holds one)"
+        ),
+    )
+
+
 def add_parser(subparsers: Any) -> None:
     parser = subparsers.add_parser(
         "build",
@@ -3197,6 +3277,7 @@ def add_parser(subparsers: Any) -> None:
     # epic they govern. Declared through the shared module so `ergane roadmap
     # start` offers the same five flags with the same spellings and refusals.
     add_landing_dial_flags(start)
+    _add_rebuild_landed_flag(start)
     start.set_defaults(run=start_command)
 
     ship = commands.add_parser(
@@ -3248,6 +3329,7 @@ def add_parser(subparsers: Any) -> None:
     )
     add_promotion_persona_flag(ship)
     add_landing_dial_flags(ship)
+    _add_rebuild_landed_flag(ship)
     ship.add_argument(
         "--yes",
         action="store_true",
