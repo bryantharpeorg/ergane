@@ -36,7 +36,12 @@ from factory.workgraph.contention import (
     declared_contention,
     pass_edge_messages,
 )
-from factory.workgraph.derive import DerivationError, contention_advice, derive_workgraph
+from factory.workgraph.derive import (
+    DerivationError,
+    contention_advice,
+    derive_workgraph,
+    silent_slice_advice,
+)
 from factory.workgraph.models import WorkGraph
 from factory.workgraph.shape import graph_shape
 from factory.workgraph.preflight import check_prompt_assembly, check_slice_coverage
@@ -49,7 +54,7 @@ from factory.spec.anchors import (
     _check_symbol_anchors,
 )
 from factory.spec.evidence import _check_evidence
-from factory.spec.refinement import check_refinement_record
+from factory.spec.refinement import check_refinement_record, declared_writes
 from factory.spec.layers import (
     _candidate_graph,
     _check_fixes,
@@ -233,6 +238,14 @@ def validate_spec(
                     "slice_contention", message,
                     severity="refusal" if contention.mode is None else "advisory",
                 ))
+        # Said after the overlaps, and always as advice: a story whose tasks name
+        # no file overlaps with nothing, which is not the same as being clear.
+        findings.extend(
+            _ValidateFinding("slice_contention", message, severity="advisory")
+            for message in silent_slice_advice(
+                spec_text, graph, tasks_text, declared_writes(spec_dir)
+            )
+        )
         checked.append("slice_contention")
     else:
         skipped.append(

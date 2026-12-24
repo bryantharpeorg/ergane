@@ -277,7 +277,10 @@ deliberately quiet: a directory, the trio every node is handed, a pair already
 landed in merge order, and a pair the author declared anything about (including
 a `concurrent_with` waiver) are left alone. Each inferred edge carries its
 provenance in `inferred_edges` and is reported by `ergane spec validate` under
-`slice_contention`.
+`slice_contention`. Validation also advises, under the same name, on a story whose
+tasks name no production file while another story may run beside it: the inference
+has nothing to compare, and that silence is not a clean answer. Naming the file in
+a task settles it, and so does declaring the write in the Refinement Record.
 
 ### 3.2 Operator surface: `ergane spec` and `ergane build`
 

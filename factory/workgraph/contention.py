@@ -378,6 +378,95 @@ def apply_contention_edges(
     return replace(graph, nodes=nodes, inferred_edges=edges), refusals
 
 
+@dataclass(frozen=True)
+class DeclaredWrites:
+    """What one story's Refinement Record entry says about the files it writes."""
+
+    writes: frozenset[str] = frozenset()
+    #: The entry gives a reason for writing nothing at all.
+    writes_nothing: bool = False
+    #: `(path, other story's id)` for each shared write it declares in this spec.
+    shared: frozenset[tuple[str, str]] = frozenset()
+
+
+def _is_production_file(path: str) -> bool:
+    """A file two stories can collide in that is neither a spec nor a test."""
+    *directories, name = path.split("/")
+    return not name.startswith("test_") and not {"specs", "tests", "test"} & set(directories)
+
+
+def silent_slice_messages(
+    graph: WorkGraph,
+    *,
+    tasks_text: str,
+    waived: Mapping[str, Sequence[str]] | None = None,
+    declared: Mapping[str, DeclaredWrites] | None = None,
+) -> list[str]:
+    """One line per story this module cannot see into, and what may run beside it.
+
+    Everything above compares named files, so a story whose tasks describe a
+    change without citing one shares nothing with anybody and reads as clear.
+    That is a different repair from an overlap: there is a file to name first.
+
+    `declared` is the Refinement Record's answer, by node id. A story that says
+    there what it writes is compared on that instead, and named only when a
+    sibling writes the same file and neither entry owns up to sharing it. A story
+    that says it writes nothing is taken at its word.
+
+    A node whose slice does not assemble is absent from `slice_files`, and stays
+    unreported here too: `check_prompt_assembly` already refuses it by name.
+    """
+    waived = waived if waived is not None else {}
+    declared = declared if declared is not None else {}
+    files = slice_files(graph, tasks_text=tasks_text)
+    keys = {node.id: node.story_key for node in graph.nodes}
+    adjacency = {
+        node.id: [*node.depends_on, *node.depends_on_merged] for node in graph.nodes
+    }
+    upstream = {node.id: _reachable(adjacency, node.id) for node in graph.nodes}
+
+    messages: list[str] = []
+    for node_id, named in files.items():
+        own = declared.get(node_id, DeclaredWrites())
+        if own.writes_nothing or any(map(_is_production_file, named)):
+            continue
+        siblings = [
+            other
+            for other in keys
+            if other not in upstream[node_id]
+            and node_id not in upstream[other]
+            and other not in waived.get(node_id, ())
+            and node_id not in waived.get(other, ())
+        ]
+        story = keys[node_id]
+        opening = f"{story}'s tasks name no production file"
+        if not own.writes:
+            if siblings:
+                *most, last = (keys[other] for other in siblings)
+                beside = f"{', '.join(most)} and {last}" if most else last
+                messages.append(
+                    f"{opening}, so this check cannot see whether it collides with "
+                    f"{beside}, which may run at the same time. Name the file in one "
+                    "of its tasks, or declare it in the Refinement Record's `writes`"
+                )
+            continue
+        for other in siblings:
+            theirs = declared.get(other, DeclaredWrites())
+            shared = sorted(
+                path
+                for path in own.writes & (files.get(other, frozenset()) | theirs.writes)
+                if (path, other) not in own.shared and (path, node_id) not in theirs.shared
+            )
+            if shared:
+                paths = ", ".join(f"`{path}`" for path in shared)
+                messages.append(
+                    f"{opening}, but its Refinement Record writes {paths}, and so does "
+                    f"{keys[other]}, which may run at the same time. Order them with "
+                    "`depends_on_merged`, or declare the pair in `shared_writes`"
+                )
+    return messages
+
+
 def pass_edge_messages(graph: WorkGraph) -> list[str]:
     """One line per `depends_on` edge whose parent may not have landed.
 

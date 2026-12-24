@@ -55,9 +55,11 @@ from factory.verify.criteria import (
 from factory.verify.models import RequirementKind
 from factory.workgraph.contention import (
     ContentionRefusal,
+    DeclaredWrites,
     apply_contention_edges,
     infer_contention_edges,
     named_files,
+    silent_slice_messages,
 )
 from factory.workgraph.models import (
     InferredEdge,
@@ -208,13 +210,31 @@ def contention_advice(
     spec_text: str, graph: WorkGraph, tasks_text: str
 ) -> tuple[list[InferredEdge], list[ContentionRefusal]]:
     """Report 069's inference, including waivers, without applying its edges."""
-    waived = {
+    return infer_contention_edges(
+        graph, tasks_text=tasks_text, waived=_waivers(spec_text)
+    )
+
+
+def silent_slice_advice(
+    spec_text: str,
+    graph: WorkGraph,
+    tasks_text: str,
+    declared: Mapping[str, DeclaredWrites],
+) -> list[str]:
+    """Name the stories whose slices say nothing `contention_advice` could read."""
+    return silent_slice_messages(
+        graph, tasks_text=tasks_text, waived=_waivers(spec_text), declared=declared
+    )
+
+
+def _waivers(spec_text: str) -> dict[str, list[str]]:
+    """node id → the ids its author declared it safe to race."""
+    return {
         declaration.story_id.lower(): [
             other.lower() for other in declaration.concurrent_with
         ]
         for declaration in _declarations(spec_text).values()
     }
-    return infer_contention_edges(graph, tasks_text=tasks_text, waived=waived)
 
 
 def _check_consumed_slices(graph: WorkGraph, tasks_text: str) -> None:
