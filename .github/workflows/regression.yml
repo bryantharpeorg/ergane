@@ -22,7 +22,8 @@ permissions:
 jobs:
   regression:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # One runner runs the whole suite here: about two hours in 2026-12.
+    timeout-minutes: 180
     env:
       CANDIDATE_SHA: ${{ inputs.revision || github.sha }}
       EVIDENCE_DIR: ${{ github.workspace }}-regression-${{ github.run_id }}-${{ github.run_attempt }}

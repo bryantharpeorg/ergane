@@ -15,6 +15,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from scripts.ci_evidence import test_lanes as lanes
+
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts/ci_evidence/test_lanes.py"
 POLICY = REPO / "scripts/ci_evidence/test-lanes.json"
@@ -498,11 +500,30 @@ def test_collection_cannot_change_the_candidate(tmp_path: Path, monkeypatch: pyt
         "        p = Path(__file__).parent / 'tests/test_routine.py'\n"
         "        p.write_text(p.read_text().replace('assert True', 'assert False'))\n"
     ))
-    assert _verify_fixture(fixture, tmp_path / "positive.json").returncode == 0
+    passed = _verify_fixture(fixture, tmp_path / "positive.json")
+    assert passed.returncode == 0 and "test-lanes" not in passed.stderr
     monkeypatch.setenv("TEST_LANES_MUTATE_CANDIDATE", "1")
     output = tmp_path / "changed.json"
-    assert _verify_fixture(fixture, output).returncode == 1
-    assert "candidate source differs after independent collection" in _json(output)["reasons"]
+    held = _verify_fixture(fixture, output)
+    assert held.returncode == 1
+    reason = "candidate source differs after independent collection"
+    assert reason in _json(output)["reasons"]
+    assert "test-lanes HOLD" in held.stderr and reason in held.stderr
+
+
+def test_a_held_verdict_prints_a_bounded_list_of_its_reasons(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The job log is what a reader opens first; the uploaded packet keeps every reason."""
+    reasons = [f"reason-{index:03d}" for index in range(lanes.PRINTED_REASONS + 5)]
+    monkeypatch.setattr(lanes, "verify", lambda *args: {"verdict": "HOLD", "reasons": reasons})
+    names = ("repo", "inventory", "results", "junit", "summary", "status", "output")
+    argv = [part for name in names for part in (f"--{name}", "x")]
+    assert lanes.main(["verify", *argv, "--revision", "r", "--policy-digest", "d",
+                       "--run-id", "1", "--run-attempt", "1"]) == lanes.HOLD_EXIT
+    printed = capsys.readouterr().err
+    assert f"{len(reasons)} reasons" in printed and "5 more" in printed
+    assert [r for r in reasons if r in printed] == reasons[:lanes.PRINTED_REASONS]
 
 
 @pytest.mark.parametrize("case", ["unexpected-live-reason", "inactive-skip-condition"])
@@ -735,6 +756,8 @@ def test_complete_regression_workflow_is_read_only_and_release_is_gated() -> Non
     # GitHub resolves job env before a runner exists.
     for value in workflow["jobs"]["regression"]["env"].values():
         assert not re.search(r"\$\{\{\s*runner\.", value)
+    # The eight shards of one full run took 113 to 122 job-minutes in 2026-12; this is one job.
+    assert workflow["jobs"]["regression"]["timeout-minutes"] >= 150
     evidence_dir = workflow["jobs"]["regression"]["env"]["EVIDENCE_DIR"]
     assert "/../" not in evidence_dir and not evidence_dir.startswith("${{ github.workspace }}/")
     assert "pull_request" not in events and "merge_group" not in events and "push" not in events

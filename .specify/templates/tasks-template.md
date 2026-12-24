@@ -247,6 +247,7 @@ With multiple developers:
 - [Story] label maps task to specific user story for traceability
 - Each user story should be independently completable and testable
 - Verify tests fail before implementing
+- Prove a test by breaking the code with `scripts/mutation_check.py` in this repository; done by hand, a same-size break can run stale bytecode and a run that collected nothing looks like a catch
 - Use useful incremental checkpoints declared by the plan; no timer and no commit-count rule.
 - Stop at any checkpoint to validate story independently
 - Avoid: vague tasks, same file conflicts, cross-story dependencies that break independence

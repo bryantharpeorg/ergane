@@ -48,6 +48,7 @@ jobs:
     - collect
     - worker
     - full
+    - boundary
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -94,6 +95,7 @@ jobs:
       run: uv run python -m scripts.ci_evidence.prepare_activation dependencies --event-name '${{ github.event_name }}' --route
         '${{ needs.route.outputs.route }}' --route-conclusion '${{ needs.route.result }}' --collect-conclusion '${{ needs.collect.result
         }}' --worker-conclusion '${{ needs.worker.result }}' --full-conclusion '${{ needs.full.result }}'
+        --boundary-conclusion '${{ needs.boundary.result }}'
     - id: aggregate
       if: github.event_name == 'push' || needs.route.outputs.route != 'planning_checks'
       run: uv run python -m scripts.ci_evidence.prepare_activation aggregate --plan .cache/activation/collection/plan.json
@@ -270,6 +272,34 @@ jobs:
         include-hidden-files: true
         name: ergane-221-worker-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.partition }}
         path: .cache/activation/worker-${{ matrix.partition }}
+  # The partitions run where bwrap is absent, so every sandbox test skips there. This job
+  # uses the release whose packaged bwrap can mount an overlay, which a node's sandbox needs.
+  boundary:
+    if: always() && needs.route.result == 'success' && (github.event_name == 'push' || needs.route.outputs.route != 'planning_checks')
+    needs:
+    - route
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+      id: checkout
+    - uses: astral-sh/setup-uv@v5
+    - run: uv sync --locked
+    - id: sandbox
+      run: |
+        set -euo pipefail
+        test -x /usr/bin/bwrap || { sudo apt-get update; sudo apt-get install -y bubblewrap; }
+        sudo install -m 0644 container/ergane-bwrap.apparmor /etc/apparmor.d/bwrap
+        sudo apparmor_parser -r /etc/apparmor.d/bwrap
+        bwrap --version
+        bwrap --ro-bind / / --dev /dev --proc /proc bwrap --ro-bind / / --dev /dev --proc /proc true
+    - id: test
+      env:
+        TMPDIR: ${{ runner.temp }}
+      run: uv run python -m scripts.ci_evidence.boundary --junit "$RUNNER_TEMP/boundary/junit.xml"
 'on':
   pull_request: null
   merge_group: null

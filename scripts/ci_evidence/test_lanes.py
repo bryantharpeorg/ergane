@@ -30,6 +30,7 @@ RESULTS_SCHEMA = "ergane.ci-evidence.test-lanes-results/1"
 QUALIFICATION_SCHEMA = "ergane.ci-evidence.test-lanes-qualification/1"
 REFUSAL_EXIT = 2
 HOLD_EXIT = 1
+PRINTED_REASONS = 20
 POLICY_RELATIVE = Path("scripts/ci_evidence/test-lanes.json")
 LANE_MARKERS = {"extended_regression", "validator_corpus", "container_image"}
 
@@ -984,7 +985,15 @@ def main(argv: list[str] | None = None) -> int:
                 args.status, args.revision, args.policy_digest, args.run_id,
                 args.run_attempt, args.output,
             )
-            return 0 if packet["verdict"] == "PASS" else HOLD_EXIT
+            if packet["verdict"] == "PASS":
+                return 0
+            reasons = packet["reasons"]
+            print(f"test-lanes HOLD: {len(reasons)} reasons", file=sys.stderr)
+            for reason in reasons[:PRINTED_REASONS]:
+                print(f"- {reason}", file=sys.stderr)
+            if len(reasons) > PRINTED_REASONS:
+                print(f"- {len(reasons) - PRINTED_REASONS} more in {args.output}", file=sys.stderr)
+            return HOLD_EXIT
     except Refusal as error:
         print(f"test-lanes refusal: {error}", file=sys.stderr)
         return REFUSAL_EXIT

@@ -162,14 +162,14 @@ def test_both_profiles_retain_complete_contracts_and_exact_checkouts(tmp_path, p
         "merge_group": None, "push": {"branches": ["ergane-buildout", "main"]}}
     required = workflow["jobs"]["test"]
     assert required["if"] == "always()"
-    assert required["needs"] == ["route", "collect", "worker", "full"]
+    assert required["needs"] == ["route", "collect", "worker", "full", "boundary"]
     assert all(job["timeout-minutes"] <= 60 and not job.get("continue-on-error", False)
                for job in workflow["jobs"].values())
     assert all(not step.get("continue-on-error", False)
                for job in workflow["jobs"].values() for step in job["steps"])
     assert all(workflow["jobs"][name]["strategy"]["fail-fast"] is False
                for name in ("worker", "full"))
-    for name in ("collect", "worker", "full"):
+    for name in ("collect", "worker", "full", "boundary"):
         assert _step(workflow["jobs"][name], "checkout")["with"] == {
             "ref": "${{ github.sha }}", "fetch-depth": 0}
     for name in ("worker", "full"):
@@ -231,11 +231,11 @@ def test_rendered_boundaries_refuse_missing_failed_cancelled_and_skipped(profile
     command = _step(workflow["jobs"]["test"], "preflight")["run"]
     assert "prepare_activation dependencies" in command
     for event, route, required in (
-        ("push", "planning_checks", ["route", "collect", "full"]),
-        ("pull_request", "active", ["route", "collect", "worker"]),
-        ("merge_group", "active", ["route", "collect", "worker"]),
+        ("push", "planning_checks", ["route", "collect", "full", "boundary"]),
+        ("pull_request", "active", ["route", "collect", "worker", "boundary"]),
+        ("merge_group", "active", ["route", "collect", "worker", "boundary"]),
     ):
-        states = dict.fromkeys(("route", "collect", "worker", "full"), "skipped")
+        states = dict.fromkeys(("route", "collect", "worker", "full", "boundary"), "skipped")
         states.update(dict.fromkeys(required, "success"))
         def render(values):
             rendered = command.replace("${{ github.event_name }}", event)
@@ -244,12 +244,15 @@ def test_rendered_boundaries_refuse_missing_failed_cancelled_and_skipped(profile
                 rendered = rendered.replace("${{ needs." + name + ".result }}", value)
             return rendered
 
-        rendered = render(states)
-        assert subprocess.run(["bash", "-c", rendered], capture_output=True, text=True).returncode == 0
+        def exit_code(values):
+            # This suite itself runs on hosted re-runs, whose attempt number is not under test here.
+            return subprocess.run(["bash", "-c", render(values)], capture_output=True, text=True,
+                                  env=os.environ | {"GITHUB_RUN_ATTEMPT": "1"}).returncode
+
+        assert exit_code(states) == 0
         for name in required:
             for value in ("failure", "cancelled", "missing", "skipped"):
-                broken = render(states | {name: value})
-                assert subprocess.run(["bash", "-c", broken], capture_output=True, text=True).returncode != 0
+                assert exit_code(states | {name: value}) != 0
 
 
 def test_comparison_review_round_trips_and_binds_the_finite_cohort(tmp_path):
