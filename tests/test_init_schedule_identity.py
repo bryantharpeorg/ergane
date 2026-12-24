@@ -199,3 +199,40 @@ def test_the_refusal_names_the_way_out_only_when_the_owner_is_not_here(
     assert (f"`ergane repo forget {SLUG}`" in line) is not present, line
     assert ("then `ergane init`" in line) is not present, line
     assert floor.snapshot(SCHEDULE) == before
+
+
+def test_a_recorded_path_this_user_cannot_look_at_is_refused_like_any_other(
+    tmp_path: Path,
+    floor: FakeScheduleServer,
+    init: Init,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Another account's home directory is usually closed to this one.
+
+    Asking whether a path under it exists raises, which used to end `ergane init`
+    with an unexpected error. Not being able to look is not proof of a move, so
+    the commands that would take the schedule away are not offered.
+    """
+    repo = bare_repo(tmp_path, "widgets")
+    recorded = tmp_path / "someone-else" / "widgets"
+    seed(floor, desired_for(recorded, slug=SLUG))
+    before = floor.snapshot(SCHEDULE)
+    looked: list[Path] = []
+    real = Path.exists
+
+    def exists(path: Path, **kwargs: Any) -> bool:
+        if path == recorded:
+            looked.append(path)
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path, **kwargs)
+
+    monkeypatch.setattr(Path, "exists", exists)
+
+    result = init(repo, slug=SLUG)
+
+    assert result.code == EXIT_OK, result.stderr
+    assert looked
+    line = schedule_line(result.stdout)
+    assert line.startswith(f"schedule: failed {SCHEDULE} — refused"), line
+    assert "ergane repo forget" not in line, line
+    assert floor.snapshot(SCHEDULE) == before

@@ -337,7 +337,7 @@ async def _apply(desired: RoadmapSchedule) -> ScheduleStep:
     # not the local filesystem — a local-only check cannot see a stranger's repo.
     if live.target_repo != desired.target_repo:
         remedy = ""
-        if not Path(live.target_repo).exists():
+        if _is_missing_here(live.target_repo):
             # The disk decides only what is suggested. Whose schedule it is has
             # been settled above, and nothing here writes to it.
             slug = desired.schedule_id.removeprefix(SCHEDULE_ID_PREFIX)
@@ -363,6 +363,18 @@ async def _apply(desired: RoadmapSchedule) -> ScheduleStep:
     return ScheduleStep(
         UPDATED, desired.schedule_id, "reconciled to the manifest — " + "; ".join(moved)
     )
+
+
+def _is_missing_here(path: str) -> bool:
+    """Whether `path` is known not to exist on this host.
+
+    It was recorded by someone else and may be under a directory this user cannot
+    look into. That is not knowing, so it is not missing.
+    """
+    try:
+        return not Path(path).exists()
+    except OSError:
+        return False
 
 
 def read_schedule(schedule_id: str) -> RoadmapSchedule | None:
