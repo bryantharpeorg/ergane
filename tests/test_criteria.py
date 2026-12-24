@@ -226,6 +226,35 @@ def test_wrapped_functional_requirement_body_collapses_to_one_line() -> None:
     )
 
 
+def test_a_requirement_keeps_the_paragraphs_indented_under_it() -> None:
+    """Ending the bullet at a blank line hid the rest of the obligation (bug bash
+    2026-12-23): the judge is shown this body and nothing else of the requirement."""
+    first, second = parse_spec(
+        "- **FR-001**: The port SHALL be one module.\n"
+        "\n"
+        "  Every mount SHALL be reached through it:\n"
+        "\n"
+        "  - the simulator;\n"
+        "\n"
+        "- **FR-002**: The list MUST be sorted.\n"
+        "\n"
+        "Prose at the margin MUST stay out.\n"
+    )
+
+    assert first.body == (
+        "The port SHALL be one module. Every mount SHALL be reached through it: "
+        "- the simulator;"
+    )
+    assert second.body == "The list MUST be sorted."
+
+
+def test_an_obligation_only_quoted_in_a_fence_is_not_stated() -> None:
+    with pytest.raises(CriteriaParseError) as excinfo:
+        parse_spec("- **FR-001**: The port is one module.\n\n  ```text\n  It MUST.\n  ```\n")
+
+    assert excinfo.value.offender == "FR-001"
+
+
 def test_bold_bullets_that_are_not_requirements_are_ignored() -> None:
     """`- **Loan**:` (Key Entities) and `- **SC-001**:` (Success Criteria) are not
     requirement keys — only `FR-###` bullets are."""

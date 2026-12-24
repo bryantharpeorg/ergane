@@ -65,7 +65,9 @@ from factory.verify.models import CriteriaSet, Requirement, RequirementKind, Sce
 # grammar — 005's prompt assembly cuts a story's task slice out of `tasks.md`
 # with it (R9), and the WorkGraph deriver finds `## Work Graph` with it (R7).
 # One implementation of "what is a heading, and what is quoted text about one"
-# is what keeps those readers agreeing with this one.
+# is what keeps those readers agreeing with this one. `item_end` is public for the
+# same reason: prompt assembly quotes a requirement bullet to the builder, and it
+# has to stop where the judge's copy does.
 
 #: Any ATX header, at any level; the level decides where a story section ends.
 HEADER_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
@@ -158,8 +160,8 @@ def parse_spec(text: str) -> list[Requirement]:
 
         bullet = _FR_RE.match(lines[index])
         if bullet:
-            end = _bullet_end(lines, in_code, index)
-            requirement = _parse_functional(lines, index, end, bullet)
+            end = item_end(lines, index, len(lines))
+            requirement = _parse_functional(lines, in_code, index, end, bullet)
             _declare(requirements, declared_at, requirement, index + 1)
             index = end
             continue
@@ -272,9 +274,9 @@ def _parse_story(
 
     scenarios = [
         _parse_scenario(
-            key, position, item_start, lines[item_start:item_end], in_code[item_start:item_end]
+            key, position, item_start, lines[item_start:item_stop], in_code[item_start:item_stop]
         )
-        for position, (item_start, item_end) in enumerate(items, start=1)
+        for position, (item_start, item_stop) in enumerate(items, start=1)
     ]
     return Requirement(
         key=key,
@@ -344,29 +346,30 @@ def _collect_items(
             continue
         if not _ITEM_RE.match(lines[index]):
             break
-        item_end = _item_end(lines, index, end)
-        items.append((index, item_end))
-        index = item_end
+        stop = item_end(lines, index, end)
+        items.append((index, stop))
+        index = stop
     return items
 
 
-def _item_end(lines: Sequence[str], start: int, end: int) -> int:
+def item_end(lines: Sequence[str], start: int, end: int) -> int:
     """Where the item opened at `start` stops: past its last indented line.
 
-    An item holds everything indented under it, as Markdown reads it: bullets, a
-    second paragraph after a blank line, a fence. Ending it at the first blank
-    line dropped that paragraph from the criterion and, because the paragraph is
-    not an item, ended the list there too — so every later scenario was missing
-    from what the judge graded, and the story could pass without them.
+    An item, a scenario or a requirement bullet, holds everything indented under
+    it, as Markdown reads it: bullets, a second paragraph after a blank line, a
+    fence. Ending it at the first blank line dropped that paragraph from the
+    criterion and, because the paragraph is not an item, ended a scenario list
+    there too — so every later scenario was missing from what the judge graded,
+    and the story could pass without them.
     """
-    item_end = start + 1
+    stop = start + 1
     for index in range(start + 1, end):
         if not lines[index].strip():
             continue
         if not lines[index][:1].isspace():
             break
-        item_end = index + 1
-    return item_end
+        stop = index + 1
+    return stop
 
 
 @dataclass(frozen=True)
@@ -460,7 +463,7 @@ def _text_after_the_list(
     while number < end:
         item = None if in_code[number] else _ITEM_RE.match(lines[number])
         if item:
-            stop = _item_end(lines, number, end)
+            stop = item_end(lines, number, end)
             if carries_on is None:
                 carries_on = int(item.group(1)) == int(last.group(1)) + 1
             if carries_on or _STEP_RE.search("\n".join(lines[number:stop])):
@@ -527,27 +530,20 @@ def _parse_scenario(
     return Scenario(scenario_id=scenario_id, steps=steps, raw_text=raw_text)
 
 
-def _bullet_end(lines: Sequence[str], in_code: Sequence[bool], start: int) -> int:
-    end = start + 1
-    while (
-        end < len(lines)
-        and not in_code[end]
-        and lines[end].strip()
-        and lines[end][:1].isspace()
-    ):
-        end += 1
-    return end
-
-
 def _parse_functional(
-    lines: Sequence[str], start: int, end: int, bullet: re.Match[str]
+    lines: Sequence[str],
+    in_code: Sequence[bool],
+    start: int,
+    end: int,
+    bullet: re.Match[str],
 ) -> Requirement:
     key = bullet.group(1)
-    continuations = (line.strip() for line in lines[start + 1 : end])
-    body = " ".join(
-        part for part in [bullet.group(2).strip(), *continuations] if part
-    )
-    if not any(keyword in body for keyword in _OBLIGATION_KEYWORDS):
+    parts = [bullet.group(2).strip(), *(line.strip() for line in lines[start + 1 : end])]
+    body = " ".join(part for part in parts if part)
+    # The judge is shown a fence with the rest. An obligation quoted in one is not
+    # this requirement stating it.
+    stated = [part for part, fenced in zip(parts, in_code[start:end]) if not fenced]
+    if not any(keyword in part for part in stated for keyword in _OBLIGATION_KEYWORDS):
         raise CriteriaParseError(
             key,
             "functional requirement states no obligation (MUST or SHALL), so it "

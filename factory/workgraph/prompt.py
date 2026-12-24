@@ -54,7 +54,7 @@ from typing import Callable, Mapping, Sequence
 
 from factory.mergequeue.models import CheckFailure, ObservedOutcome, QueueOutcome
 from factory.usage.models import Termination
-from factory.verify.criteria import HEADER_RE, mask_fences, section_end
+from factory.verify.criteria import HEADER_RE, item_end, mask_fences, section_end
 from factory.verify.models import (
     DiffSizeRefusal,
     GateResult,
@@ -855,7 +855,7 @@ def _first_section(
 
 
 def _bullet(lines: Sequence[str], in_code: Sequence[bool], key: str) -> str | None:
-    """One `- **FR-###**: ...` bullet with its continuation lines, verbatim.
+    """One `- **FR-###**: ...` bullet with everything indented under it, verbatim.
 
     Verbatim rather than the criteria parser's normalized body: this text is
     quoted to the agent, and re-wrapping a requirement is the smallest possible
@@ -865,15 +865,7 @@ def _bullet(lines: Sequence[str], in_code: Sequence[bool], key: str) -> str | No
     for index, line in enumerate(lines):
         if in_code[index] or not opener.match(line):
             continue
-        end = index + 1
-        while (
-            end < len(lines)
-            and not in_code[end]
-            and lines[end].strip()
-            and lines[end][:1].isspace()
-        ):
-            end += 1
-        return "\n".join(lines[index:end]).rstrip()
+        return "\n".join(lines[index : item_end(lines, index, len(lines))]).rstrip()
     return None
 
 
