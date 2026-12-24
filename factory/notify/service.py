@@ -1251,10 +1251,12 @@ async def main() -> None:
     # Imported here rather than at module scope: this module *defines* the two
     # constants the resolver reads, so a module-scope import would be circular
     # (048-US4).
-    from factory.controlplane.resolve import resolve_temporal_target
+    from factory.controlplane.resolve import connect_kwargs, resolve_temporal_target
 
     target = resolve_temporal_target()
-    client = await Client.connect(target.address, namespace=target.namespace)
+    client = await Client.connect(
+        target.address, namespace=target.namespace, **connect_kwargs(target)
+    )
 
     await run_bridge(CallbackBridge(db_path=_store_path(), client=client), token)
 

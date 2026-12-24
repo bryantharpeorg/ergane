@@ -736,7 +736,10 @@ async def run_agent_attempt(context: AttemptContext) -> AdapterResult:
         if context.readiness_requirements is not None:
             info = activity.info() if activity.in_activity() else None
             try:
-                receipt = worker_readiness.check_builder_requirements(
+                # On a thread: one runner is checked by running its own CLI, and
+                # every other agent's heartbeat would wait for the answer.
+                receipt = await asyncio.to_thread(
+                    worker_readiness.check_builder_requirements,
                     context.readiness_requirements,
                     context,
                     owner_state=context.owner_admission,
@@ -1182,8 +1185,9 @@ async def read_worktree_diff(request: ReadWorktreeDiffInput) -> str:
         from factory.verify.git_evidence import _tree_or_commit
         import hashlib
         try:
-            check_complete_input(request.complete_input, request.review_binding,
-                worktree_path=request.worktree_path, runtime_root=factory_root())
+            await asyncio.to_thread(check_complete_input, request.complete_input,
+                request.review_binding, worktree_path=request.worktree_path,
+                runtime_root=factory_root())
             if request.review_binding.base_ref != request.base_ref or request.complete_evidence is None:
                 raise CompleteInputRefused("complete input diff read proof/base is absent or foreign")
             patch = await asyncio.to_thread(worktrees.diff, request.worktree_path,
@@ -1194,7 +1198,8 @@ async def read_worktree_diff(request: ReadWorktreeDiffInput) -> str:
                 or proof.binding != request.review_binding or proof.tested_revision != revision
                 or proof.candidate_sha256 != hashlib.sha256(patch.encode()).hexdigest()):
                 raise CompleteInputRefused("complete input candidate changed before diff read")
-            check_complete_input(request.complete_input, request.review_binding,
+            await asyncio.to_thread(check_complete_input,
+                request.complete_input, request.review_binding,
                 candidate={'tested_revision': revision, 'candidate_sha256': proof.candidate_sha256},
                 runtime_root=factory_root())
             return patch

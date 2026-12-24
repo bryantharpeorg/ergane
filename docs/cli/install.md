@@ -105,6 +105,20 @@ and needs its address and an existing namespace; `managed` has
 does not work without one of them: see
 [a Temporal server](../getting-started.md#a-temporal-server).
 
+An external server can also have two connection settings, and every command, the
+worker and the Telegram bridge use them:
+
+- `tls_enabled = true` connects over TLS.
+- `api_key_env` names the environment variable that holds the server's API key. A
+  key is always sent over TLS. When the variable is not set, a command refuses and
+  names it, and the worker does not start.
+
+Both belong to the declared `address`. When `TEMPORAL_ADDRESS` is set it names
+the server instead, and that connection uses neither of them, so a key is never
+sent to another server. `ergane install --verify` warns when that happens. Set the
+key's variable, and leave `TEMPORAL_ADDRESS` unset, in the worker's environment as
+well as in your shell.
+
 ## Agent runner and credential route
 
 The control-plane LLM mode is not an agent selector. Builder entries in the

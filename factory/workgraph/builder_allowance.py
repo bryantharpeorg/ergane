@@ -201,14 +201,21 @@ class AllowanceOwnerRequest:
     target_repo: str = ""
 
 
-def resolve_owner(root: Path, request: AllowanceOwnerRequest) -> CodexOwnerDeclaration:
-    """Bind the existing dedicated owner, without reading or bootstrapping auth."""
+def resolve_owner(root: Path, request: AllowanceOwnerRequest, *,
+                  allow_missing_manifest: bool = False) -> CodexOwnerDeclaration:
+    """Bind the declared dedicated owner, without reading or bootstrapping auth.
+
+    Only an admission writes the owner's manifest, and the first one comes after
+    dispatch. So dispatch permits a missing manifest and a launch does not.
+    """
     if len(set(request.policy_digests)) != 1:
         raise AllowanceRefused("one bounded epic must name one shared allowance")
     policy = read_allowance(root, request.policy_digests[0])["policy"]
     if not request.target_repo or str(Path(request.target_repo).resolve()) != policy["target_repo"]:
         raise AllowanceRefused("launch allowance target differs from dispatch")
-    return _resolve_declared_owner(Path(policy["owner_directory"]), policy["owner_id"], policy["host_id"])
+    return _resolve_declared_owner(Path(policy["owner_directory"]), policy["owner_id"],
+                                   policy["host_id"],
+                                   allow_missing_manifest=allow_missing_manifest)
 
 
 def _resolve_declared_owner(
@@ -221,6 +228,10 @@ def _resolve_declared_owner(
     source = Path(source_value)
     if not source.is_absolute() or str(source.resolve()) != str(source):
         raise AllowanceRefused("dedicated source must be an absolute canonical path")
+    # Before the manifest is looked for: a policy states these separately from the
+    # directory, and without a manifest nothing else could disagree with it.
+    if owner.name != owner_id or owner.parent.name != host_id:
+        raise AllowanceRefused("dedicated owner directory names another owner or host")
     for directory in (owner, owner.parent, owner.parent.parent):
         if allow_missing_manifest and not directory.exists() and not directory.is_symlink():
             continue
@@ -232,8 +243,7 @@ def _resolve_declared_owner(
             operator_uid=os.getuid(), generation=1)
     manifest = _read(manifest_path)
     root_stat = owner.parent.parent.stat()
-    if (owner.name != owner_id or owner.parent.name != host_id
-        or manifest.get("owner_id") != owner_id
+    if (manifest.get("owner_id") != owner_id
         or manifest.get("host_id") != host_id
         or manifest.get("source_identity") != hashlib.sha256(str(source).encode()).hexdigest()
         or manifest.get("root_device") != root_stat.st_dev
@@ -250,7 +260,7 @@ async def resolve_allowance_owner(request: AllowanceOwnerRequest) -> CodexOwnerD
     """Both CLI and roadmap reach the same worker-local owner resolution."""
     from factory.activities.agent_activities import factory_root
     try:
-        return resolve_owner(factory_root(), request)
+        return resolve_owner(factory_root(), request, allow_missing_manifest=True)
     except (OSError, ValueError, TypeError, RecursionError) as error:
         raise ApplicationError("bounded builder owner resolution refused",
                                type="GRAPH_INVALID", non_retryable=True) from error

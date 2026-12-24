@@ -1596,8 +1596,10 @@ class SharedAttemptPolicy:
             credential_source = stage.source
 
         # US1: capture the target repository's tracked-file state before the agent runs.
+        # On a thread, here and at the end: it is git over the whole target, and the
+        # other agents' heartbeats wait for the same loop.
         if target_repo is not None:
-            capture_start(Path(factory_root), target_repo, context)
+            await asyncio.to_thread(capture_start, Path(factory_root), target_repo, context)
 
         _preserve_previous_stdout(archive, context)
         ferry = _open_ferry(archive, context)
@@ -1606,7 +1608,8 @@ class SharedAttemptPolicy:
             context, worktree, target_repo, env, archive, ferry
         ) as invocation:
             _scratch_state["invocation"] = invocation
-            backend = self._resolve_backend(worktree, target_repo)
+            # On a thread: a declared Codex is asked for its version, with a 30 s limit.
+            backend = await asyncio.to_thread(self._resolve_backend, worktree, target_repo)
             if context.launch_allowance is not None:
                 from factory.workgraph.builder_allowance import AllowanceRefused, reserve_launch
                 try:
@@ -1692,7 +1695,7 @@ class SharedAttemptPolicy:
                 self._archive_plain_final(env, archive)
                 self._finish_raw_files(context, archive)
                 if target_repo is not None:
-                    compare_and_report(Path(factory_root), target_repo, context)
+                    await asyncio.to_thread(compare_and_report, Path(factory_root), target_repo, context)
                 raise
             finally:
                 if feeder is not None:
@@ -1724,7 +1727,7 @@ class SharedAttemptPolicy:
         self._archive_plain_final(env, archive)
         self._finish_raw_files(context, archive)
         if target_repo is not None:
-            compare_and_report(Path(factory_root), target_repo, context)
+            await asyncio.to_thread(compare_and_report, Path(factory_root), target_repo, context)
         return AdapterResult(
             termination=termination,
             transcript_path=str(archive),

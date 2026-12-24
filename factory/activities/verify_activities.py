@@ -751,8 +751,8 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
             proof = request.complete_evidence
             if proof is None or proof.grant_digest != request.complete_input.digest:
                 raise CompleteInputRefused("complete input output proof is absent or foreign")
-            grant = check_complete_input(request.complete_input, request.review_binding,
-                runtime_root=resolve_factory_root()[0])
+            grant = await asyncio.to_thread(check_complete_input, request.complete_input,
+                request.review_binding, runtime_root=resolve_factory_root()[0])
             if (proof.binding != request.review_binding
                 or request.target != grant.target_repo
                 or request.candidate_fingerprint != proof.candidate_sha256
@@ -767,7 +767,8 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
                 or request.invocation_id != proof.binding.scoring_invocation):
                 raise CompleteInputRefused("complete input independent provider/invocation differs")
             judge.complete_review_preflight(request.criteria, request.diff_text, grant, request.gate_results)
-            check_complete_input(request.complete_input, request.review_binding,
+            await asyncio.to_thread(check_complete_input,
+                request.complete_input, request.review_binding,
                 candidate={'tested_revision': proof.tested_revision, 'candidate_sha256': proof.candidate_sha256},
                 invocation=f'{request.invocation_id}:{request.judge_attempt}', runtime_root=resolve_factory_root()[0],
                 review=asdict(proof))
@@ -1333,8 +1334,11 @@ async def capture_attempt_evidence(
     The journal row holds every changed file. What comes back names only the first
     of them (`evidence_bounds`), because the caller uses the revisions and a list
     of thousands is a result Temporal refuses.
+
+    On a thread: it runs git over the whole change.
     """
-    evidence = capture_git_evidence(
+    evidence = await asyncio.to_thread(
+        capture_git_evidence,
         request.worktree_path,
         base_ref=request.base_ref,
         attempted_ref=request.attempted_ref,
@@ -1373,6 +1377,11 @@ async def record_verification(
     """
     _require_attribution(request.result)
     _require_provenance_when_external(request.result)
+    return await asyncio.to_thread(_record_verification, request)
+
+
+def _record_verification(request: RecordVerificationInput) -> RecordedVerification:
+    """The blocking half: git for the drift, then the store."""
     result = _with_drift(
         request.result, request.criteria_source_path,
         request.worktree_path, request.dispatched_spec_dir,

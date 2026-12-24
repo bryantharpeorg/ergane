@@ -396,7 +396,9 @@ move only on an explicit operator act, a fresh `ergane build start` against a
 re-derived graph. Its dependents stay blocked throughout, which is the intended
 safety and the reason the skip is tolerable.
 
-`TEMPORAL_ADDRESS` / `TEMPORAL_NAMESPACE` are honored throughout. Temporal's Web UI
+`TEMPORAL_ADDRESS` / `TEMPORAL_NAMESPACE` are honored throughout. A `tls_enabled` or
+`api_key_env` declared beside the config's address reaches every connection to that
+address, through `connect_kwargs` in `factory/controlplane/resolve.py`. Temporal's Web UI
 remains the dashboard for anything deeper.
 
 ## 4. Personas (`personas.yaml`)

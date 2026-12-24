@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import closing
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -39,7 +40,14 @@ class FinalizeObservabilityOutput:
 async def finalize_observability_bundle(
     request: FinalizeObservabilityInput,
 ) -> FinalizeObservabilityOutput:
-    """Join durable evidence into one export; absent evidence remains explicit."""
+    """Join durable evidence into one export; absent evidence remains explicit.
+
+    On a thread: it reads three stores and writes every file of the bundle.
+    """
+    return await asyncio.to_thread(_finalize_bundle, request)
+
+
+def _finalize_bundle(request: FinalizeObservabilityInput) -> FinalizeObservabilityOutput:
     root = factory_root()
     nodes = _enrich_nodes(root, request.bundle)
     result = write_bundle(root, replace(request.bundle, nodes=nodes))

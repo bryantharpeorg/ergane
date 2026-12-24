@@ -39,6 +39,8 @@ from factory.controlplane.config import ControlPlaneConfig
 from factory.controlplane.failure import describe_failure
 from factory.controlplane.resolve import (
     ControlPlaneResolutionError,
+    TemporalTarget,
+    connect_kwargs,
     llm_gateway_for,
     temporal_target_for,
 )
@@ -138,6 +140,8 @@ class TemporalSnapshot:
     namespace: str
     namespace_exists: bool
     detail: str
+    #: What the config declares that this connection did not use, or empty.
+    unused: str = ""
 
 
 @dataclass(frozen=True)
@@ -259,7 +263,9 @@ async def _temporal_client_factory(config: ControlPlaneConfig.Temporal) -> Any:
     from temporalio.client import Client
 
     target = temporal_target_for(config, source=_DECLARED_SOURCE)
-    return await Client.connect(target.address, namespace=target.namespace)
+    return await Client.connect(
+        target.address, namespace=target.namespace, **connect_kwargs(target)
+    )
 
 
 async def _describe_temporal_namespace(
@@ -942,6 +948,33 @@ def _whose_temporal_server(mode: str) -> str:
     )
 
 
+def _unused_temporal_settings(
+    declared: ControlPlaneConfig.Temporal, target: TemporalTarget
+) -> str:
+    """Say which declared connection settings `TEMPORAL_ADDRESS` leaves unused.
+
+    They belong to the declared server, so they are not applied to another one.
+    Nothing else on such a host can report it: with both variables exported the
+    resolver never opens the config, so the worker does not know they are there.
+    """
+    settings = [
+        f"`temporal.{name}`"
+        for name, value in (
+            ("tls_enabled", declared.tls_enabled),
+            ("api_key_env", declared.api_key_env),
+        )
+        if value
+    ]
+    if not settings or target.tls or target.api_key is not None:
+        return ""
+    return (
+        f"{target.address_source} names this server, so {' and '.join(settings)} in "
+        f"{_DECLARED_SOURCE} did not apply: a command or worker that has "
+        f"{target.address_source} set connects without TLS or a key. Unset it there "
+        "to use the declared server and its settings"
+    )
+
+
 class TemporalProbe:
     """Dials Temporal and confirms the configured namespace exists.
 
@@ -965,14 +998,22 @@ class TemporalProbe:
     name = "temporal"
 
     async def gather(self, config: ControlPlaneConfig) -> TemporalSnapshot:
-        from temporalio.service import RPCError, RPCStatusCode
-
         # Resolved once, and the same resolution the connect below is built
         # from, so the address this finding names is the one it dialed (SC-006).
         # Managed mode declares neither half — the parser returns on the mode
         # alone — so both come from the resolver's defaults, which are the
         # address and namespace the generated unit starts the server on.
         target = temporal_target_for(config.temporal, source=_DECLARED_SOURCE)
+        return replace(
+            await self._ask(config, target),
+            unused=_unused_temporal_settings(config.temporal, target),
+        )
+
+    async def _ask(
+        self, config: ControlPlaneConfig, target: TemporalTarget
+    ) -> TemporalSnapshot:
+        from temporalio.service import RPCError, RPCStatusCode
+
         address, namespace = target.address, target.namespace
         timeout = config.temporal.timeout_s
         whose = _whose_temporal_server(config.temporal.mode)
@@ -1011,6 +1052,14 @@ class TemporalProbe:
                 namespace_exists=False,
                 detail=f"Temporal at {address} could not confirm namespace `{namespace}`: {describe_failure(exc)}{whose}",
             )
+        except ControlPlaneResolutionError as exc:
+            # The declared key's variable is unset, so nothing was dialed.
+            return TemporalSnapshot(
+                address=address,
+                namespace=namespace,
+                namespace_exists=False,
+                detail=f"Temporal at {address} was not contacted: {exc}",
+            )
         except Exception as exc:
             return TemporalSnapshot(
                 address=address,
@@ -1027,10 +1076,21 @@ class TemporalProbe:
         )
 
     def evaluate(self, snapshot: TemporalSnapshot) -> Finding:
+        if not snapshot.unused:
+            return Finding(
+                check="temporal",
+                passed=snapshot.namespace_exists,
+                detail=snapshot.detail,
+            )
+        # The environment is allowed to win, so a server that answered is a
+        # warning. One that did not is still a failure, and this may be why.
         return Finding(
             check="temporal",
-            passed=snapshot.namespace_exists,
-            detail=snapshot.detail,
+            passed=False,
+            detail=f"{snapshot.detail}. {snapshot.unused}",
+            severity=(
+                Severity.WARNING if snapshot.namespace_exists else Severity.ERROR
+            ),
         )
 
 

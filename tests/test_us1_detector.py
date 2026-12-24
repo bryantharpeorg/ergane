@@ -29,6 +29,7 @@ from factory.activities.agent_activities import run_agent_attempt
 from factory.doctor.models import Finding, Severity, Status
 from factory.doctor.store import connect, get_finding
 from factory.usage.models import Termination
+from factory.workgraph import adapter as adapter_module
 from factory.workgraph import detector
 from factory.workgraph.adapter import STDOUT_LOG_NAME, home_path, transcript_dir
 from factory.workgraph.models import AdapterResult, AttemptContext
@@ -371,6 +372,40 @@ async def test_operator_work_is_reported_and_untouched(
     assert target_file.read_text(encoding="utf-8") == original
     assert git(repo, "stash", "list") == ""
     assert git(repo, "rev-parse", "HEAD").strip() == head_before
+
+
+async def test_the_detector_leaves_the_event_loop_free(
+    env: ActivityEnvironment,
+    context: Callable[..., AttemptContext],
+    factory_root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It reads the whole target with git, which has no time limit here.
+
+    Every other agent's heartbeat waits for the same loop, so both reads run on a
+    thread. Each one here goes on only once the loop has run something for it.
+    """
+    loop = asyncio.get_running_loop()
+    free: list[str] = []
+
+    def once_the_loop_answers(name: str, read: Callable[..., Any]) -> Callable[..., Any]:
+        def waiting(*args: Any) -> Any:
+            asyncio.run_coroutine_threadsafe(asyncio.sleep(0), loop).result(5)
+            free.append(name)
+            return read(*args)
+
+        return waiting
+
+    for name in ("capture_start", "compare_and_report"):
+        monkeypatch.setattr(
+            adapter_module, name, once_the_loop_answers(name, getattr(detector, name))
+        )
+    write_control(home_path(factory_root, EPIC, NODE), exit_code=0, stdout="working")
+
+    result = await env.run(run_agent_attempt, context())
+
+    assert result.termination == Termination.COMPLETED
+    assert free == ["capture_start", "compare_and_report"]
 
 
 # --- T004: the detector runs on all four termination paths ---

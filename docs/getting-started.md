@@ -63,7 +63,9 @@ control-plane config says whose server that is, and there are two answers:
 
 - **`external`** — you already run one. Declare its `address` and a `namespace`
   that already exists on it; both are required, and Ergane does not create the
-  namespace for you.
+  namespace for you. A server that needs TLS or an API key takes `tls_enabled` and
+  `api_key_env` too: see
+  [which Temporal server](cli/install.md#which-temporal-server).
 - **`managed`** — Ergane runs one for you, on this host. It needs a systemd user
   session. You declare the mode and nothing else: `ergane worker install` writes
   and starts `ergane-temporal.service`, a local development server on

@@ -173,6 +173,9 @@ class ControlPlaneConfig:
         mode: str
         address: str | None = None
         namespace: str | None = None
+        #: Both belong to `address`: `resolve.connect_kwargs` hands them to every
+        #: connection made to it, and to none that `TEMPORAL_ADDRESS` redirects.
+        #: A key is always sent over TLS, so `tls_enabled` matters without one.
         api_key_env: str | None = None
         tls_enabled: bool = False
         timeout_s: int = 5

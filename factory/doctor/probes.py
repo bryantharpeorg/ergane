@@ -735,7 +735,11 @@ class RoadmapWedgeProbe:
         from temporalio.client import Client
         from temporalio.service import RPCError, RPCStatusCode
 
-        from factory.controlplane.resolve import resolve_temporal_target
+        from factory.controlplane.resolve import (
+            ControlPlaneResolutionError,
+            connect_kwargs,
+            resolve_temporal_target,
+        )
         from factory.roadmap.discovery import resolve_roadmap, workflow_task_is_failing
 
         specs_root = os.environ.get("ERGANE_SPECS_ROOT", DEFAULT_SPECS_ROOT)
@@ -743,8 +747,10 @@ class RoadmapWedgeProbe:
         address, namespace = target.address, target.namespace
 
         try:
-            client = await Client.connect(address, namespace=namespace)
-        except (RPCError, RuntimeError, OSError) as exc:
+            client = await Client.connect(
+                address, namespace=namespace, **connect_kwargs(target)
+            )
+        except (ControlPlaneResolutionError, RPCError, RuntimeError, OSError) as exc:
             raise ServiceNotAnswering(
                 "temporal", reason=f"cannot connect to {address}: {exc}"
             ) from exc
@@ -836,13 +842,19 @@ class EpicWedgeProbe:
         )
         from temporalio.service import RPCError, RPCStatusCode
 
-        from factory.controlplane.resolve import resolve_temporal_target
+        from factory.controlplane.resolve import (
+            ControlPlaneResolutionError,
+            connect_kwargs,
+            resolve_temporal_target,
+        )
         from factory.roadmap.discovery import workflow_task_is_failing
 
         target = resolve_temporal_target()
         try:
-            client = await Client.connect(target.address, namespace=target.namespace)
-        except (RPCError, RuntimeError, OSError) as exc:
+            client = await Client.connect(
+                target.address, namespace=target.namespace, **connect_kwargs(target)
+            )
+        except (ControlPlaneResolutionError, RPCError, RuntimeError, OSError) as exc:
             raise ServiceNotAnswering(
                 "temporal", reason=f"cannot connect to {target.address}: {exc}"
             ) from exc
@@ -927,14 +939,20 @@ async def _closed_epics_from_temporal(candidate_epics: set[str]) -> set[str]:
     # 048-US4: was `os.environ.get("TEMPORAL_ADDRESS", "localhost:7233")` — the
     # contract spelled by hand, agreeing with `factory/notify/service.py`'s
     # constants by luck rather than by reference.
-    from factory.controlplane.resolve import resolve_temporal_target
+    from factory.controlplane.resolve import (
+        ControlPlaneResolutionError,
+        connect_kwargs,
+        resolve_temporal_target,
+    )
 
     target = resolve_temporal_target()
     address, namespace = target.address, target.namespace
 
     try:
-        client = await Client.connect(address, namespace=namespace)
-    except (RPCError, RuntimeError, OSError) as exc:
+        client = await Client.connect(
+            address, namespace=namespace, **connect_kwargs(target)
+        )
+    except (ControlPlaneResolutionError, RPCError, RuntimeError, OSError) as exc:
         raise ServiceNotAnswering(
             "temporal", reason=f"cannot connect to {address}: {exc}"
         ) from exc

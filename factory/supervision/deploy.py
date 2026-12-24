@@ -923,9 +923,9 @@ class TemporalDeployments:
         from factory.versioning import DEPLOYMENT_NAME
 
         self._name = DEPLOYMENT_NAME if deployment_name is None else deployment_name
-        target = resolve_temporal_target()
-        self._address = target.address
-        self._namespace = target.namespace
+        self._target = resolve_temporal_target()
+        self._address = self._target.address
+        self._namespace = self._target.namespace
 
     def snapshot(self) -> DeploymentSnapshot:
         return self._call(self._describe)
@@ -950,16 +950,30 @@ class TemporalDeployments:
         from temporalio.client import Client
         from temporalio.service import RPCError
 
+        from factory.controlplane.resolve import (
+            ControlPlaneResolutionError,
+            connect_kwargs,
+        )
+
         async def asked():  # type: ignore[no-untyped-def]
             try:
-                client = await Client.connect(self._address, namespace=self._namespace)
+                client = await Client.connect(
+                    self._address,
+                    namespace=self._namespace,
+                    **connect_kwargs(self._target),
+                )
                 return await question(client)
             except ReapRefused:
                 # A reached server saying no. It is a `RuntimeError`, so without
                 # this it would be reported as a server that could not be
                 # reached — and the sweep would call a refusal an outage.
                 raise
-            except (RPCError, RuntimeError, OSError) as error:
+            except (
+                ControlPlaneResolutionError,
+                RPCError,
+                RuntimeError,
+                OSError,
+            ) as error:
                 # temporalio raises a bare RuntimeError on a dead port, hence the
                 # base class. Caught *inside* the coroutine so `asyncio.run`'s
                 # own RuntimeError — a caller already holding a loop — reports

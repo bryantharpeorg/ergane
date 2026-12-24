@@ -16,7 +16,11 @@ from typing import Any, Awaitable, Callable
 from temporalio.client import Client
 from temporalio.service import RPCError
 
-from factory.controlplane.resolve import resolve_temporal_target
+from factory.controlplane.resolve import (
+    ControlPlaneResolutionError,
+    connect_kwargs,
+    resolve_temporal_target,
+)
 from factory.usage.litellm_client import LiteLLMClient
 from factory.cli.errors import EXIT_TRANSPORT, OperatorError
 
@@ -51,7 +55,11 @@ async def _open_client() -> Client:
     target = resolve_temporal_target()
     address, namespace = target.address, target.namespace
     try:
-        return await Client.connect(address, namespace=namespace)
+        security = connect_kwargs(target)
+    except ControlPlaneResolutionError as error:
+        raise OperatorError(str(error)) from error
+    try:
+        return await Client.connect(address, namespace=namespace, **security)
     except (RPCError, RuntimeError, OSError) as error:
         raise OperatorError(
             f"cannot reach Temporal at {address} (namespace '{namespace}'): {error}",

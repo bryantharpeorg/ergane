@@ -29,7 +29,11 @@ from factory.cli.landing import (
     landing_overrides_from_args,
 )
 from factory.config import ConfigError, Persona, WriteScope, load_personas, with_target_personas
-from factory.controlplane.resolve import resolve_temporal_target
+from factory.controlplane.resolve import (
+    ControlPlaneResolutionError,
+    connect_kwargs,
+    resolve_temporal_target,
+)
 from factory.mergequeue.forge import resolve_forge_for_repo
 from factory.mergequeue.models import LandingConfig
 from factory.supervision.engine_identity import loopback_gateway
@@ -1149,7 +1153,11 @@ async def _connect() -> Client:
     target = resolve_temporal_target()
     address, namespace = target.address, target.namespace
     try:
-        return await Client.connect(address, namespace=namespace)
+        security = connect_kwargs(target)
+    except ControlPlaneResolutionError as error:
+        raise _OperatorError(str(error)) from error
+    try:
+        return await Client.connect(address, namespace=namespace, **security)
     except (RPCError, RuntimeError, OSError) as error:
         # The address is in the message because the commonest cause is a dev
         # server that is not up or an operator on the wrong host, and the fix

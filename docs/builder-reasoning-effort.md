@@ -71,6 +71,10 @@ the existing owner on the worker after freezing their registry, so direct CLI
 and roadmap dispatch use the same declaration. The worker must explicitly name
 both `ERGANE_CODEX_BOOTSTRAP_SOURCE` and `ERGANE_CODEX_OWNER_PATH`; source identity,
 host, owner, root inode and private permissions must match its existing manifest.
+On a host where no attempt has been admitted yet there is no manifest: dispatch
+accepts that as generation 1, the first admission writes the manifest, and a
+launch still needs it. The `owner_id` and `host_id` in the policy must be the last
+two names in `owner_directory` either way.
 This read does not initialize an owner or read authentication bytes. A conflicting
 supplied epic declaration refuses. The ordinary/recovery attempt carries the
 exact redacted lease, not merely a claim that somebody holds the account.
