@@ -53,6 +53,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Callable, Protocol, Sequence
 
+from factory.git_safety import safe_git_env
 from factory.mergequeue.models import CheckFailure, PrSnapshot, QueueEvent, _EXECUTION_CONCLUSIONS
 from factory.verify.gates import scrubbed_env
 
@@ -562,11 +563,22 @@ class GhClient:
         `isInOrganization` is added here (US2, FR-008) so the wiring precondition
         can decide merge-queue eligibility from owner type and visibility together
         without a second `gh` invocation.
+
+        This is the first command that resolves the remote, so it is where a
+        remote `gh` cannot resolve is refused, with what to do about it.
         """
-        payload = self._run_json(
-            "repo", "view", "--json",
-            "nameWithOwner,visibility,isInOrganization,defaultBranchRef"
-        )
+        try:
+            payload = self._run_json(
+                "repo", "view", "--json",
+                "nameWithOwner,visibility,isInOrganization,defaultBranchRef"
+            )
+        except GhError as error:
+            remedy = "" if error.unanswered else _remote_remedy(self._repo)
+            if error.kind != GH_REFUSED or not remedy:
+                raise
+            raise GhError(
+                error.kind, f"{error}\n{remedy}", f"{error.stderr_tail.rstrip()}\n{remedy}"
+            ) from error
         if not isinstance(payload, dict):
             raise GhError(
                 GH_REFUSED, "gh repo view returned an unexpected JSON shape"
@@ -1140,6 +1152,51 @@ def _json_body(payload: dict[str, Any]):
             os.unlink(handle.name)
         except OSError:
             pass
+
+
+#: The names `gh` knows this forge by in a remote, with nothing configured.
+_GITHUB_HOSTS = frozenset({"github.com", "www.github.com", "ssh.github.com"})
+
+#: The host of a remote URL, in either form git takes: `scheme://[user@]host/`
+#: or `[user@]host:path`. A local path has neither.
+_REMOTE_HOST_RE = re.compile(r"^(?:[\w+.-]+://(?:[^/]*@)?([^/:]+)|(?:[^/:]*@)?([^/:]+):)")
+
+
+def _remote_remedy(repo: str) -> str:
+    """How to make `repo`'s remote readable to `gh`, or `""` when it already is.
+
+    Decided from the remotes as git holds them, before any rewrite, because that
+    is what `gh` reads. Only the host is quoted: a remote URL can carry a
+    credential.
+    """
+    try:
+        listed = subprocess.run(
+            ["git", "-C", repo, "config", "--local", "-z",
+             "--get-regexp", r"^remote\..*\.url$"],
+            capture_output=True,
+            text=True,
+            env=scrubbed_env() | {"GIT_TERMINAL_PROMPT": "0"} | safe_git_env(),
+            timeout=_CAPABILITY_TIMEOUT_S,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    hosts: dict[str, str] = {}
+    for entry in listed.stdout.split("\0"):
+        key, _, url = entry.partition("\n")
+        found = _REMOTE_HOST_RE.match(url)
+        if found is not None:
+            name = key.removeprefix("remote.").removesuffix(".url")
+            hosts[name] = (found[1] or found[2]).lower()
+    if not hosts or _GITHUB_HOSTS & set(hosts.values()):
+        return ""
+    remote = "origin" if "origin" in hosts else next(iter(hosts))
+    return (
+        f"`{remote}` names the host `{hosts[remote]}`. gh reads .git/config itself: it "
+        "ignores url.insteadOf, and it resolves an SSH host alias only through a "
+        "readable ~/.ssh/config, which the engine container does not have. If that "
+        f"host is an alias for github.com, run: git remote set-url {remote} "
+        "https://github.com/<owner>/<repo>.git"
+    )
 
 
 def _entries(payload: Any, key: str) -> list[dict[str, Any]]:
