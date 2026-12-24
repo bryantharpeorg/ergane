@@ -55,6 +55,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import resource
 import subprocess
 from dataclasses import dataclass, replace
 from datetime import timedelta
@@ -97,6 +98,13 @@ from factory.supervision.worker_readiness import (
 from factory.workgraph import antigravity_lease, builder_allowance, codex_credential
 
 logger = logging.getLogger(__name__)
+
+#: Open files this process, and so every gate and agent it starts, may hold.
+#: systemd starts a user service at a soft limit of 1,024. On 2026-10-14 a gate
+#: ran out at that limit after one Temporal test server failed to start, and 429
+#: tests errored behind it, while the builder's own run had 524,288 and passed.
+#: The Operator chose this figure on 2026-10-15.
+OPEN_FILES = 65536
 
 #: The factory's four workflow types (D-002 for the epic; 009 adds the roadmap;
 #: 041-US2 the escalation, US3 its `QuestionWorkflow` sibling).
@@ -413,8 +421,20 @@ class _WorkerRevisionInterceptor(Interceptor):
         return _Inbound
 
 
+def raise_open_files_limit() -> None:
+    """Raise the soft open-files limit to `OPEN_FILES`, or to a lower hard limit.
+
+    Here and not in the unit file, so that it reaches a worker however it was
+    started, and needs a deploy rather than a reinstall. A higher limit is kept.
+    """
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if soft < min(hard, OPEN_FILES):
+        resource.setrlimit(resource.RLIMIT_NOFILE, (min(hard, OPEN_FILES), hard))
+
+
 async def main() -> None:
     """Connect, register, and poll `workgraph` until interrupted."""
+    raise_open_files_limit()
     # 048-US4: the environment still wins, so a host exporting TEMPORAL_ADDRESS
     # — this one, via scripts/ergane-env.sh — polls exactly the server it did
     # before. What changed is that a host which only *declared* an address now

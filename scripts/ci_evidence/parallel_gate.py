@@ -35,10 +35,11 @@ SCHEMA = "ergane.parallel-gate/1"
 #: stops within seconds of the edit instead of 20 minutes later.
 SOURCE_RECHECK_S = 10.0
 #: Open files each worker may hold. systemd's default soft limit is 1,024, which
-#: a factory worker's gates inherit, while a builder runs at 524,288: on
+#: a factory worker's gates inherited, while a builder runs at 524,288: on
 #: 2026-10-14 a gate worker ran out after one Temporal test server failed to
 #: start, and 429 tests errored behind it, where the builder's own gate could
-#: not. The Operator chose this figure on 2026-10-15.
+#: not. The Operator chose this figure on 2026-10-15. `factory/worker.py` now
+#: raises its own limit too; this covers a gate that something else started.
 OPEN_FILES = 65536
 
 

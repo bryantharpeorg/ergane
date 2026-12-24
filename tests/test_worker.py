@@ -42,8 +42,11 @@ import ast
 import asyncio
 import importlib
 import inspect
+import os
+import resource
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import AsyncIterator
 
 import pytest
@@ -54,6 +57,7 @@ import factory.worker as worker_module
 from factory.escalation import workflow as escalation_workflow_module
 from factory.escalation.workflow import EscalationWorkflow
 from factory.roadmap import workflow as roadmap_workflow_module
+from factory.verify.gates import GateInvocation, SubprocessGateExecutor
 from factory.workgraph import workflow as workflow_module
 from factory.workgraph.workflow import TASK_QUEUE, EpicWorkflow
 
@@ -340,6 +344,29 @@ def test_importing_the_worker_connects_to_nothing() -> None:
         and name in ("TEMPORAL_ADDRESS_ENV", "TEMPORAL_NAMESPACE_ENV")
         for module, name in imported
     )
+
+
+@pytest.mark.parametrize("inherited", ["systemd-default", "already-high"])
+async def test_a_gate_the_worker_starts_never_has_a_low_open_files_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inherited: str
+) -> None:
+    """A gate inherits its worker's limits, and a user service starts at 1,024."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    given = min(hard, 1024) if inherited == "systemd-default" else hard
+
+    async def connect(*_: object, **__: object) -> None:
+        command = "ulimit -Sn; ulimit -Hn"
+        gate = GateInvocation("limits", command, tmp_path, 30, {"PATH": os.environ["PATH"]})
+        raise ConnectionError(SubprocessGateExecutor().run(gate).output)
+
+    monkeypatch.setattr(worker_module, "Client", SimpleNamespace(connect=connect))
+    resource.setrlimit(resource.RLIMIT_NOFILE, (given, hard))
+    try:
+        with pytest.raises(ConnectionError) as seen:
+            await worker_module.main()
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+    assert str(seen.value).split() == [str(max(given, min(hard, 65536))), str(hard)]
 
 
 # --- and Temporal's own opinion of it -----------------------------------------
