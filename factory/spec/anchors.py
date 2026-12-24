@@ -611,7 +611,14 @@ def _check_landing_reachability(
     def only_here(cited: str) -> str | None:
         """The path git would use, when the file is in this checkout and not on `ref`."""
         path = _repo_path(target, cited)
-        if path is None or path in landed or not (target / path).is_file():
+        if path is None or path in landed:
+            return None
+        try:
+            if not (target / path).is_file():
+                return None
+        except OSError:
+            # A directory this user cannot enter, or a name no file could have.
+            # Nothing can be said about it, as for any file these layers cannot read.
             return None
         # Git lists a symlink or a submodule as one entry and nothing beneath it.
         parents = {str(parent) for parent in PurePosixPath(path).parents}

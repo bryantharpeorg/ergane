@@ -236,6 +236,41 @@ def test_a_file_git_ignores_was_never_going_to_land(clone: Path) -> None:
     assert [severity for severity, _ in _found(_validate(clone, spec_dir))] == ["refusal"]
 
 
+def test_a_path_that_cannot_be_looked_at_is_left_unanswered(clone: Path) -> None:
+    """A container's data directory is often closed to the user who validates.
+
+    The file may be there or not, so nothing is said about it, and the files the
+    layer can see are still answered for.
+    """
+    _unlanded(clone)
+    closed = clone / "data" / "postgres"
+    _write(clone, "data/postgres/postgresql.conf", "port = 5432\n")
+    spec_dir = _trio(
+        clone,
+        plan="Settings live in `data/postgres/postgresql.conf`. Extend `pkg/registration.py`.",
+    )
+    closed.chmod(0)
+    try:
+        if os.access(closed, os.X_OK):
+            pytest.skip("this user can enter any directory")
+        report = _validate(clone, spec_dir)
+    finally:
+        closed.chmod(0o755)
+
+    ((_, message),) = _found(report)
+    assert "`pkg/registration.py`" in message and "postgresql.conf" not in message
+    assert LAYER in report.checked
+
+
+def test_a_name_too_long_to_be_a_file_is_left_unanswered(clone: Path) -> None:
+    spec_dir = _trio(clone, plan=f"The generated name is `{'x' * 300}.py`, in `pkg/landed.py`.")
+
+    report = _validate(clone, spec_dir)
+
+    assert _found(report) == []
+    assert report.verdict == "pass"
+
+
 def test_a_landed_file_is_silent_and_so_are_paths_that_are_not_the_targets(clone: Path) -> None:
     """The control, beside the paths this question does not apply to.
 
