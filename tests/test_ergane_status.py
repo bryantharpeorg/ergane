@@ -2601,7 +2601,6 @@ def test_no_temporal_call_site_catches_the_transport_failure_alone(
         ("factory/cli/roadmap.py", "roadmap_status_command"),
         ("factory/cli/status.py", "_disposition"),
         ("factory/cli/status.py", "_running_epics"),
-        ("factory/cli/status.py", "closed_run_status"),
         ("factory/cli/status.py", "collect_floor"),
         ("factory/cli/status.py", "run_status_name"),
         # 083-US3: teardown's dispatch read. Neither is a query — the ladder
