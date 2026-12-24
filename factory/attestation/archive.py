@@ -28,7 +28,11 @@ from factory.attestation.journal import (
     read_receipt_store,
     read_scoring_evaluations,
 )
-from factory.attestation.attachments import read_attachment_content, read_attachment_events
+from factory.attestation.attachments import (
+    ATTACHMENT_CATEGORIES,
+    read_attachment_content,
+    read_attachment_events,
+)
 from factory.attestation.usage import read_usage_evidence
 from factory.env import (
     ERGANE_LEDGER_PATH_ENV,
@@ -327,33 +331,37 @@ def _own_verdict(
 
 
 def _verdicts(root: Path, subject: Subject, run: str) -> list[VerificationResult]:
-    """Every verdict kept under the story's names, from the store that knows its newest run.
+    """Every verdict kept under the story's names, with the store that knows its newest run first.
 
     The journal can be kept apart from the verdicts, so after the store beside
     it come the one the gates write to and the factory root's own. A store that
     is there can still be an old copy: the first to hold a verdict of `run`
-    answers, or else the first to hold any. Only the one beside the journal is
-    owed to the caller, so another that cannot be read counts as not found.
+    speaks for every run it knows, and the others add only the runs it does not.
+    Only the one beside the journal is owed to the caller, so another that cannot
+    be read, or that holds a row this version cannot decode, counts as not found.
     """
     beside = root / "verification.db"
     written = resolve_env_path(
         ERGANE_VERIFICATION_DB_PATH_ENV, FACTORY_VERIFICATION_DB_PATH_ENV, DEFAULT_VERIFICATION_DB_PATH
     )
-    found: list[VerificationResult] = []
+    found: list[list[VerificationResult]] = []
     for store in dict.fromkeys((beside, written, select_factory_root().path / "verification.db")):
         if not store.is_file():
             continue
         try:
             with closing(connect_readonly(store)) as connection:
                 results = node_history(connection, subject.epic_id, subject.node_id)
-        except sqlite3.Error:
+        except (sqlite3.Error, KeyError, TypeError, ValueError):
             if store == beside:
                 raise
             continue
-        if any(result.dispatch == run for result in results):
-            return results
-        found = found or results
-    return found
+        found.append(results)
+    found.sort(key=lambda results: not any(result.dispatch == run for result in results))
+    verdicts: list[VerificationResult] = []
+    for results in found:
+        known = {result.dispatch for result in verdicts}
+        verdicts += [result for result in results if result.dispatch not in known]
+    return verdicts
 
 
 def _held_artifacts(directory: Path, run: str) -> dict[Identity, bytes]:
@@ -381,8 +389,11 @@ def _held_artifacts(directory: Path, run: str) -> dict[Identity, bytes]:
 
 def _artifact_root(root: Path, source: Path) -> Path:
     """The store to read `source` from: beside the journal, or under the factory root gates write to."""
+    # A verdict names its artifact by the resolved path, whatever way `root` was typed.
     stores = [
-        store for store in (root / "artifacts", select_factory_root().path / "artifacts") if store.is_dir()
+        store
+        for store in (root.resolve() / "artifacts", select_factory_root().path.resolve() / "artifacts")
+        if store.is_dir()
     ]
     if not stores:
         raise PacketError("missing artifact store")
@@ -390,9 +401,17 @@ def _artifact_root(root: Path, source: Path) -> Path:
 
 
 def _archive_name(identity: Identity, used_names: set[str]) -> str:
-    """The artifact's own file name, behind its capture when that name is taken or not a safe one."""
+    """The artifact's own file name, behind its capture when that name is taken or not a safe one.
+
+    A category's name is taken from the start: reports attached by hand go in a
+    directory of that name, and an archive with both cannot be extracted.
+    """
     name = Path(identity.path).name
-    if not _is_safe_component(name) or ATTACHMENT_PREFIX + name in used_names:
+    if (
+        not _is_safe_component(name)
+        or name in ATTACHMENT_CATEGORIES
+        or ATTACHMENT_PREFIX + name in used_names
+    ):
         name = _safe_component(f"{identity.capture_id}-{name}", "artifact name")
     if ATTACHMENT_PREFIX + name in used_names:
         raise PacketError(f"duplicate archive name: {ATTACHMENT_PREFIX + name}")
@@ -1016,7 +1035,7 @@ def export_epic_packet(root: Path, target: str, epic_id: str, nodes: Sequence[Ma
     lines = ["# Epic packet", "", f"- subject: `{_redact(parsed.value)}`", ""]
     for node in nodes:
         reason, reference = node.get("reason", ""), node.get("packet_reference", "")
-        lines.append(f"- {node['node_id']} — {node['state']}" + (f" (`{reference}`)" if reference else "") + (f": {reason}" if reason else ""))
+        lines.append(f"- {node['node_id']} — {node['state']}" + (f" (`{reference}`)" if reference else "") + (f": {_redact(reason)}" if reason else ""))
     report = "\n".join(lines) + "\n"
     content_bytes = report.encode("utf-8"); contents = {REPORT_NAME: content_bytes}
     content_digest = hashlib.sha256(content_bytes).hexdigest()

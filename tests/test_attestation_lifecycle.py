@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sqlite3
 from contextlib import closing
 from pathlib import Path
 import zipfile
@@ -34,7 +35,7 @@ from factory.verify.store import connect as connect_verification, upsert_result
 from tests.test_interpreter import KILL_SIGNAL, ScriptedWorld, make_graph, make_node, passing, failing, run_epic, start_epic, states, wait_for_status
 from factory.workgraph.models import EpicState, NodeState
 from factory.workgraph.workflow import EpicWorkflow
-from factory.attestation.archive import PacketError, export_packet, read_manifest, verify_packet
+from factory.attestation.archive import export_epic_packet, PacketError, export_packet, read_manifest, verify_packet
 from factory.attestation.journal import journal_path, mark_packet_failed, read_packet, read_packets, record_launch, record_packet_evidence, record_packet_intent
 from factory.attestation.models import LaunchRecord, PacketEvidence, PacketRecord, RungSelection
 from temporalio import activity
@@ -268,6 +269,68 @@ def test_a_store_found_elsewhere_that_cannot_be_read_costs_the_export_nothing(re
     store.parent.mkdir()
     store.write_bytes(b"not a database, or one of another age\n" * 100)
     assert export_packet(relocated_stores, "org/repo:167/US1").complete is False
+
+
+def test_a_store_found_elsewhere_whose_rows_do_not_decode_costs_the_export_nothing(relocated_stores: Path) -> None:
+    """Another version of Ergane may have written it."""
+    seed_artifacts("167", "US1", {"sbom.json": (ArtifactType.SBOM, SBOM)})
+    seed_launch(relocated_stores / "attestation.db", "org/repo", "167", "US1", "invocation")
+    with closing(sqlite3.connect(verify_activities._store_path())) as conn, conn:
+        conn.execute("UPDATE verification_results SET gate_results = '[{\"status\": \"PASS\"}]'")
+
+    result = export_packet(relocated_stores, "org/repo:167/US1")
+
+    assert packet_files(result.archive) == {} and result.complete is False
+
+
+def test_an_artifact_named_from_an_older_build_is_found_beside_the_journal(relocated_stores: Path) -> None:
+    """The verdicts of the newest run are kept elsewhere and know nothing of it."""
+    [old] = seed_artifacts("167", "US1", {"old.json": (ArtifactType.SBOM, SBOM)}, dispatch="a-build-before")
+    seed_verdict(relocated_stores / "verification.db", "167", "US1", [old], dispatch="a-build-before")
+    verify_activities._store_path().unlink()
+    seed_artifacts("167", "US1", {"new.json": (ArtifactType.SBOM, SBOM)})
+    seed_launch(relocated_stores / "attestation.db", "org/repo", "167", "US1", "invocation")
+
+    named = (old.gate, old.path, old.dispatch, old.capture_id)
+    result = export_packet(relocated_stores, "org/repo:167/US1", selectors=(named,), strict=True)
+
+    assert packet_files(result.archive) == {"old.json": SBOM}
+
+
+@pytest.mark.parametrize("typed", ["relative", "symlink"])
+def test_an_artifact_beside_the_journal_is_carried_however_the_root_is_typed(
+        evidence_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, typed: str) -> None:
+    monkeypatch.setenv("ERGANE_ROOT", str(evidence_root))
+    monkeypatch.setenv("ERGANE_VERIFICATION_DB_PATH", str(evidence_root / "verification.db"))
+    seed_artifacts("167", "US1", {"sbom.json": (ArtifactType.SBOM, SBOM)})
+    seed_launch(evidence_root / "attestation.db", "org/repo", "167", "US1", "invocation")
+    forget_the_stores(monkeypatch, "ROOT", "VERIFICATION_DB_PATH")
+    link = tmp_path / "link"
+    link.symlink_to(evidence_root)
+    monkeypatch.chdir(evidence_root if typed == "relative" else tmp_path)
+
+    result = export_packet(Path(".") if typed == "relative" else link, "org/repo:167/US1")
+
+    assert packet_files(result.archive) == {"sbom.json": SBOM}
+
+
+def test_an_artifact_named_like_a_report_category_leaves_the_archive_extractable(relocated_stores: Path) -> None:
+    """Reports attached by hand go in `attachments/<category>/`."""
+    [artifact] = seed_artifacts("167", "US1", {"coverage": (ArtifactType.COVERAGE, b"98%")})
+    seed_launch(relocated_stores / "attestation.db", "org/repo", "167", "US1", "invocation")
+
+    result = export_packet(relocated_stores, "org/repo:167/US1")
+
+    assert packet_files(result.archive) == {f"{artifact.capture_id}-coverage": b"98%"}
+
+
+def test_an_epic_packet_keeps_a_private_path_out_of_a_nodes_reason(evidence_root: Path) -> None:
+    nodes = [{"node_id": "us1", "state": "killed", "reason": "git failed in /home/someone/repo/.worktrees/x"}]
+
+    result = export_epic_packet(evidence_root, "org/repo", "167", nodes)
+
+    report = packet_report(result.archive)
+    assert "us1 — killed: git failed in [PRIVATE_PATH]" in report and "/home/" not in report
 
 
 def test_a_report_lists_only_the_verdicts_of_its_own_story(relocated_stores: Path) -> None:
