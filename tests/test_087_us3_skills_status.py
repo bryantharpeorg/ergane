@@ -460,6 +460,21 @@ def test_canonical_parent_symlink_is_collided_for_both_clients(
     assert client_states() == {"codex": "collided", "claude": "collided"}
 
 
+def test_a_linked_subdirectory_outranks_an_edit_for_both_clients(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home, _ = make_status_home(tmp_path, monkeypatch)
+    install()
+    canonical = home / CANONICAL_SKILLS_ROOT / "floor-status"
+    (canonical / "SKILL.md").write_text("my own words\n", encoding="utf-8")
+    subdirectory = next(path for path in sorted(canonical.iterdir()) if path.is_dir())
+    moved = tmp_path / "moved"
+    subdirectory.rename(moved)
+    subdirectory.symlink_to(moved)
+
+    assert client_states() == {"codex": "collided", "claude": "collided"}
+
+
 def test_broken_alias_remedy_works_when_followed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

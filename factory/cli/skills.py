@@ -82,6 +82,8 @@ class InstallResult:
     package_version: str | None
     client_destinations: Mapping[str, Path]
     client_availability: Mapping[str, bool]
+    #: Why the ownership record could not be written and what that left behind.
+    manifest_failure: str | None = None
 
     def destination_for(self, client: str) -> Path:
         return self.client_destinations[client]
@@ -1031,10 +1033,15 @@ def install() -> InstallResult:
                 source_version=prior_document.get("source_version"),
                 package_version=prior_document.get("package_version"),
             )
-        except OSError:
+        except OSError as error:
             collision_states[str(MANIFEST_REL)] = "manifest-replace-failed"
             return _install_result(
-                home, path, source_version, collision_states, current=current
+                home,
+                path,
+                source_version,
+                collision_states,
+                current=current,
+                manifest_failure=f"nothing was installed: {error}",
             )
 
     for action in actions:
@@ -1076,6 +1083,7 @@ def install() -> InstallResult:
             continue
         fresh_entries[action["path"].as_posix()] = _ownership_entry(action)
 
+    manifest_failure: str | None = None
     if (
         not claims
         and not created
@@ -1094,8 +1102,12 @@ def install() -> InstallResult:
                 source_version=source_version,
                 package_version=source_version,
             )
-        except OSError:
+        except OSError as error:
             collision_states[str(MANIFEST_REL)] = "manifest-replace-failed"
+            manifest_failure = (
+                "the ownership record was not brought up to date, so run "
+                f"`ergane skills install` again: {error}"
+            )
 
     return _install_result(
         home,
@@ -1105,6 +1117,7 @@ def install() -> InstallResult:
         created=created,
         upgraded=upgraded,
         current=current,
+        manifest_failure=manifest_failure,
     )
 
 
@@ -1117,6 +1130,7 @@ def _install_result(
     created: Sequence[Path] = (),
     upgraded: Sequence[Path] = (),
     current: Sequence[Path] = (),
+    manifest_failure: str | None = None,
 ) -> InstallResult:
     client_destinations: dict[str, Path] = {}
     client_availability: dict[str, bool] = {}
@@ -1136,6 +1150,7 @@ def _install_result(
         package_version=source_version,
         client_destinations=client_destinations,
         client_availability=client_availability,
+        manifest_failure=manifest_failure,
     )
 
 
@@ -1159,6 +1174,8 @@ def render_install(result: InstallResult) -> str:
         )
         if any(item.state == "manifest-path-symlink" for item in result.collisions):
             lines.append(f"  {_LINKED_MANIFEST_REMEDY}")
+        if result.manifest_failure is not None:
+            lines.append(f"  {result.manifest_failure}")
     if result.unavailable_clients:
         lines.append("clients unavailable: " + ", ".join(result.unavailable_clients))
     return "\n".join(lines)
@@ -1202,8 +1219,9 @@ def _canonical_state(
         relative = PurePosixPath(CANONICAL_DESTINATION) / record.path
         absolute = home / relative
         if _parent_collision(home, relative) is not None:
-            states.append("collided")
-            continue
+            # The link comes before a local edit beside it, as it does for an
+            # alias, so both clients say the same thing.
+            return "collided"
         current = _lstat_kind(absolute)
         if current is None:
             states.append("absent")

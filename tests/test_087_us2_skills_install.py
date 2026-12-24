@@ -473,6 +473,7 @@ def test_first_install_that_cannot_record_ownership_creates_nothing(
 
     assert (failed.created, failed.upgraded) == ((), ())
     assert failed.collisions == (Collision(str(MANIFEST_REL), "manifest-replace-failed"),)
+    assert "nothing was installed: manifest replace failed" in render_install(failed)
     assert list(home.root.iterdir()) == []
 
     retried = install()
@@ -494,6 +495,7 @@ def test_first_install_interrupted_before_its_last_write_recovers_on_retry(
 
     assert failed.created
     assert failed.collisions == (Collision(str(MANIFEST_REL), "manifest-replace-failed"),)
+    assert "run `ergane skills install` again: manifest replace failed" in render_install(failed)
     # An unfinished install does not claim to be the version it was installing.
     assert read_manifest(home)["package_version"] is None
 
