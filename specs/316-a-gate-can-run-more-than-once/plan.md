@@ -66,7 +66,7 @@ Each row is decided here. The builder does not choose again.
 | Version | v2 only. v1 refuses it as an unknown key, like `boundary_only_gates`. |
 | Bounds | A whole number from 1 to 10. |
 | An invalid value | `FactoryConfigError` under the rule `runs`. In an attempt that is a `CONFIG_ERROR` row, like any manifest mistake. |
-| A count that cannot fit | Refused by the parser when the count is above 1 and count × (timeout + 60) is 7200 or more. 7200 is the two hours all gates share. |
+| Counts that cannot fit | When any count is above 1, the parser adds up count × (timeout + 60) over all the gates and refuses more than 6600 seconds. That is the two hours all gates share, less ten minutes for waiting. A manifest that repeats nothing is never refused for this. |
 | Timeout | Each run has the gate's whole timeout. One shared timeout would cut a late run short, and a slow gate would look flaky. |
 | Activity timeout and heartbeats | Unchanged: two hours, a beat every 20 seconds, 300 seconds of silence allowed. No edit to `factory/workgraph/workflow.py`. |
 | When running stops | When two runs have disagreed, when the count is reached, or when a run could not start. |
@@ -74,9 +74,9 @@ Each row is decided here. The builder does not choose again.
 | The reported row | The first run that did not pass, or the last run. Nothing is blended. |
 | Extra time | A passing gate costs its count times its run time, on every attempt. So does a gate that always fails. Other gates on the host wait that much longer. |
 | Slot | Taken once and held for all runs. It is granted only while all runs still fit. |
-| Snapshots and artifacts | One pair of snapshots around all runs. Artifacts are collected once, after the last run, so they are that run's. After a failure and then a pass, the kept artifact is the passing run's. |
+| Snapshots and artifacts | One pair of snapshots around all runs. Artifacts are collected once, after the last run. What is kept is whatever is on disk then: an earlier run's, when the last run wrote none. |
 | What a run leaves behind | Each run has a new `/tmp` and `HOME`. The worktree, ignored files included, and the caches carry over. Nothing is cleaned. The guide says so. |
-| Record | `GateResult.runs = 1` and `GateResult.runs_disagreed = False`. No new status. |
+| Record | `GateResult.runs = 1` and `GateResult.runs_disagreed = False`. No new status. `runs` counts the runs that started, and is 1 when none did, as for a gate with no count. |
 | Old rows and histories | A missing key reads as the default, in the store and in a Temporal payload. No migration and no patch marker. |
 | Judge | Nothing new. It scores only when every gate passed, and then nothing disagreed. |
 | CI | Still runs the command once. The guide says so. |
@@ -88,9 +88,15 @@ refused after the first one. The activity would then have half a result, and
 **Why the snapshots go around all runs.** A gate that rewrites one file every time
 would be charged for it in run 1 and look clean in run 2. That is not a flake.
 
-**A count that parses can still wait in vain.** The parser refuses only what could
-never start. If earlier gates used most of the two hours, the slot is refused, as it
-is today for a gate with a long timeout, and the activity is retried.
+**A count that parses can still wait in vain, and that kills the story.** Gates on one
+host take turns, so another story's gates can use up the time that is left. The slot is
+then refused, as it is today for a gate with a long timeout. `_RETRIES`
+(`factory/workgraph/workflow.py:471`) gives the activity three tries, each with every
+gate again and a fresh two hours. After the third the story is killed, with no gate
+result and no attempt charged, which `tests/test_257_gate_waits_alive.py:527` —
+`test_retry_exhaustion_kills_without_spending_a_ladder_attempt` pins. This spec does not
+change that. The parser's rule keeps a manifest's own gates from causing it, and the
+guide asks for a short timeout, which leaves more time to wait.
 
 **If the worker dies between runs,** the activity's retry starts every gate again, as
 today. The runs of the dead attempt are not recorded.
@@ -100,13 +106,15 @@ today. The runs of the dead attempt are not recorded.
 The design below was built and tested in a throwaway copy of this tree on
 2026-12-24. Nothing from it is in this branch.
 
-- The two stories came to about 26 KB and 10 KB of diff, tests included. The limit is
+- The two stories came to about 27 KB and 12 KB of diff, tests included. The limit is
   98,304 bytes.
 - A gate that fails when it finds its own file in `/tmp` or `HOME` passed three runs
   in the real bwrap sandbox. So each run does start with both empty.
-- The new tests caught fourteen deliberate mistakes, one at a time. Among them were a
-  count that never reached one of the two paths, a slot check for one run only, and a
-  second run after a cancel.
+- The new tests caught nineteen deliberate mistakes, one at a time. Among them were a
+  count that never reached one of the two paths, a slot check for one run only, a
+  second run after a cancel, and a time rule that added up only the repeated gates.
+- Two gates with no timeouts and a count of 9, the most that parses, all ran when the
+  first gate and its waiting took 1250 of the 7200 seconds.
 - The rest of the suite, without the CI evidence modules (`tests/test_216` to
   `tests/test_239`), stayed as it was. Two existing tests had to change, one in each
   story. Both are named below.
@@ -154,14 +162,16 @@ In `factory/verify/factory_yaml.py`:
 
 - Add `"runs"` at the end of `_V2_TOP_LEVEL_KEYS`.
 - Add three constants: `_MOST_GATE_RUNS = 10`, `_GATE_RUN_GRACE_S = 60` and
-  `_GATES_WINDOW_S = 7200`. The last two repeat values this module cannot import. A
-  test holds them to their owners.
+  `_GATE_RUNS_WINDOW_S = 6600`. The last two follow values this module cannot import.
+  A test holds them to their owners: the grace is equal, and the window is `_GATES`
+  less 600.
 - Add `_read_runs(document, gates, timeouts, source) -> dict[str, int]`, shaped like
   `_read_timeouts`. Absent returns `{}`. The order of checks is: not a mapping, a gate
   not declared, `type(count) is not int or not 1 <= count <= _MOST_GATE_RUNS`, and
-  then the fit. A gate with no declared timeout counts as
-  `VerificationConfig().gate_timeout_s`. Every message names the gate or the value,
-  and the fit message says what to lower.
+  then, once and over every declared gate, the time. A gate with no declared timeout
+  counts as `VerificationConfig().gate_timeout_s`, and one with no count as 1. Every
+  message names the gate or the value. The time message gives the total and the 6600,
+  and says to lower a count or a timeout.
 - Call it in `factory/verify/factory_yaml.py:238` — `parse_factory_config`, after the
   timeouts are read.
 
@@ -196,8 +206,9 @@ outcome = next((each for each in outcomes if not _passed(each)), outcomes[-1])
 ```
 
 The rest of `_run_watched` is unchanged, except that the last `dataclasses.replace`
-also sets `runs=len(outcomes)` and `runs_disagreed=_disagree(outcomes)`. A run that
-could not start is counted.
+also sets `runs=max(1, sum(not each.never_started for each in outcomes))` and
+`runs_disagreed=_disagree(outcomes)`. A run that could not start is not counted, or a
+failure and then a refused start would read as two failures.
 
 ```python
 def _passed(outcome: ExecutionOutcome) -> bool:
@@ -244,9 +255,9 @@ scripted executor answers each run of `smoke` with the next outcome.
 
 | Scenario | Test |
 | --- | --- |
-| US1-S1 to US1-S4 | One table: PPP, PF, FP, FFP, FFF, P then timeout, timeout then FF, not started, P then not started, F then not started. Assert the calls, the row's status, exit code, duration and output, both new fields, and that every run got an equal invocation. |
+| US1-S1 to US1-S4 | One table: PPP, PF, FP, FFP, FFF, P then timeout, timeout then FF, not started, P then not started, F then not started. Assert the calls, the row's status, exit code, duration and output, both new fields, and that every run got an equal invocation. The three rows with a run that could not start all record 1 run. |
 | US1-S5 | No key, and a count of 1: one call per gate, and `==` with a `GateResult` built without the new fields. |
-| US1-S6, US1-S7 | The refusals, the four values that fit, the v1 refusal, and the two constants against `_GATES` and `run_gates`'s `activity_grace_s` default. For init, a real rewrite: import `CONFIGURED_MANIFEST`, `repo_with`, `interactively` and `ConfirmingPrompter` from `tests/test_120_rewrite_carries_forward.py`, add `runs: {test: 2}`, change the `gates` answer, and parse the new file. |
+| US1-S6, US1-S7 | The refusals, the counts that fit, the v1 refusal, and the two constants against `_GATES` and `run_gates`'s `activity_grace_s` default. One refusal is over the limit only because of `other`'s timeout, so a rule that looks at the repeated gate alone fails. For init, a real rewrite: import `CONFIGURED_MANIFEST`, `repo_with`, `interactively` and `ConfirmingPrompter` from `tests/test_120_rewrite_carries_forward.py`, add `runs: {test: 2}`, change the `gates` answer, and parse the new file. |
 | US1-S8, US1-S9 | A real `GateConcurrencyLimiter(1)`: one `acquire`, one gate in flight during each run, none after. A window with room for one run and one with room for two. An executor that sets the cancel event during run 1. |
 | US1-S10 | `SubprocessGateExecutor` with `mkdir left && echo x > left/file`. |
 | US1-S11 | A round trip through JSON, and the same document without the two keys. |
@@ -273,14 +284,18 @@ def runs_note(self) -> str:
   field of the row, so it shows both new ones with no edit.
 - `_attempt_block` adds one paragraph after the gate's output when
   `gate.runs_disagreed`, and nothing in any other case.
+- `factory/workgraph/prompt.py:1154` — `_evidence_section` adds
+  `_GATE_FAILURE_NOT_SEEN_HERE` (`factory/workgraph/prompt.py:560`) only when a gate of
+  the last verified attempt is FAIL. Make that FAIL or `gate.runs_disagreed`, so a pass
+  followed by a timeout gets the advice too, and say so in the comment above the
+  constant. A gate that only timed out still gets none.
 
 The paragraph says four things and gives no order: what `runs_note` says, that the
 command passed at least once on this same code, that the output above is from a run
 that did not pass, and that every run has to pass. It may name what can differ between
 two runs: timing, test order, a shared port, a file an earlier run left. What to do
-about it is already said under `_GATE_FAILURE_NOT_SEEN_HERE`
-(`factory/workgraph/prompt.py:560`), and the two must not contradict each other
-(trap 9).
+about it is said by `_GATE_FAILURE_NOT_SEEN_HERE`, and the two must not contradict each
+other (trap 9).
 
 ### The guide
 
@@ -291,6 +306,8 @@ two sentences. The loop goes. The example becomes:
 version: 2
 gates:
   smoke: ./smoke
+timeouts:
+  smoke: 120
 runs:
   smoke: 3
 ```
@@ -300,12 +317,16 @@ half the time still gets through three runs one time in eight; the number is fro
 10; Ergane stops once the runs disagree and records it; a disagreement still costs the
 story an attempt. Then three points:
 
-- Every attempt pays for the runs. Each run has the gate's whole timeout. A number
-  whose runs could take two hours or more is refused. Gates on one machine take turns,
-  so other stories wait longer.
+- Every attempt pays for the runs, so give a repeated gate a short timeout. Each run
+  has the gate's whole timeout. All the gates of an attempt share two hours. Ergane
+  sets aside every run's timeout plus a minute, and refuses a manifest that repeats a
+  gate when all its gates add up to more than 110 minutes. Gates on one machine take
+  turns, and a gate that has waited too long for its runs to fit does not start. After
+  three tries Ergane kills the story.
 - The runs share one worktree. Each has its own empty `/tmp`. Nothing in the worktree
-  is cleaned between runs, so a gate that leaves a file or a database behind must
-  remove it before it starts. A declared artifact is the one the last run left.
+  is cleaned between runs, so a repeated gate must first remove what its last run left:
+  a file, a database, its own declared artifact. Ergane keeps the artifact it finds
+  after the last run, even when an earlier run made it.
 - CI and the merge queue still run the check once. Loop the command in the workflow
   file to repeat it there.
 
@@ -360,8 +381,9 @@ count, and the timeout is per run.
 4. **Some words are not allowed in `factory/`.** `tests/test_final_sweep.py` refuses
    cap, budget, quota, enforce, exceed and their relatives in names and strings. Write
    "the most runs", "fit" and "refuse".
-5. **Do not add `runs:` to this repository's `ergane.yaml`.** The running worker's
-   parser refuses it, and every gate of the story becomes one `CONFIG_ERROR`.
+5. **Do not add `runs:` to this repository's `ergane.yaml`.** No story lists that file
+   in its writes, so the output check refuses the edit. Dispatch reads the file with the
+   installed parser, which does not know the key until the deploy.
 6. **A cancelled activity leaves its thread running.** Without the check between runs,
    the old thread would go on using the worktree beside its replacement.
 7. **Do not take a snapshot, a slot or an artifact per run.** One of each goes around
@@ -400,7 +422,7 @@ stories:
     - path: tests/test_316_us1_a_gate_runs_as_often_as_declared.py
       status: new
       disposition: add
-      assertion: Down the worker's parser path and down the worktree's parser path, a declared count of 3 runs a gate until its runs disagree or the count is reached, reports the first run that did not pass with the number of runs and whether they disagreed, stops at a run that could not start, holds one slot for all runs, starts only when every run fits the activity, starts no run after a cancel, names one set of worktree writes, and leaves a gate with no count or a count of 1 equal to today's result; bad counts and counts that cannot fit are refused under the rule runs, v1 refuses the key, the two repeated time constants equal their owners, and a stored row without the new keys reads as one run and no disagreement.
+      assertion: Down the worker's parser path and down the worktree's parser path, a declared count of 3 runs a gate until its runs disagree or the count is reached, reports the first run that did not pass with the number of runs that started and whether they disagreed, stops at a run that could not start, holds one slot for all runs, starts only when every run fits the activity, starts no run after a cancel, names one set of worktree writes, and leaves a gate with no count or a count of 1 equal to today's result; bad counts, and a repeated gate in a manifest whose gates together need more than 6600 seconds, are refused under the rule runs, v1 refuses the key, the two time constants follow their owners, and a stored row without the new keys reads as one run and no disagreement.
       decision: spec.md FR-001 to FR-007
     - path: tests/test_120_rewrite_carries_forward.py
       status: existing
@@ -454,7 +476,7 @@ stories:
     - path: tests/test_316_us2_a_disagreement_is_shown.py
       status: new
       disposition: add
-      assertion: For a failing gate with 2 runs and a disagreement, the next builder's evidence section, the escalation history and the ergane build why lines each contain "run 2 times, and the runs disagreed" beside the failing output, and the builder is told that the command passed at least once on the same code; for 3 runs that agreed only the two operator texts show the count and the builder's section equals that of a gate that ran once; for one run no text mentions runs.
+      assertion: For a FAIL and for a TIMEOUT with 2 runs and a disagreement, the next builder's evidence section, the escalation history and the ergane build why lines each contain "run 2 times, and the runs disagreed" beside that run's output, and the builder is told that the command passed at least once on the same code and gets the advice for a failure that does not happen in its own sandbox, which a gate that only timed out does not get; for 3 runs that agreed only the two operator texts show the count and the builder's section equals that of a gate that ran once; for one run no text mentions runs.
       decision: spec.md FR-008 and FR-009
     - path: tests/test_setup_guide_examples.py
       status: existing
