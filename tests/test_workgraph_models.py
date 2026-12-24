@@ -586,6 +586,8 @@ def test_the_attempt_context_carries_exactly_the_adapters_inputs() -> None:
         "session_id",
         "timeout_s",
         "context_window",
+        # The persona's reply size, which only the Claude Code adapter passes on.
+        "max_output_tokens",
         "target_repo",
         "agent",
         # 154-US1 (FR-006): how the attempt authenticates, beside which CLI

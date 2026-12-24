@@ -11,6 +11,9 @@ the provider, with Claude Code 2.1.358 and Codex 0.160.0:
   itself: `isApiErrorMessage`, `apiErrorStatus` 429, model `<synthetic>`. When
   the account's usage window is spent, `quotaLimits` says `rejected` and when the
   window resets.
+  A reply cut off at the output size it was given, after the CLI has asked for
+  the rest and been cut off again, ends the same way with `error`
+  `max_output_tokens`. That is no refusal, and `claude_output_limit` reads it.
 - Codex closes its rollout's turn with an `error` whose `codex_error_info` is
   `usage_limit_exceeded` when the account's window is spent, and otherwise an
   object that carries the HTTP status. The last `token_count` before it says how
@@ -34,6 +37,9 @@ _CLAUDE_SYNTHETIC_MODEL = "<synthetic>"
 
 _TOO_MANY_REQUESTS = 429
 
+#: The kind Claude Code gives an ending on a reply that outgrew its setting.
+_OUTPUT_CUT_OFF = "max_output_tokens"
+
 
 @dataclass(frozen=True)
 class ProviderLimit:
@@ -52,6 +58,30 @@ class ProviderLimit:
 
 def claude_limit(transcript: Path) -> ProviderLimit | None:
     """The limit that ended a Claude Code session, or None."""
+    last, answered = _claude_ending(transcript)
+    if last.get("apiErrorStatus") != _TOO_MANY_REQUESTS:
+        return None
+    window = _mapping(last.get("quotaLimits"))
+    window_spent = window.get("status") == "rejected"
+    return ProviderLimit(
+        line=_claude_text(last),
+        answered=answered,
+        window_spent=window_spent,
+        resets_at=_iso_time(window.get("resetsAt")) if window_spent else "",
+    )
+
+
+def claude_output_limit(transcript: Path) -> str:
+    """The CLI's sentence when a reply longer than its setting ended the session."""
+    last, _ = _claude_ending(transcript)
+    return _claude_text(last) if last.get("error") == _OUTPUT_CUT_OFF else ""
+
+
+def _claude_ending(transcript: Path) -> tuple[dict[str, Any], bool]:
+    """The error entry the CLI closed the session with, and whether a model answered.
+
+    The entry is empty when the session's last word was not the CLI's own error.
+    """
     answered = False
     last: dict[str, Any] = {}
     for record in _records(transcript, containing=b'"assistant"'):
@@ -63,25 +93,17 @@ def claude_limit(transcript: Path) -> ProviderLimit | None:
             and _mapping(record.get("message")).get("model") != _CLAUDE_SYNTHETIC_MODEL
         ):
             answered = True
-    if (
-        last.get("isApiErrorMessage") is not True
-        or last.get("apiErrorStatus") != _TOO_MANY_REQUESTS
-    ):
-        return None
-    content = _mapping(last.get("message")).get("content")
+    return (last if last.get("isApiErrorMessage") is True else {}), answered
+
+
+def _claude_text(record: dict[str, Any]) -> str:
+    content = _mapping(record.get("message")).get("content")
     texts = [
         block["text"]
         for block in (content if isinstance(content, list) else [])
         if isinstance(block, dict) and isinstance(block.get("text"), str)
     ]
-    window = _mapping(last.get("quotaLimits"))
-    window_spent = window.get("status") == "rejected"
-    return ProviderLimit(
-        line=" ".join(" ".join(texts).split()),
-        answered=answered,
-        window_spent=window_spent,
-        resets_at=_iso_time(window.get("resetsAt")) if window_spent else "",
-    )
+    return " ".join(" ".join(texts).split())
 
 
 def codex_limit(rollout: Path, *, answered: bool) -> ProviderLimit | None:

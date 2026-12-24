@@ -725,6 +725,8 @@ class RunJudgeInput:
     review_binding: ReviewBinding | None = None
     complete_evidence: CompleteInputEvidence | None = None
     unreadable_is_unavailable: bool = False
+    #: The judge persona's own reply size; None is `judge.MAX_OUTPUT_TOKENS`.
+    max_output_tokens: int | None = None
 
 
 @activity.defn
@@ -816,6 +818,7 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
             reasoning_effort=request.reasoning_effort,
             timeout=request.timeout_s,
             unreadable_is_unavailable=request.unreadable_is_unavailable,
+            max_output_tokens=request.max_output_tokens or judge.MAX_OUTPUT_TOKENS,
             **({'complete_input': request.complete_input.grant} if request.complete_input is not None else {}),
             evaluation_sink=lambda record: record_scoring_evaluation(default_journal_path(), record),
         )

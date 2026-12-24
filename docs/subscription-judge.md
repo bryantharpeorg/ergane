@@ -59,12 +59,30 @@ configured completion timeout remains the upper bound when no stop is requested.
 
 ## Declared gateway fallback
 
+A judge that scores through the gateway follows the same rule (D-132): the model its
+`fallback` names scores an attempt whose first scoring call ended in an outage. For
+that judge an outage is any failure the scoring activity retries, and a reply it could
+never read, a missing key and a refused readiness check start no fallback. Neither does a
+fallback that names the judge's own model. When the gateway itself is down, the fallback
+is issued no key, and the attempt is held for the operator as if it had none.
+
+An epic stop does not interrupt a gateway score, as it does a subscription one: it takes
+effect once the scoring step has ended. A gateway that accepts every request and never
+answers holds that step for its nine requests, which is about 18 minutes at a `timeout`
+of 120 seconds or less and about 44 at 290 or more. The fallback, or the page, waits as
+long.
+
+The rest of this section describes a subscription judge.
+
 Either subscription judge may declare one gateway model alias, for example
 `fallback: synthetic-gateway-judge`, instead of `fallback: null`. If its first
 scoring call of an attempt is unavailable because of an outage, the gateway judge
 scores that attempt with the fallback as its only model, using its own key,
 scoring job, retries and re-asks. Actual judge agreement is still required: a
 failing or unavailable fallback cannot pass the node. The registry stays as it is.
+The fallback keeps the entry's `timeout`, held between 120 and 290 seconds like any
+gateway judge's, and its `max_output_tokens`, which sizes the fallback's replies and
+nothing else: neither CLI is given one.
 
 An outage is a usage window exhausted or rate-limited, authentication failure or
 a revoked or missing token, a CLI that is missing, crashes or exits nonzero, its
@@ -90,7 +108,8 @@ subscription call, and the launch journal records the gateway job with invocatio
 and scoring-job ids ending `:fallback` and reason `judge fallback scoring job`.
 The node's `attempt_note`, printed under it by `ergane build status`, begins
 `judge fallback: attempt <n> scored on the gateway by <alias>; <reason>` (appended
-after any existing note), and the worker logs that note as a WARNING. A declared
+after any existing note), and the worker logs that note as a WARNING. When the fallback
+was unavailable too, it reads `was not scored on the gateway by <alias> either`. A declared
 fallback refused after a first-call non-outage refusal is equally visible:
 `judge fallback refused: attempt <n>; <reason>` in the note and a WARNING; its
 UNAVAILABLE verdict and evaluation retain the refusal reason.

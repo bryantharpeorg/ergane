@@ -513,6 +513,63 @@ async def test_recorded_landing_recovery_selects_its_own_limits_and_replays(env,
     assert len(world.attempts) == len(world.key_requests) == len(world.teardowns) == 2
 
 
+@pytest.mark.usefixtures("without_collision_rerun")
+async def test_declared_output_tokens_reach_every_attempt_and_the_judge(env, tmp_path, monkeypatch):
+    """The recovery attempt is built at its own site, so it is asserted beside the ladder's."""
+    path, entries = registry_file(tmp_path, monkeypatch)
+    for name, tokens in (('implementer', 64000), ('debugger', 48000), ('judge', 32000)):
+        entries[name]['max_output_tokens'] = tokens
+    path.write_text(yaml.safe_dump(entries))
+    world = RecordedWorld({'us1': [scored(judge_pass()), scored(judge_pass())]},
+                          client=env.client, scenarios=True)
+    world.script_landing('us1', conflict_snapshot(), merged_snapshot())
+    world.script_sync('us1', clean=False, base_ref='c0ffee', conflicted_files=('src/calc.py',))
+    status = await run_epic(env, world, graph=one_node())
+    assert status.nodes['us1'].state == NodeState.MERGED
+    assert [context.max_output_tokens for context in world.attempts] == [64000, 48000]
+    assert [request.max_output_tokens for request in world.judge_requests] == [32000, 32000]
+    await Replayer(workflows=[EpicWorkflow]).replay_workflow(await world.handle.fetch_history())
+
+
+@pytest.mark.parametrize('declared,given', [(240, 240), (3600, 290), (47, 120), (None, 120)])
+async def test_a_gateway_judge_waits_as_long_as_its_persona_declares(
+    env, tmp_path, monkeypatch, declared, given,
+):
+    """Existing registries declare 3600, which no scoring activity could wait out."""
+    path, entries = registry_file(tmp_path, monkeypatch)
+    entries['judge']['timeout'] = declared
+    path.write_text(yaml.safe_dump(entries))
+    world = RecordedWorld({'us1': [scored(judge_pass())]}, client=env.client, scenarios=True)
+    status = await run_epic(env, world, graph=one_node(), halt_after_pass=True)
+    assert status.nodes['us1'].state == NodeState.PASSED
+    assert [request.timeout_s for request in world.judge_requests] == [given]
+
+
+def test_every_try_at_the_longest_judge_timeout_fits_its_activity():
+    from factory.verify import judge
+    from factory.workgraph.workflow import _JUDGE
+    pauses = sum(judge.DEFAULT_RETRY_BACKOFF_S * 2 ** n for n in range(judge.MAX_HTTP_ATTEMPTS - 1))
+    longest = judge.MAX_HTTP_ATTEMPTS * judge.gateway_timeout_s(10 ** 6) + pauses
+    assert longest < _JUDGE['start_to_close_timeout'].total_seconds()
+
+
+async def test_a_snapshot_recorded_before_output_tokens_is_still_accepted(tmp_path, monkeypatch):
+    from dataclasses import asdict
+    from temporalio.converter import value_to_type
+    from factory.workgraph.models import RoutingSnapshot
+    registry_file(tmp_path, monkeypatch)
+    graph = one_node()
+    resolved = await agents.resolve_graph(graph)
+    recorded = asdict(resolved[0].routing_snapshot)
+    for persona in recorded['personas'].values():
+        del persona['max_output_tokens']
+    snapshot = value_to_type(RoutingSnapshot, recorded)
+    resolved[0] = replace(resolved[0], routing_snapshot=snapshot)
+    engine = EpicWorkflow()
+    engine._consume_routing_snapshot(graph, VerificationConfig(), resolved, [snapshot])
+    assert engine._personas['implementer'].max_output_tokens is None
+
+
 def test_terminal_status_validation_does_not_invent_legacy_routing():
     from factory.cli.nouns.build import _completion_document
     recorded = {'epic_state': 'COMPLETED', 'nodes': {

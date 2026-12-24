@@ -3488,6 +3488,46 @@ would not have refused any recent story.
 
 **Number**: D-131 was reserved for this fix during the bug bash.
 
+## D-132 · A gateway judge's declared fallback scores when the judge cannot (decided)
+
+**Date**: 2026-12-24
+
+**Source**: The 2026-12-23 bug bash, under the operator's general instruction to
+fix the open bugs. The operator has not ruled on this entry individually.
+
+**Decision**: This extends D-100's fallback rule, which covered a subscription
+judge only, to a judge that scores through the gateway. When the first scoring
+call of an attempt ends in an outage, and the entry declares a `fallback`, that
+model scores the attempt in a scoring job of its own, with its own key, retries
+and re-asks. An outage here is what the scoring activity would retry: a gateway
+or model that refuses, times out, or cuts its reply off, once those retries are
+spent.
+
+- It is as loud as D-100's. The verdict names the model that scored and why the
+  first could not, the story's status line says so, and the worker logs a warning.
+- Actual agreement is still required. A fallback that fails the work fails it, and
+  one that is unavailable too leaves the attempt held under D-124. So does one that
+  could not be asked: a gateway that is down issues it no key, and the page says so.
+- `fallback: null` still means none: the outage is held for the operator. A fallback
+  that names the judge's own model means none as well, because the same model would
+  be asked twice.
+
+Unchanged:
+- a judge that answered is never second-guessed, so a FAIL, a RETRY and an outage
+  on a re-ask start no fallback;
+- an unreadable judge starts none either (D-130), nor does a missing key or a
+  refused readiness check;
+- the complete-input path asks the one model its grant names;
+- an epic that had already met such an outage before this shipped keeps the old
+  answer for the rest of its run, because its history has to replay.
+
+**Why**: The registry accepted the field on a gateway judge, the install interview
+asked for it, and nothing used it. The judge's key was even issued for both
+models. An operator who had declared one saw every story held on an outage the
+declared model could have scored through.
+
+**Number**: D-132 was reserved for this fix during the bug bash.
+
 ## D-133 · The worktree's manifest parser runs in the gate sandbox or not at all (decided)
 
 **Date**: 2026-12-23

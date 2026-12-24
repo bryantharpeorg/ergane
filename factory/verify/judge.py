@@ -42,6 +42,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import time
 from dataclasses import dataclass, replace
 from typing import Any, Sequence
 
@@ -92,7 +93,12 @@ DEFAULT_RETRY_BACKOFF_S = 0.5
 
 #: Generous, because a judge model on a cold local backend can be slow, but not
 #: unbounded — the activity's own timeout should never be the first thing to fire.
+#: It is also the least a gateway judge is given, whatever its persona declares.
 DEFAULT_TIMEOUT_S = 120.0
+
+#: The longest one HTTP attempt may wait: `MAX_HTTP_ATTEMPTS` of them and the
+#: pauses between still end inside the scoring activity's quarter of an hour.
+MAX_TIMEOUT_S = 290.0
 
 #: Cap on what the judge may spend answering (R4). A *verdict* that needs more
 #: than a couple of thousand tokens is not a verdict — but the verdict is not all
@@ -104,6 +110,8 @@ DEFAULT_TIMEOUT_S = 120.0
 #: again at 8,000; at 16,000 the same prompt completed in 3,580 output tokens, of
 #: which ~2,900 were thinking. Sized for that habit, with room to spare — an
 #: unused ceiling costs nothing, and hitting it costs a node every attempt it has.
+#: It is the default: a judge persona that declares `max_output_tokens` sizes its
+#: own reply, because the next model's habit is not this one's.
 MAX_OUTPUT_TOKENS = 16_000
 
 #: Explicit synthetic fit allowance for chat-template framing beyond message
@@ -321,6 +329,16 @@ TRUNCATION_NOTICE = (
 _FENCE_RE = re.compile(r"```[^\n`]*\n(.*?)```", re.DOTALL)
 
 
+def gateway_timeout_s(declared: int | None) -> float:
+    """How long a gateway judge may take to answer, from its persona's `timeout`.
+
+    The field was read by nothing on this route for as long as registries have
+    carried it, and most declare an hour, so a declared value is held to what the
+    scoring activity can wait out rather than refused.
+    """
+    return max(DEFAULT_TIMEOUT_S, min(float(declared or 0), MAX_TIMEOUT_S))
+
+
 class JudgeParseError(ValueError):
     """The judge answered, but not with a verdict this module can read.
 
@@ -495,12 +513,16 @@ def build_prompt(
     return prompt
 
 
-def check_prompt_fit(prompt: JudgePrompt, input_window_tokens: int | None) -> int:
+def check_prompt_fit(
+    prompt: JudgePrompt,
+    input_window_tokens: int | None,
+    max_output_tokens: int = MAX_OUTPUT_TOKENS,
+) -> int:
     """Check a declared window without selecting or invoking a judge route.
 
     Each UTF-8 byte of every role/content string is one conservative token:
     byte-level BPE cannot produce more tokens than source bytes. Add the stated
-    chat-template allowance and MAX_OUTPUT_TOKENS, with no estimated ratio.
+    chat-template allowance and the reply's own size, with no estimated ratio.
     Unknown windows refuse. This pure release check is wired into nothing;
     provider-specific framing and the real window remain release-canary facts.
     """
@@ -513,11 +535,11 @@ def check_prompt_fit(prompt: JudgePrompt, input_window_tokens: int | None) -> in
         for message in prompt.messages
         for value in message.values()
     )
-    required = message_bytes + CHAT_TEMPLATE_ALLOWANCE_TOKENS + MAX_OUTPUT_TOKENS
+    required = message_bytes + CHAT_TEMPLATE_ALLOWANCE_TOKENS + max_output_tokens
     if required > input_window_tokens:
         raise CompleteInputRefused(
             f"judge input window insufficient: messages={message_bytes} bytes, "
-            f"template={CHAT_TEMPLATE_ALLOWANCE_TOKENS} tokens, output={MAX_OUTPUT_TOKENS} tokens, "
+            f"template={CHAT_TEMPLATE_ALLOWANCE_TOKENS} tokens, output={max_output_tokens} tokens, "
             f"required={required} tokens, window={input_window_tokens} tokens",
             kind="PROVIDER_INPUT_CAPACITY",
         )
@@ -955,6 +977,7 @@ async def run_judge(
     reasoning_effort: str | None = None,
     complete_input: CompleteInputGrant | None = None,
     unreadable_is_unavailable: bool = True,
+    max_output_tokens: int = MAX_OUTPUT_TOKENS,
 ) -> JudgeVerdict:
     """Score `diff_text` against `criteria` with one bounded chat completion.
 
@@ -967,6 +990,7 @@ async def run_judge(
     an empty key and declared reasoning effort. Their isolated CLIs use saved
     ChatGPT login or the worker's Claude token with tools and provider keys
     disabled; prompt assembly and verdict semantics stay here.
+    `max_output_tokens` is the gateway request's; those CLIs take none from here.
 
     `gate_results` is this attempt's deterministic measurements, which the
     caller is already holding: `judge_required` was handed them one step
@@ -1039,7 +1063,7 @@ async def run_judge(
             completion = await _complete(
                 prompt, proxy_url=proxy_url, virtual_key=virtual_key,
                 model_alias=model_alias, transport=transport, timeout=timeout,
-                retry_backoff_s=retry_backoff_s,
+                retry_backoff_s=retry_backoff_s, max_output_tokens=max_output_tokens,
             )
         else:
             raise ValueError("unsupported judge backend/route combination")
@@ -1064,9 +1088,9 @@ async def run_judge(
         if unavailable:
             # The work was never scored, so this is no answer about it (D-130).
             # Permanent: the re-asks were the retries, and the same ask again
-            # would be one the judge attempts already bounded. Not an outage:
-            # only a subscription transport's outage may start the gateway
-            # fallback (D-100).
+            # would be one the judge attempts already bounded. That also keeps it
+            # from being an outage, so neither kind of judge starts its fallback
+            # over it (D-100, D-132).
             raise JudgeUnavailableError(
                 feedback, deliveries=completion.deliveries, permanent=True
             ) from exc
@@ -1212,6 +1236,7 @@ async def _complete(
     transport: httpx.AsyncBaseTransport | None,
     timeout: float,
     retry_backoff_s: float,
+    max_output_tokens: int,
 ) -> Completion:
     """POST the one completion and return the assistant's text (R4).
 
@@ -1222,7 +1247,7 @@ async def _complete(
     body: dict[str, Any] = {
         "model": model_alias,
         "temperature": 0,
-        "max_tokens": MAX_OUTPUT_TOKENS,
+        "max_tokens": max_output_tokens,
         "messages": prompt.messages,
     }
 
@@ -1235,14 +1260,25 @@ async def _complete(
         timeout=timeout,
     ) as client:
         for attempt in range(1, MAX_HTTP_ATTEMPTS + 1):
+            started = time.monotonic()
             try:
                 response = await client.post(COMPLETIONS_PATH, json=body)
+            except httpx.TimeoutException as exc:
+                # Not the same news as a proxy that refuses: a model that needs
+                # longer is a setting, and httpx's own message is empty.
+                reason = (
+                    f"{type(exc).__name__}: timed out after "
+                    f"{time.monotonic() - started:.1f}s (limit {timeout:g}s); persona "
+                    f"'judge' sets the limit with `timeout`, up to {MAX_TIMEOUT_S:g}s "
+                    "through the gateway"
+                )
+                deliveries.append(JudgeDelivery(attempt, "transport_error", error=reason))
             except httpx.HTTPError as exc:
                 reason = _scrub(f"{type(exc).__name__}: {exc}", virtual_key)
                 deliveries.append(JudgeDelivery(attempt, "transport_error", error=reason))
             else:
                 if response.status_code < 400:
-                    completion = _completion(response)
+                    completion = _completion(response, max_output_tokens)
                     deliveries.append(JudgeDelivery(attempt, "delivered", response_id=completion.response_id))
                     return replace(completion, deliveries=tuple(deliveries))
                 reason = f"HTTP {response.status_code}: {_proxy_message(response, virtual_key)}"
@@ -1261,7 +1297,7 @@ async def _complete(
     )
 
 
-def _completion(response: httpx.Response) -> Completion:
+def _completion(response: httpx.Response, max_output_tokens: int) -> Completion:
     try:
         payload: Any = response.json()
     except ValueError:
@@ -1281,9 +1317,9 @@ def _completion(response: httpx.Response) -> Completion:
     # the node's judge attempts spends its retries on our configuration.
     if isinstance(first, dict) and first.get("finish_reason") == "length":
         raise JudgeUnavailableError(
-            f"the judge's reply was cut off at max_tokens {MAX_OUTPUT_TOKENS} "
-            "before a verdict was returned — raise max_tokens, or route persona "
-            "'judge' at a model that answers within it"
+            f"the judge's reply was cut off at max_tokens {max_output_tokens} "
+            "before a verdict was returned — raise max_output_tokens on persona "
+            "'judge', or route it at a model that answers within it"
         )
 
     if not isinstance(content, str):

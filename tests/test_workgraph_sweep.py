@@ -1205,6 +1205,10 @@ def test_the_workflow_reads_nothing_off_an_attempt_but_its_termination() -> None
     single reader and the fact that nothing compares it, branches on it, or lets
     it reach a verdict. The classification it decorates was settled structurally,
     in the adapter, before the string existed (plan trap 1).
+
+    One more note builder reads it under the same rule: `ended_on_error_note`, for an
+    agent that worked and then stopped on an error of its own CLI. It is handed the
+    text and returns a sentence, and nothing asks whether there was any.
     """
     tree = parse(WORKFLOW_MODULE)
     owner = enclosing_functions(tree)
@@ -1228,11 +1232,12 @@ def test_the_workflow_reads_nothing_off_an_attempt_but_its_termination() -> None
         "the marker's read of transcript_path (FR-010), the pre-agent note's "
         "read of detail (095 FR-002), the credential-source observability "
         "passed into AttemptRecord (US1 FR-005), and the durable-owner fence "
-        "outcome read only to release or retain the lease (159 US3 FR-012)"
+        "outcome read only to release or retain the lease (159 US3 FR-012) and "
+        "to keep the factory's own sentence about it out of a note on the CLI's"
     )
 
     # 095-US1's hole is fenced the same way: `detail` may be handed to
-    # `pre_agent_note` and to nothing else. A read that reached any other call —
+    # the note builders and to nothing else. A read that reached any other call —
     # or a comparison — would be the workflow branching on what a process said,
     # which is the thing FR-012 exists to forbid.
     detail_readers = {
@@ -1245,9 +1250,9 @@ def test_the_workflow_reads_nothing_off_an_attempt_but_its_termination() -> None
         and argument.value.id == "adapter_result"
         and argument.attr == "detail"
     }
-    assert detail_readers == {"pre_agent_note"}, (
+    assert detail_readers == {"pre_agent_note", "ended_on_error_note"}, (
         f"adapter_result.detail is passed to {sorted(detail_readers)}; the only "
-        "thing that may consume a dead process's words is the note an operator "
+        "thing that may consume a process's words is the note an operator "
         "reads (095 FR-002, FR-012)"
     )
     assert not [

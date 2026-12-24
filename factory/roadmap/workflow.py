@@ -124,7 +124,12 @@ with workflow.unsafe.imports_passed_through():
         DEFAULT_VERIFICATION_DB_PATH,
         VERIFICATION_DB_PATH_ENV,
     )
-    from factory.mergequeue.models import LandingConfig, LandingState, TargetRepoProfile
+    from factory.mergequeue.models import (
+        LandingConfig,
+        LandingState,
+        TargetRepoProfile,
+        landing_dials,
+    )
     from factory.roadmap.models import (
         LandedKind,
         LandedStatus,
@@ -1715,6 +1720,12 @@ class RoadmapWorkflow:
             self._park(spec_dir, "dispatch", refusal)
             return
 
+        # The dials the repository declares, under the ones typed at `roadmap
+        # start`. A schedule types none, so the manifest is its only way to say.
+        landing_config, landing_overrides = landing_dials(
+            loop_config.landing, request.landing_config, request.landing_overrides
+        )
+
         # 8. Start the child epic — ABANDON on parent close (SC-004: killing the
         # roadmap never kills the epic), default id reuse (a closed id is
         # reusable; a running collision parks, never adopts — T011).
@@ -1730,8 +1741,8 @@ class RoadmapWorkflow:
                     # declared diff ceiling, pinned by the same manifest read.
                     diff_refusal_bytes=loop_config.diff_refusal_bytes,
                     poll_interval_s=request.poll_interval_s,
-                    landing_config=request.landing_config,
-                    landing_overrides=request.landing_overrides,
+                    landing_config=landing_config,
+                    landing_overrides=landing_overrides,
                     max_concurrent_nodes=request.max_concurrent_nodes,
                     halt_after_pass=request.halt_after_pass,
                     packet_policy=loop_config.packet_policy,

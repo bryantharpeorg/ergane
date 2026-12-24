@@ -30,9 +30,9 @@ of the merge-queue component's model, whether or not US1's slice exercises them.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, replace
 from enum import StrEnum
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
 
 #: 049-US3: GitHub's spelling of "the target moved under this proposal". It is
 #: spelled once, here, at the boundary where a stored record is rebuilt — never
@@ -474,6 +474,40 @@ class LandingConfig:
     #: being a number a node reaches. Past it the rejection is charged like any
     #: other, so the node ends at the bounds it always had rather than never.
     max_free_rebases: int = 3
+
+
+#: The least each whole-number dial may be, typed as a flag or declared in a
+#: manifest. A poll or a wait of zero is a spin loop or a landing that is late the
+#: instant it starts; zero of the last two is a thing an operator can mean.
+LANDING_DIAL_FLOORS: Mapping[str, int] = {
+    "poll_interval_s": 1,
+    "stall_after_s": 1,
+    "forge_unavailable_after_s": 1,
+    "max_recovery_cycles": 0,
+    "max_free_rebases": 0,
+}
+
+#: The merge methods a forge offers. Sorted so the refusal reads the same every
+#: time.
+MERGE_METHODS = ("merge", "rebase", "squash")
+
+
+def landing_dials(
+    declared: Mapping[str, Any], typed: LandingConfig, typed_names: Iterable[str]
+) -> tuple[LandingConfig, tuple[str, ...]]:
+    """One epic's dials: the defaults, then its repository's, then the operator's.
+
+    `declared` is the manifest's `landing:` block, `typed` the config the start
+    command built and `typed_names` the fields the operator named on it. A name
+    decides and not a value, because a dial typed at its default was still typed.
+    The second answer is every field somebody chose, in declaration order.
+    """
+    names = [field.name for field in fields(LandingConfig)]
+    chosen = set(typed_names)
+    config = replace(typed, **{
+        name: declared[name] for name in names if name in declared and name not in chosen
+    })
+    return config, tuple(name for name in names if name in chosen or name in declared)
 
 
 # Helpers ----------------------------------------------------------------------

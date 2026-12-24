@@ -96,11 +96,18 @@ from factory.config import (
     Persona,
     WriteScope,
     load_personas,
+    resolve_default_registry_path,
+    target_personas_path,
     with_target_personas,
 )
 from factory.verify.diffbounds import DIFF_REFUSAL_THRESHOLD
 from factory.workgraph.shape import shape_of_nodes, shape_sentence
-from factory.verify.factory_yaml import FactoryConfigError, load_loop_config, load_packet_policy
+from factory.verify.factory_yaml import (
+    FactoryConfigError,
+    load_landing_dials,
+    load_loop_config,
+    load_packet_policy,
+)
 from factory.verify.ladder import rung_personas
 from factory.notify.service import (
     DEFAULT_TEMPORAL_ADDRESS,
@@ -195,7 +202,7 @@ from factory.supervision.deploy import describe_deployment
 from factory.supervision.engine_identity import loopback_gateway
 from factory.supervision.worker_readiness import freeze_builder_requirements
 from factory.versioning import DEPLOYMENT_NAME
-from factory.mergequeue.models import LandingConfig
+from factory.mergequeue.models import LandingConfig, landing_dials
 from factory.mergequeue.reset import reset_node_on_forge, reset_note
 from factory.workgraph.worktree import (
     NodeSalvage,
@@ -568,6 +575,7 @@ def render_status(
         lines.append(f"shape  {shape_sentence(shape)}")
     lines.extend(_ladder_dial_lines(document))
     lines.extend(_landing_dial_lines(document))
+    lines.extend(_frozen_persona_lines(document))
     lines.extend(_halt_after_pass_lines(document))
     bundle = document.get("observability_bundle")
     if bundle:
@@ -717,6 +725,62 @@ _DIALS_HEADER = "landing dials"
 _DIALS_UNAVAILABLE = f"{_DIALS_HEADER}  unavailable"
 
 
+def _frozen_personas(document: Mapping[str, Any]) -> dict[str, str]:
+    """The model each persona froze on, or nothing from a worker that sent none."""
+    models = document.get("persona_models")
+    if not isinstance(models, Mapping):
+        return {}
+    return {str(name): str(model) for name, model in models.items() if model}
+
+
+def _frozen_persona_lines(document: Mapping[str, Any]) -> list[str]:
+    """What every story of this epic runs on, the ones that have not started too."""
+    frozen = _frozen_personas(document)
+    if not frozen:
+        return []
+    return ["personas frozen at dispatch: "
+            + ", ".join(f"{name}={model}" for name, model in frozen.items())]
+
+
+def _registry_differences(document: Mapping[str, Any]) -> list[dict[str, str | None]]:
+    """Where the registry this host reads now differs from what the epic froze.
+
+    Read here rather than by the renderer, which reads no files. A registry that
+    does not load says nothing about the epic, so it costs the operator this note
+    and never the status they asked for.
+    """
+    frozen = _frozen_personas(document)
+    if not frozen:
+        return []
+    target = document.get("target_repo") or None
+    path = resolve_default_registry_path()
+    try:
+        shared = load_personas(path)
+        current = with_target_personas(shared, target, path)
+    except (ConfigError, OSError, UnicodeDecodeError):
+        return []
+    differences: list[dict[str, str | None]] = []
+    for name, model in frozen.items():
+        persona = current.get(name)
+        if persona is not None and persona.model == model:
+            continue
+        own = persona is not None and persona is not shared.get(name)
+        differences.append({
+            "persona": name,
+            "epic": model,
+            "registry": persona.model if persona is not None else None,
+            "path": str(target_personas_path(target, path) if own and target else path),
+        })
+    return differences
+
+
+def _registry_difference_line(difference: Mapping[str, str | None]) -> str:
+    now = (f"now says {difference['registry']}" if difference["registry"]
+           else "no longer names a model for it")
+    return (f"note: persona {difference['persona']}: {difference['path']} {now}; this epic "
+            f"keeps {difference['epic']}, and the edit reaches the next epic")
+
+
 def _landing_dial_lines(document: Mapping[str, Any]) -> list[str]:
     """The landing dials in force, one per line, each said to be set or defaulted.
 
@@ -728,8 +792,8 @@ def _landing_dial_lines(document: Mapping[str, Any]) -> list[str]:
     of any node.
 
     The provenance is read from the epic's `landing_overrides` — the field names
-    its operator actually typed, carried from the command that typed them —
-    never by comparing a value against `LandingConfig()`. That comparison is the
+    its operator actually typed, carried from the command that typed them, and
+    the ones its repository's `landing:` block declares — never by comparing a value against `LandingConfig()`. That comparison is the
     obvious implementation and it is wrong in precisely the case the operator is
     checking: an operator who typed `--landing-poll-interval-s 60` is asking
     whether their flag arrived, and "60, same as the default" does not answer it.
@@ -1072,6 +1136,9 @@ def start_command(args: argparse.Namespace) -> int:
     try:
         config, verify_order, diff_refusal_bytes = load_loop_config(graph.target_repo)
         packet_policy = load_packet_policy(graph.target_repo)
+        landing_config, landing_overrides = landing_dials(
+            load_landing_dials(graph.target_repo), landing_config, landing_overrides
+        )
     except FactoryConfigError as exc:
         raise OperatorError(
             f"preflight: manifest: [{exc.rule}] {exc.problem}"
@@ -1765,9 +1832,12 @@ async def _query_status(epic_id: str, *, as_json: bool) -> int:
     cli_revision = _cli_revision()
     worker_revision = document.get("worker_revision")
     skew_notice = _skew_notice(worker_revision, cli_revision)
+    differences = _registry_differences(document) if execution_status == "RUNNING" else []
     if as_json:
         rendered: Any = dict(document)
         rendered["execution_status"] = execution_status
+        if differences:
+            rendered["registry_differences"] = differences
         if live_spend:
             rendered["live_spend"] = live_spend
         if landing_head is not None:
@@ -1793,6 +1863,8 @@ async def _query_status(epic_id: str, *, as_json: bool) -> int:
                     landing_head=landing_head,
                 )
             )
+            for difference in differences:
+                print(_registry_difference_line(difference))
         if skew_notice is not None:
             print(f"ergane: {skew_notice}", file=sys.stderr)
     return EXIT_OK

@@ -130,7 +130,9 @@ from factory.workgraph.codex_credential import (
 from factory.workgraph.codex_events import INVALID_JSON, decode_codex_events, typed_auth_refusal
 from factory.workgraph.models import AdapterResult, AttemptContext
 from factory.workgraph.progress import INERT_NOTICE_AFTER_S, AttemptProgress, ProgressWatch
-from factory.workgraph.provider_limits import ProviderLimit, claude_limit, codex_limit
+from factory.workgraph.provider_limits import (
+    ProviderLimit, claude_limit, claude_output_limit, codex_limit,
+)
 from factory.workgraph.session_bus import SessionBusError, keyring_bus, sandbox_bus_path
 from factory.locking import LockUnavailable
 from factory.workgraph.worktree import SALVAGE_AUTHOR_EMAIL, SALVAGE_AUTHOR_NAME
@@ -909,6 +911,7 @@ class BwrapBackend(AgentBackendBase):
             "ANTHROPIC_AUTH_TOKEN",
             CLAUDE_CODE_OAUTH_TOKEN,
             "CLAUDE_CODE_MAX_CONTEXT_TOKENS",
+            "CLAUDE_CODE_MAX_OUTPUT_TOKENS",
             # 155-US1 (FR-003): Codex's two names — the key the generated
             # config.toml names as its env_key, and the per-node CODEX_HOME the
             # adapter seeds. Added to this list only because `--clearenv` makes
@@ -2446,9 +2449,12 @@ class ClaudeCodeAdapter:
 
         `attempt_env` (shared policy) builds the proxy URL, the virtual key, the
         per-node `HOME` and the passthrough; the context-window declaration is
-        Claude Code's own spelling of the idea (FR-010)."""
+        Claude Code's own spelling of the idea (FR-010), and the reply size is
+        set here alone, because no other runner takes one."""
         if context.context_window is not None:
             env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] = str(context.context_window)
+        if context.max_output_tokens is not None:
+            env["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] = str(context.max_output_tokens)
         return env
 
     async def _deliver_prompt(self, process: asyncio.subprocess.Process, prompt: str) -> None:
@@ -2568,6 +2574,11 @@ class ClaudeCodeAdapter:
 
         Read by the activity layer, like `_refusal_markers`."""
         return claude_limit(archive / f"{context.session_id}.jsonl")
+
+    def _output_limit(self, context: AttemptContext, archive: Path) -> str:
+        """The CLI's own words when a reply too long for its setting ended this
+        attempt, else `""`. Read by the activity layer, like `_provider_limit`."""
+        return claude_output_limit(archive / f"{context.session_id}.jsonl")
 
 
 # The second adapter (155-US1, D-018's promise kept) ----------------------------

@@ -4851,8 +4851,9 @@ async def test_an_unavailable_judge_passes_a_green_node_and_records_that_it_did(
     """D-124: an unavailable judge holds work until scored or explicitly killed.
 
     The name states the superseded rule and stays so hosted timing still matches.
-    The workflow spends its own outage retries and tears down the judge key,
-    records FAIL, then pages before any landing can occur.
+    The workflow spends its own outage retries and tears down the judge key, does
+    the same for the declared fallback (D-132), records FAIL, then pages before any
+    landing can occur.
     """
     script = scored_world(scored(judge_unavailable()), client=env.client, delivered=True, press="KILL")
 
@@ -4863,9 +4864,11 @@ async def test_an_unavailable_judge_passes_a_green_node_and_records_that_it_did(
 
     # Retried as an outage, not accepted as a verdict, before anything is
     # composed from its absence.
-    assert script.sequence("us1").count("run_judge") == 3
-    assert [key.attempt for key in judge_keys(script)] == [1]
-    assert len([t for t in script.teardowns if t.lease.persona == JUDGE_PERSONA]) == 1
+    assert script.sequence("us1").count("run_judge") == 6
+    assert [(key.attempt, key.models) for key in judge_keys(script)] == [
+        (1, [JUDGE_ALIAS, JUDGE_FALLBACK_ALIAS]), (1, [JUDGE_FALLBACK_ALIAS]),
+    ]
+    assert len([t for t in script.teardowns if t.lease.persona == JUDGE_PERSONA]) == 2
 
     *_, record = script.records
     assert len(script.records) == 2
@@ -4875,7 +4878,8 @@ async def test_an_unavailable_judge_passes_a_green_node_and_records_that_it_did(
     assert record.judge_unavailable is True
     assert record.judge is not None
     assert record.judge.outcome == JudgeOutcome.UNAVAILABLE
-    assert record.judge.model_alias == JUDGE_ALIAS
+    assert record.judge.model_alias == JUDGE_FALLBACK_ALIAS
+    assert JUDGE_ALIAS in record.judge.fallback_reason
 
 
 async def test_a_failed_gate_costs_no_diff_and_no_judge_completion(

@@ -257,7 +257,10 @@ def effective_route(route: str | None, agent: str | None) -> str:
     return ROUTE_GATEWAY
 
 _REQUIRED_FIELDS = ("agent", "model", "write_scope", "needs_worktree")
-_OPTIONAL_FIELDS = ("fallback", "skills", "timeout", "context_window", "route", "reasoning_effort", "launch_allowance")
+_OPTIONAL_FIELDS = (
+    "fallback", "skills", "timeout", "context_window", "max_output_tokens", "route",
+    "reasoning_effort", "launch_allowance",
+)
 
 
 class ConfigError(Exception):
@@ -310,6 +313,10 @@ class Persona:
     reasoning_effort: str | None = None
     #: Immutable policy digest for an explicitly initialized bounded trial.
     launch_allowance: str | None = None
+    #: The most one reply of this persona's model may spend, thinking included.
+    #: None leaves a Claude Code builder on the CLI's own default and the gateway
+    #: judge on `judge.MAX_OUTPUT_TOKENS`.
+    max_output_tokens: int | None = None
 
     def __post_init__(self) -> None:
         if self.route is None:
@@ -479,6 +486,7 @@ def _build_persona(registry_path: Path, name: object, entry: object) -> Persona:
     fallback = _optional_alias(entry.get("fallback"), "fallback", fail)
     timeout_s = _optional_timeout(entry.get("timeout"), fail)
     context_window = _optional_context_window(entry.get("context_window"), fail)
+    max_output_tokens = _optional_max_output_tokens(entry.get("max_output_tokens"), fail)
 
     # data-model.md § Persona: model required iff agent runs an LLM.
     # A subscription persona is like a gateway persona here: it runs the agent
@@ -505,6 +513,11 @@ def _build_persona(registry_path: Path, name: object, entry: object) -> Persona:
             raise fail(
                 f"field 'context_window' must be null when agent is "
                 f"'{DETERMINISTIC_AGENT}', got {context_window!r}"
+            )
+        if max_output_tokens is not None:
+            raise fail(
+                f"field 'max_output_tokens' must be null when agent is "
+                f"'{DETERMINISTIC_AGENT}', got {max_output_tokens!r}"
             )
     elif model is None:
         raise fail(f"field 'model' is required when agent is '{agent}'")
@@ -583,6 +596,7 @@ def _build_persona(registry_path: Path, name: object, entry: object) -> Persona:
         route=route,
         reasoning_effort=reasoning_effort,
         launch_allowance=launch_allowance,
+        max_output_tokens=max_output_tokens,
     )
 
 
@@ -616,6 +630,15 @@ def _optional_context_window(value: object, fail) -> int | None:
         return None
     if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
         raise fail(f"field 'context_window' must be a positive integer or null, got {value!r}")
+    return value
+
+
+def _optional_max_output_tokens(value: object, fail) -> int | None:
+    """Tokens one reply may spend: the same validation shape as context_window."""
+    if value is None:
+        return None
+    if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+        raise fail(f"field 'max_output_tokens' must be a positive integer or null, got {value!r}")
     return value
 
 

@@ -457,6 +457,7 @@ def _resolve_persona(name: str, persona: Persona, *, complete: bool = False) -> 
         context_window=persona.context_window if complete else None,
         write_scope=persona.write_scope.value if complete else None,
         needs_worktree=persona.needs_worktree if complete else None,
+        max_output_tokens=persona.max_output_tokens if complete else None,
     )
 
 
@@ -831,6 +832,7 @@ async def run_agent_attempt(context: AttemptContext) -> AdapterResult:
         result = _classify_auth_failure(adapter, result)
         # A provider that refused every request for a limit never ran the story.
         result = _classify_provider_limit(adapter, context, result)
+        result = _attach_output_limit_detail(adapter, context, result)
         # 095-US1 FR-001: an attempt the adapter classified structurally as
         # pre-agent gets the dying process's own line attached to it, for the
         # operator and for nothing else. Enrichment, strictly after
@@ -986,6 +988,37 @@ def _classify_provider_limit(
         detail=limit.line[:PRE_AGENT_DETAIL_LIMIT],
         usage_window_spent=limit.window_spent,
         limit_reset_time=limit.resets_at,
+    )
+
+
+def _attach_output_limit_detail(
+    adapter: Any, context: AttemptContext, result: AdapterResult
+) -> AdapterResult:
+    """Say so when a reply too long for its setting is what ended the attempt.
+
+    Its gates then report whatever a half-made tree reports, and only the session
+    file holds the cause. The attempt stays what it was: the agent did run, and
+    the ladder judges what it left. An adapter with no such reader is unchanged.
+    """
+    read_cut_off = getattr(adapter, "_output_limit", None)
+    if (
+        read_cut_off is None
+        or result.termination != Termination.AGENT_ERROR
+        or result.detail
+        or not result.transcript_path
+    ):
+        return result
+    line = read_cut_off(context, Path(result.transcript_path))
+    if not line:
+        return result
+    # The CLI names its own variable, which a worker's environment never carries
+    # into the attempt. The registry field is what an operator can set.
+    return replace(
+        result,
+        detail=(
+            f"{line[:PRE_AGENT_DETAIL_LIMIT]} (the persona registry's "
+            f"max_output_tokens sets it for this builder)"
+        ),
     )
 
 

@@ -28,7 +28,7 @@ from factory.workgraph.workflow import EpicWorkflow
 from tests.test_288_us3_a_subscription_judge_falls_back_loudly import registry
 from tests.test_attestation_judge_history import FakeJudgeProxy
 from tests.test_interpreter import (
-    ScriptedWorld, env, gate_pass, judge_keys, judge_pass, judge_retry,
+    PERSONAS, ScriptedWorld, env, gate_pass, judge_keys, judge_pass, judge_retry,
     judge_unavailable, make_graph, make_node, one_node, run_epic, scored,
     scored_world, start_epic, wait_for_status, wrote_something,
 )
@@ -46,6 +46,8 @@ def isolated_state(tmp_path, monkeypatch):
     monkeypatch.setenv("ERGANE_PERSONAS_PATH", str(tmp_path / "personas.yaml"))
     monkeypatch.setenv("ERGANE_ATTESTATION_DB", str(tmp_path / "scoring.db"))
     monkeypatch.setenv("ERGANE_LEDGER_PATH", str(tmp_path / "usage.db"))
+    # The hold is what is left when no model can score, so this judge has no other.
+    monkeypatch.setitem(PERSONAS, "judge", replace(PERSONAS["judge"], fallback=None))
 
 
 class RecoveringWorld(ScriptedWorld):

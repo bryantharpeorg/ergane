@@ -584,9 +584,12 @@ The pipeline, cheapest signal first:
    on a skipped test does not pass. Bounded: the diff and the gate results are sent
    complete, apart from generated files (D-139), or scoring is refused as
    `INCOMPLETE_REVIEW_INPUT` when together they exceed 128 KiB (D-078); the response is
-   capped at 16,000 tokens, sized for a reasoning model; **max 2 judge retries**. On a
-   `retry` verdict the judge's feedback is handed **verbatim** to the retry attempt
-   (Bernstein's highest-value pattern). Skipped
+   capped at 16,000 tokens, sized for a reasoning model, unless the judge persona declares
+   `max_output_tokens`; one request waits as long as that persona's `timeout` says, held
+   between 120 and 290 seconds; a declared `fallback` scores the attempt when the first
+   call is an outage, and says so (D-132); **max 2 judge retries**. On a `retry` verdict
+   the judge's feedback is handed **verbatim** to the retry attempt (Bernstein's
+   highest-value pattern). Skipped
    entirely when a gate already failed — a two-second lint failure costs no completion. A
    loop that excludes `judge` mints no judge key at all (SC-005).
 6. **Composed verdict, recorded first** — any failing gate, a failed output check, or a
@@ -684,7 +687,8 @@ Fallback is loud: the judge verdict names the gateway alias and `fallback_reason
 the evaluation and launch journals retain both jobs, `ergane build status` shows
 the attempt note, and the worker logs a WARNING. A refused fallback is also noted
 and warned. The gateway behavior above remains the legacy/default path.
-191's command and verdict choices are gated by a Temporal patch marker. The
+191's command and verdict choices are gated by a Temporal patch marker, and so is a
+gateway judge's fallback (D-132). A subscription judge's
 fallback commands are not: no history before 288 can contain a subscription judge
 with a fallback, because the registry and recorded snapshot validation refused it.
 See [subscription-judge.md](subscription-judge.md) for configuration and evidence.
@@ -882,7 +886,11 @@ appear (public repo — §10): the renderer takes the secrets as inputs to prove
 **Landing knobs** — `LandingConfig` (an `EpicInput` field): `merge_method` (default
 `squash`, passed verbatim to `gh pr merge --auto --<method>` and must match a method the
 repo allows), `poll_interval_s` (default 60), `stall_after_s` (default 7200 — SC-002's bound),
-`max_recovery_cycles` (default 1, FR-006 — exercised by US2).
+`forge_unavailable_after_s` (default 1800), `max_recovery_cycles` (default 1, FR-006 —
+exercised by US2) and `max_free_rebases` (default 3). Each comes from the default, then the
+target manifest's `landing:` block, then a flag typed on `build start` or `roadmap start`. The
+manifest is read at every dispatch, so a scheduled roadmap's epics get its dials too; an epic
+keeps the ones it was dispatched with, and `ergane build status` marks each `set` or `default`.
 
 **Structural guards** — the merge surface never removes a branch (FR-008: the branch is the
 queue's to land, and the `--delete-branch` string must never appear in its command surface),

@@ -392,6 +392,39 @@ def test_context_window_s_in_yaml_is_rejected_as_an_unknown_field(tmp_path: Path
     assert "implementer" in str(excinfo.value)
 
 
+# --- output tokens -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("declared, loaded", [({"max_output_tokens": 64000}, 64000),
+                                              ({"max_output_tokens": None}, None), ({}, None)])
+def test_max_output_tokens_is_an_optional_persona_field(
+    tmp_path: Path, declared: dict, loaded: int | None
+) -> None:
+    """The registry names the model, so it is where a model's reply is sized."""
+    registry = {"implementer": _entry(**declared)}
+
+    persona = load_personas(_write_registry(tmp_path, registry))["implementer"]
+
+    assert persona.max_output_tokens == loaded
+
+
+@pytest.mark.parametrize("bad", [0, -1, 1.5, "64000", True, [64000], {}])
+def test_a_max_output_tokens_that_is_no_count_is_rejected(tmp_path: Path, bad: object) -> None:
+    registry = {"implementer": _entry(max_output_tokens=bad)}
+
+    with pytest.raises(ConfigError, match="'implementer'.*'max_output_tokens'"):
+        load_personas(_write_registry(tmp_path, registry))
+
+
+def test_deterministic_persona_with_max_output_tokens_is_rejected(tmp_path: Path) -> None:
+    registry = {
+        "verifier": _entry(agent="none", model=None, max_output_tokens=64000, write_scope="read")
+    }
+
+    with pytest.raises(ConfigError, match="'verifier'.*'max_output_tokens' must be null"):
+        load_personas(_write_registry(tmp_path, registry))
+
+
 def test_timeout_s_in_yaml_is_rejected_as_an_unknown_field(tmp_path: Path) -> None:
     """The YAML key is `timeout`; `timeout_s` is the loaded attribute's name.
     Unknown-field rejection is what keeps the two from silently diverging.

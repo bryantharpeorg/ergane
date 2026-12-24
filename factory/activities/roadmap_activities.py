@@ -47,7 +47,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Mapping
 
@@ -78,7 +78,11 @@ from factory.workgraph.worktree import resolve_factory_root
 from factory.workgraph.workflow import JUDGE_PERSONA
 from factory.workgraph.worktree import landing_branch
 from factory.verify.diffbounds import DIFF_REFUSAL_THRESHOLD
-from factory.verify.factory_yaml import load_loop_config, load_packet_policy
+from factory.verify.factory_yaml import (
+    load_landing_dials,
+    load_loop_config,
+    load_packet_policy,
+)
 from factory.verify.ladder import rung_personas
 from factory.verify.models import PacketPolicy, VerificationConfig
 
@@ -1136,6 +1140,9 @@ class ReadLoopConfigResult:
     #: 195-US4: the versioned builder requirements pinned from the same
     #: manifest read. Optional for old histories and scripted results.
     builder_requirements: dict[str, Any] | None = None
+    #: The manifest's `landing:` block, by `LandingConfig` field name. Empty for
+    #: a repository that declares none, and for a history from before it existed.
+    landing: dict[str, Any] = field(default_factory=dict)
 
 
 #: Test seam for `read_loop_config`: production reads the clone's manifest;
@@ -1166,6 +1173,7 @@ def _loop_config_from_manifest(request: ReadLoopConfigInput) -> ReadLoopConfigRe
     try:
         config, verify_order, diff_refusal_bytes = load_loop_config(request.target_repo)
         packet_policy = load_packet_policy(request.target_repo)
+        landing = load_landing_dials(request.target_repo)
     except FactoryConfigError as exc:
         from temporalio.exceptions import ApplicationError
 
@@ -1185,6 +1193,7 @@ def _loop_config_from_manifest(request: ReadLoopConfigInput) -> ReadLoopConfigRe
             if request.graph is not None
             else None
         ),
+        landing=landing,
     )
 
 

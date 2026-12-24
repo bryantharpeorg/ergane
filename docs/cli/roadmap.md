@@ -34,8 +34,12 @@ identifies the roadmap — one roadmap per corpus.
 
 Plus the landing dials shared with [`build start`](build.md):
 `--promotion-persona`, `--merge-method`, `--landing-poll-interval-s`,
-`--stall-after-s`, `--max-recovery-cycles`, `--max-free-rebases`,
-`--halt-after-pass`.
+`--stall-after-s`, `--forge-unavailable-after-s`, `--max-recovery-cycles`,
+`--max-free-rebases`, `--halt-after-pass`.
+
+A roadmap that `ergane init` put on a schedule is started without flags. Its epics take
+the landing dials from the target's `landing:` block, which [`build`](build.md)
+describes. A dial typed here wins over that block.
 
 **`--idle-rescan-s` decides whether this is a drain or a daemon.** Omitted, the
 roadmap dispatches what is ready, waits for it, and exits. Given, it keeps
