@@ -21,6 +21,7 @@ from factory.cli.skills import (
     skills_status,
     render_status,
 )
+from tests.test_087_us2_skills_install import advance_package
 
 
 RUNBOOK = "docs/codex-primary-operator-migration-runbook-2026-09-09.md"
@@ -362,3 +363,95 @@ def test_current_filesystem_presentation_does_not_claim_client_loading(
     assert RUNBOOK in rendered
     assert "shared-discovery gate" in rendered
     assert "client loaded" not in rendered
+
+
+def client_states(skill: str = "floor-status") -> dict[str, str]:
+    return {
+        item.client: item.state
+        for item in skills_status().entries
+        if item.skill == skill
+    }
+
+
+def test_clean_package_upgrade_is_stale_for_both_clients(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_status_home(tmp_path, monkeypatch)
+    install()
+    advance_package(monkeypatch, {"floor-status/SKILL.md": b"the next release\n"})
+
+    assert client_states() == {"codex": "stale", "claude": "stale"}
+
+    assert install().collisions == ()
+    assert client_states() == {
+        "codex": "current-filesystem",
+        "claude": "current-filesystem",
+    }
+
+
+def test_upgrade_that_adds_a_file_is_not_a_broken_or_colliding_alias(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_status_home(tmp_path, monkeypatch)
+    install()
+    advance_package(monkeypatch, {"floor-status/references/new.md": b"new\n"})
+
+    assert client_states() == {"codex": "absent", "claude": "absent"}
+
+    assert install().collisions == ()
+    assert client_states() == {
+        "codex": "current-filesystem",
+        "claude": "current-filesystem",
+    }
+
+
+def test_local_edit_is_modified_for_both_clients(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home, _ = make_status_home(tmp_path, monkeypatch)
+    install()
+    (home / CANONICAL_SKILLS_ROOT / "floor-status" / "SKILL.md").write_bytes(b"mine\n")
+
+    assert client_states() == {"codex": "modified", "claude": "modified"}
+
+
+def test_unowned_alias_over_stale_files_stays_collided(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`stale` would advise an install that reports this alias as a collision."""
+    home, _ = make_status_home(tmp_path, monkeypatch)
+    install()
+    manifest = json.loads(manifest_path(home).read_text(encoding="utf-8"))
+    manifest["entries"].pop(".claude/skills/floor-status")
+    manifest_path(home).write_text(json.dumps(manifest), encoding="utf-8")
+    advance_package(monkeypatch, {"floor-status/SKILL.md": b"the next release\n"})
+
+    assert client_states() == {"codex": "stale", "claude": "collided"}
+    assert ".claude/skills/floor-status" in {
+        collision.path for collision in install().collisions
+    }
+
+
+@pytest.mark.parametrize("escape_holds_the_skill", (True, False))
+def test_canonical_parent_symlink_is_collided_for_both_clients(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, escape_holds_the_skill: bool
+) -> None:
+    """The alias is not read, nor its files looked for, through the escape."""
+    home, _ = make_status_home(tmp_path, monkeypatch)
+    install()
+    canonical = home / CANONICAL_SKILLS_ROOT / "floor-status"
+    escape = tmp_path / "outside"
+    canonical.rename(escape)
+    if not escape_holds_the_skill:
+        escape = tmp_path / "outside-empty"
+        escape.mkdir()
+    canonical.symlink_to(escape)
+    real_read = Path.read_bytes
+
+    def guarded_read(self: Path) -> bytes:
+        assert not self.resolve().is_relative_to(escape), f"status read {self}"
+        return real_read(self)
+
+    monkeypatch.setattr(Path, "read_bytes", guarded_read)
+
+    assert client_states() == {"codex": "collided", "claude": "collided"}

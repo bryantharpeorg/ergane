@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from factory.cli import skills
 from factory.cli.main import _build_parser
 
 from factory.cli.skills import (
@@ -50,6 +51,18 @@ def manifest_path(home: Home) -> Path:
 
 def read_manifest(home: Home) -> dict[str, Any]:
     return json.loads(manifest_path(home).read_text(encoding="utf-8"))
+
+
+def advance_package(monkeypatch: pytest.MonkeyPatch, changes: dict[str, bytes]) -> None:
+    """Stand in for a newer package: today's payload with `changes` applied."""
+
+    _, payload = skills._packaged_payload()
+    advanced = {**payload, **changes}
+    records = tuple(
+        skills.ResourceRecord(path, "file", hashlib.sha256(content).hexdigest())
+        for path, content in sorted(advanced.items())
+    )
+    monkeypatch.setattr(skills, "_packaged_payload", lambda: (records, advanced))
 
 
 def full_snapshot(home: Home) -> dict[str, tuple[int, int, bytes]]:

@@ -802,24 +802,27 @@ def _classify_alias(
     manifest_entries: Mapping[str, dict[str, Any]],
     records: Sequence[ResourceRecord],
     canonical_root: Path,
-    canonical_safe_upgrade: bool,
 ) -> str:
+    """Classify one alias whose canonical files install can write or keep.
+
+    A locally changed or unowned canonical file is a `canonical-collision`
+    before this runs, so an owned alias whose content differs from the package
+    is behind it, never edited.
+    """
     current = _lstat_kind(absolute)
     if current is None:
         return "absent"
-    kind, current_digest, current_target = current
+    kind, _, current_target = current
     if kind != "symlink" or current_target != target:
         return "broken-alias"
     current_digest = _current_skill_digest(canonical_root, records, Path(path).name)
-    if current_digest is None:
-        return "broken-alias"
     owned = manifest_entries.get(path)
     if owned and owned.get("kind") == "alias":
         if current_digest == digest:
             return "unchanged-owned"
-        if canonical_safe_upgrade:
-            return "safely-upgradeable-owned"
-        return "modified-owned"
+        return "safely-upgradeable-owned"
+    if current_digest is None:
+        return "broken-alias"
     if current_digest == digest:
         return "identical-unowned"
     return "unowned-conflicting"
@@ -910,11 +913,6 @@ def install() -> InstallResult:
             actions.append({"path": relative, "absolute": absolute, "state": "parent-collision"})
             continue
         digest = _skill_digest(records, skill)
-        canonical_safe_upgrade = any(
-            action["path"].as_posix().startswith(f"{canonical_skill}/")
-            and action["state"] == "safely-upgradeable-owned"
-            for action in actions
-        )
         state = _classify_alias(
             relative.as_posix(),
             absolute,
@@ -923,7 +921,6 @@ def install() -> InstallResult:
             manifest_entries,
             records,
             home / CANONICAL_SKILLS_ROOT,
-            canonical_safe_upgrade,
         )
         actions.append(
             {
@@ -1148,8 +1145,14 @@ def _compatibility_state(
     records: Sequence[ResourceRecord],
     home: Path,
     manifest_entries: Mapping[str, dict[str, Any]],
-    expected_digest: str,
+    canonical_state: str,
 ) -> str:
+    """Judge the alias path itself, then answer for the files it leads to.
+
+    An owned alias is in whatever state its canonical files are. An unowned one
+    is `collided` unless they are current, because install will not adopt it.
+    Neither is looked at through a canonical parent that is itself a link.
+    """
     relative = PurePosixPath(COMPATIBILITY_DESTINATION) / skill
     absolute = home / relative
     if _parent_collision(home, relative) is not None:
@@ -1161,19 +1164,19 @@ def _compatibility_state(
     target = f"../../{CANONICAL_DESTINATION}/{skill}"
     if kind != "symlink" or current_target != target:
         return "broken-alias"
-    current_digest = _current_skill_digest(
-        home / CANONICAL_SKILLS_ROOT, records, skill
-    )
-    if current_digest is None:
+    canonical_paths = [
+        PurePosixPath(CANONICAL_DESTINATION) / record.path
+        for record in records
+        if record.path.split("/", 1)[0] == skill
+    ]
+    if any(_parent_collision(home, path) is not None for path in canonical_paths):
+        return "collided"
+    if not any(os.path.lexists(home / path) for path in canonical_paths):
         return "broken-alias"
     owned = manifest_entries.get(relative.as_posix())
     if owned and owned.get("kind") == "alias":
-        if current_digest == expected_digest:
-            return "current"
-        return "modified"
-    if current_digest == expected_digest:
-        return "current"
-    return "collided"
+        return canonical_state
+    return "current-filesystem" if canonical_state == "current-filesystem" else "collided"
 
 
 def skills_status() -> SkillsStatus:
@@ -1229,22 +1232,17 @@ def skills_status() -> SkillsStatus:
     )
     observed: list[SkillStatusEntry] = []
     for skill in DECLARED_SKILLS:
+        canonical_state = _canonical_state(skill, records, payload, home, manifest_entries)
         for client, destination in SUPPORTED_CLIENTS:
             state = (
-                _canonical_state(skill, records, payload, home, manifest_entries)
+                canonical_state
                 if destination == CANONICAL_SKILLS_ROOT
                 else _compatibility_state(
-                    skill,
-                    records,
-                    home,
-                    manifest_entries,
-                    _skill_digest(records, skill),
+                    skill, records, home, manifest_entries, canonical_state
                 )
             )
-            if state in {"current", "current-filesystem", "stale"} and stale_installed:
+            if state == "current-filesystem" and stale_installed:
                 state = "stale"
-            elif state == "current":
-                state = "current-filesystem"
             observed.append(
                 SkillStatusEntry(
                     client=client,
