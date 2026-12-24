@@ -2,7 +2,6 @@
 name: test
 permissions:
   contents: read
-  actions: write
 jobs:
   route:
     if: always()
@@ -26,7 +25,7 @@ jobs:
         }}")" >> "$GITHUB_OUTPUT"
 
         '
-    - uses: astral-sh/setup-uv@v5
+    - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
     - run: uv sync --locked
     - id: route
       run: uv run python -m scripts.ci_evidence.prepare_activation route --event-name ${{ github.event_name }} --event-file
@@ -57,7 +56,7 @@ jobs:
         ref: ${{ github.sha }}
         fetch-depth: 0
       id: checkout
-    - uses: astral-sh/setup-uv@v5
+    - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
     - run: uv sync --locked
     - id: download-route-report
       if: always()
@@ -137,7 +136,7 @@ jobs:
         ref: ${{ github.event.merge_group.head_sha }}
         path: .cache/event-source
         fetch-depth: 0
-    - uses: astral-sh/setup-uv@v5
+    - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
     - run: uv sync --locked
     - id: event
       env:
@@ -200,7 +199,7 @@ jobs:
         ref: ${{ github.sha }}
         fetch-depth: 0
       id: checkout
-    - uses: astral-sh/setup-uv@v5
+    - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
     - run: uv sync --locked
     - id: download-collection
       uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
@@ -246,7 +245,7 @@ jobs:
         ref: ${{ github.sha }}
         fetch-depth: 0
       id: checkout
-    - uses: astral-sh/setup-uv@v5
+    - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
     - run: uv sync --locked
     - id: download-collection
       uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
@@ -286,7 +285,7 @@ jobs:
         ref: ${{ github.sha }}
         fetch-depth: 0
       id: checkout
-    - uses: astral-sh/setup-uv@v5
+    - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
     - run: uv sync --locked
     - id: sandbox
       run: |

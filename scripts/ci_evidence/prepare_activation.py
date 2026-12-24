@@ -235,11 +235,12 @@ def comparison_profile_bytes(repo_root: Path, profile: str) -> bytes:
 # Canonical complete contracts frozen from the accepted corrected workflow.
 # Any command, dependency, checkout, toolchain, condition or permission change
 # requires fresh profile qualification; structural substring tests are insufficient.
-# The digests have moved twice without it, for the runner label (#919) and for the
-# `boundary` job: neither changes the partitioned suite that the two profiles compare.
+# The digests have moved three times without it, for the runner label (#919), for the
+# `boundary` job, and for pinning setup-uv to a commit and dropping the unused
+# `actions: write`: none changes the partitioned suite that the two profiles compare.
 COMPARISON_CONTRACTS = {
-    'parallel': '8787556601c05761b05a0204e960ff8aef4ff643afb7feb300d00a7ca4d047dc',
-    'serial': 'fe9224f28370fc4b4f36899f199695903f9025b054958a72805eee39d59e20da',
+    'parallel': '28b9af3aa399dae4004b9079072ada8db6fca3a2c452cb4e26f1ca09932c6504',
+    'serial': '74d248e5c02551052c8e9ca9195c4c1c7f72e7eabe4868687ca8c398616651e2',
 }
 
 
