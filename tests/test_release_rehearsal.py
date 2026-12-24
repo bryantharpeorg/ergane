@@ -147,7 +147,7 @@ def test_us1_rehearsal_job_has_own_packages_write_permission() -> None:
 def test_us1_rehearsal_job_signs_pushed_digest_with_cosign() -> None:
     """FR-005: cosign signs the pushed digest, not a tag."""
     job_text = _rehearsal_job_text()
-    assert "uses: sigstore/cosign-installer@v3" in job_text, "cosign-installer missing"
+    assert "uses: sigstore/cosign-installer@" in job_text, "cosign-installer missing"
     cosign_lines = [
         line.strip()
         for line in job_text.splitlines()

@@ -36,7 +36,7 @@ jobs:
       run: |
         set -euo pipefail
         printf 'UV_CACHE_DIR=%s/237-cold-%s-%s-%s-%s\n' "$RUNNER_TEMP" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB" "single" >> "$GITHUB_ENV"
-    - uses: astral-sh/setup-uv@v5
+    - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
       with:
         enable-cache: false
         cache-local-path: ${{ env.UV_CACHE_DIR }}
@@ -102,7 +102,7 @@ jobs:
       run: |
         set -euo pipefail
         printf 'UV_CACHE_DIR=%s/237-cold-%s-%s-%s-%s\n' "$RUNNER_TEMP" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB" "single" >> "$GITHUB_ENV"
-    - uses: astral-sh/setup-uv@v5
+    - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
       with:
         enable-cache: false
         cache-local-path: ${{ env.UV_CACHE_DIR }}
@@ -170,7 +170,7 @@ jobs:
       run: |
         set -euo pipefail
         printf 'UV_CACHE_DIR=%s/237-cold-%s-%s-%s-%s\n' "$RUNNER_TEMP" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB" "$PARTITION" >> "$GITHUB_ENV"
-    - uses: astral-sh/setup-uv@v5
+    - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
       with:
         enable-cache: false
         cache-local-path: ${{ env.UV_CACHE_DIR }}
@@ -226,7 +226,7 @@ jobs:
       run: |
         set -euo pipefail
         printf 'UV_CACHE_DIR=%s/237-cold-%s-%s-%s-%s\n' "$RUNNER_TEMP" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB" "single" >> "$GITHUB_ENV"
-    - uses: astral-sh/setup-uv@v5
+    - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
       with:
         enable-cache: false
         cache-local-path: ${{ env.UV_CACHE_DIR }}

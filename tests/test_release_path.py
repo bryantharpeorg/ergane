@@ -705,10 +705,10 @@ def test_release_graph_orders_tag_validation_build_validation_and_pypi() -> None
 
     publishing_actions = [step for step in package_job["steps"] if step.get("uses")]
     registry_publishing_actions = [
-        step for step in publishing_actions if step.get("uses") != "actions/checkout@v4" and step.get("uses") != "astral-sh/setup-uv@v5"
+        step for step in publishing_actions if not step["uses"].startswith(("actions/checkout@", "astral-sh/setup-uv@"))
     ]
-    assert [step["uses"] for step in registry_publishing_actions] == [
-        "pypa/gh-action-pypi-publish@release/v1"
+    assert [step["uses"].partition("@")[0] for step in registry_publishing_actions] == [
+        "pypa/gh-action-pypi-publish"
     ]
 
 
@@ -838,7 +838,16 @@ def test_publish_to_pypi_step_runs_only_when_the_repository_switch_is_on() -> No
         "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')"
         " && vars.PUBLISH_TO_PYPI == 'true'"
     )
-    assert publish_step["uses"] == "pypa/gh-action-pypi-publish@release/v1"
+    assert publish_step["uses"].startswith("pypa/gh-action-pypi-publish@")
+
+    # A tag or a branch can be moved to other code, so an action from outside
+    # GitHub is named by its commit.
+    for path in sorted(WORKFLOWS_DIR.glob("*.yml")):
+        for job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].values():
+            for used in (step["uses"] for step in job["steps"] if "uses" in step):
+                assert used.startswith("actions/") or re.search(r"@[0-9a-f]{40}$", used), (
+                    f"{path.name} must pin {used} to a commit"
+                )
 
 
 def test_a_matching_tag_with_a_credential_stops_while_pypi_is_switched_off(
