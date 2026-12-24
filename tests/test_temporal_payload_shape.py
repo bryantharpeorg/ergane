@@ -150,6 +150,16 @@ def test_roadmap_status_reconstructs_from_a_payload_that_predates_either_bound()
     assert reconstructed.max_concurrent_nodes == 1
 
 
+def test_roadmap_status_reconstructs_from_a_payload_that_predates_the_holders() -> None:
+    """An older run says nothing of who holds the slots, which reads as nobody."""
+    older = payload_missing(
+        RoadmapStatus(specs=[], running=[], parked=[], held_by=["epic-042-old"]),
+        "held_by",
+    )
+
+    assert decode_as(older, RoadmapStatus).held_by == []
+
+
 def test_the_zero_state_query_reports_the_bounds_in_force() -> None:
     """The construction site that raised the message the operator actually saw.
 
@@ -189,6 +199,16 @@ def test_roadmap_carry_over_reconstructs_from_a_payload_without_a_snapshot() -> 
 
     assert reconstructed == current
     assert reconstructed.previous_status is None
+
+
+@pytest.mark.parametrize("name", ["ended", "failure_chain_id"])
+def test_roadmap_carry_over_reconstructs_from_a_payload_that_predates_a_field(
+    name: str,
+) -> None:
+    """A run that continues from older code names no ended epics and no chain."""
+    current = RoadmapCarryOver()
+
+    assert decode_as(payload_missing(current, name), RoadmapCarryOver) == current
 
 
 def test_roadmap_carry_over_round_trips_the_query_snapshot() -> None:
@@ -598,16 +618,11 @@ MUST_BE_PRESENT: dict[str, tuple[str, ...]] = {
     ),
     "factory.activities.roadmap_activities.CountOpenResult": ("open_ids",),
     "factory.activities.roadmap_activities.DeriveInput": (
-        "spec_text", "epic_id", "feature", "specs_root", "target_repo"
+        "epic_id", "feature", "specs_root", "target_repo"
     ),
-    "factory.activities.roadmap_activities.DriftInput": (
-        "target_repo", "spec_dir", "spec_text"
-    ),
-    # 131-US3: kind 1 — the target repo and spec dir address the landing
-    # history, and the spec text is the record's substance.
-    "factory.activities.roadmap_activities.LandedInput": (
-        "target_repo", "spec_dir", "spec_text"
-    ),
+    "factory.activities.roadmap_activities.DriftInput": ("target_repo", "spec_dir",),
+    # 131-US3: kind 1 — the target repo and spec dir address the landing history.
+    "factory.activities.roadmap_activities.LandedInput": ("target_repo", "spec_dir",),
     "factory.activities.roadmap_activities.OnboardInput": ("target_repo", "spec_dir",),
     "factory.activities.roadmap_activities.PreflightInput": (
         "graph", "proxy_url", "spec_dir"

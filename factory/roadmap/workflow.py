@@ -69,11 +69,16 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
+from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 from temporalio import activity, workflow
 from temporalio.common import RetryPolicy, VersioningBehavior, WorkflowIDReusePolicy
-from temporalio.exceptions import ApplicationError, FailureError
+from temporalio.exceptions import (
+    ApplicationError,
+    FailureError,
+    is_cancelled_exception,
+)
 from temporalio.workflow import ParentClosePolicy
 
 with workflow.unsafe.imports_passed_through():
@@ -86,7 +91,11 @@ with workflow.unsafe.imports_passed_through():
         reset_roadmap_failures,
         send_roadmap_notice,
     )
-    from factory.notify.messages import roadmap_failure_notice, roadmap_recovery_notice
+    from factory.notify.messages import (
+        roadmap_failure_notice,
+        roadmap_recovery_notice,
+        roadmap_spec_failure,
+    )
     from factory.activities.roadmap_activities import (
         CloneInput,
         CountOpenInput,
@@ -102,6 +111,7 @@ with workflow.unsafe.imports_passed_through():
         count_open_epics,
         derive_spec,
         drift_for_spec,
+        follow_landing_branch,
         landed_for_spec,
         onboard_target,
         preflight_spec,
@@ -136,6 +146,18 @@ with workflow.unsafe.imports_passed_through():
         EpicWorkflow,
     )
 
+
+#: The patch marker for filling a slot beside a running child. Decided once per
+#: run — `workflow.patched` remembers its answer — so a run started on older code
+#: keeps that code's order to its end.
+_REFILL_PATCH = "roadmap-free-slot-is-refilled"
+
+#: The patch marker for leaving a spec's text out of the workflow, decided once
+#: per run in the same way (see `RoadmapWorkflow._spec_text`).
+_SPEC_TEXT_PATCH = "roadmap-spec-text-stays-in-activities"
+
+#: The patch marker for reporting a recovery before the idle wait.
+_IDLE_RECOVERY_PATCH = "roadmap-idle-pass-reports-recovery"
 
 #: Sentinel node id for a roadmap-level escalation.  A roadmap run is not a node,
 #: but the escalations table is keyed by (epic_id, node_id); this sentinel keeps
@@ -404,6 +426,13 @@ class RoadmapCarryOver:
     #: fresh read remains the only scheduling authority. Defaulted so payloads
     #: written before it existed decode unchanged.
     previous_status: "RoadmapStatus | None" = None
+    #: Specs whose child epic ended without a result: not dispatched again by
+    #: this chain, and not in `landed`, because whether their stories landed is
+    #: still the landing branch's to answer.
+    ended: tuple[str, ...] = ()
+    #: The chain this run belongs to when it reports failures
+    #: (`RoadmapWorkflow`'s `_failure_chain_id`). Empty starts a chain of its own.
+    failure_chain_id: str = ""
 
     @classmethod
     def from_state(
@@ -520,6 +549,11 @@ class RoadmapStatus:
     max_concurrent_epics: int = 1
     max_concurrent_nodes: int = 1
     paused: bool = False
+    #: The open epics that left no slot free, when a dispatchable spec was
+    #: waiting for one at the last pass; empty otherwise. An epic the roadmap did
+    #: not start is in none of the fields above, and one that outlived its spec
+    #: can hold the only slot for days while everything else here reads idle.
+    held_by: list[str] = field(default_factory=list)
 
 
 #: Reads and small writes: a corpus parse, a spec read, a derivation, the
@@ -553,9 +587,15 @@ _GIT = {"start_to_close_timeout": timedelta(minutes=10), "retry_policy": _RETRIE
 
 @dataclass(frozen=True)
 class ReadCorpusInput:
-    """The specs root to read the corpus from (FR-006 corpus read)."""
+    """The specs root to read the corpus from (FR-006 corpus read).
+
+    `target_repo` is the roadmap's own clone. When the specs root is inside it,
+    the read may first bring that clone up to the landing branch
+    (`follow_landing_branch`). Empty from a run older than the field.
+    """
 
     specs_root: str
+    target_repo: str = ""
 
 
 @dataclass(frozen=True)
@@ -573,16 +613,34 @@ async def read_corpus_activity(request: ReadCorpusInput) -> Roadmap:
     A `RoadmapError` (a broken corpus) propagates as an activity failure the
     workflow raises — a corpus that does not parse is a hard stop, not a
     parked spec: there is no spec to park, and the operator's move is to fix
-    the grammar.
+    the grammar. So does a specs root whose repository is not on this host.
     """
+    return await asyncio.to_thread(_read_corpus, request)
+
+
+def _read_corpus(request: ReadCorpusInput) -> Roadmap:
+    """The blocking half: git, which may wait on a remote, and then the files."""
+    root = Path(request.specs_root)
+    if not root.exists() and not root.parent.exists():
+        # A repository with no specs yet is an empty corpus. No repository at all
+        # is a wrong path, and reading that as empty would dispatch nothing on
+        # every tick and call each one a success.
+        raise ApplicationError(
+            f"specs root {root} does not exist on this worker's host, and neither "
+            "does the directory that would hold it. What started this roadmap was "
+            "probably set up on another host, or before the repository moved. Run "
+            "`ergane init` in the repository's current checkout; if a schedule "
+            "Ergane did not name is what starts it, remove that with "
+            "`temporal schedule delete --schedule-id <id>`.",
+            non_retryable=True,
+        )
+    follow_landing_branch(request.specs_root, request.target_repo)
     return read_roadmap(request.specs_root)
 
 
 @activity.defn
 async def read_spec_text_activity(request: ReadSpecInput) -> str:
     """Read one spec's text for derivation (the workflow cannot read files)."""
-    from pathlib import Path
-
     return (Path(request.specs_root) / request.spec_dir / "spec.md").read_text(
         encoding="utf-8"
     )
@@ -632,6 +690,13 @@ class RoadmapWorkflow:
         #: child that completed without landing marks landed=False so the
         #: readiness report can name it finished-but-not-landed (acceptance 4).
         self._landed: dict[str, LandedStatus] = {}
+        #: Specs whose child ended with no result to read. A set, held as a dict
+        #: for its order. See `RoadmapCarryOver.ended`.
+        self._ended: dict[str, None] = {}
+        #: The chain failures are recorded with: the first run of a chain that
+        #: continued because its epics concluded. That chain is one piece of
+        #: work, so the run after a failed epic is not a recovery from it.
+        self._failure_chain_id = ""
         #: Specs parked this run, keyed by spec_dir. A parked spec does not
         #: re-dispatch — one bad spec must not stall the line, and the line does
         #: not retry it forever (FR-006, plan § Edge Cases). Written by `_park`
@@ -671,6 +736,13 @@ class RoadmapWorkflow:
         self._paused = False
         self._promotions: dict[str, None] = {}
         self._rescan_requested = False
+        #: Something an operator said may have made a spec dispatchable, so a
+        #: free slot beside a running child is worth another pass. Separate from
+        #: `_rescan_requested`, which the idle wait consumes at quiescence.
+        self._refill_requested = False
+        #: The epics that kept the last pass from dispatching anything (see
+        #: `RoadmapStatus.held_by`). Read by the query, never by the scheduler.
+        self._held_by: list[str] = []
         #: The last complete status, restored from the carry-over at CAN and
         #: spent by the first fresh corpus read. It is never a scheduling input.
         self._previous_status: RoadmapStatus | None = None
@@ -700,18 +772,22 @@ class RoadmapWorkflow:
         if self._initializing:
             self._early_signals.append(self.resume_roadmap)
         self._paused = False
+        self._refill_requested = True
 
     @workflow.signal
     def rescan(self) -> None:
-        """Wake an idle roadmap and re-read the corpus in the next pass (FR-007).
+        """Re-read the corpus now, if there is anywhere to put what it finds (FR-007).
 
-        A no-op when the roadmap is not idle: a `rescan` that arrives while a
-        child is in flight is recorded as a flag and consumed at the next
-        quiescence, where the loop re-reads before deciding whether to idle.
+        An idle roadmap wakes and reads. One with a child in flight reads too,
+        as long as a slot is free beside that child: this is how an operator who
+        has just made a spec ready says so, instead of waiting for the epic to
+        end. With every slot taken there is nothing to fill, and the pass that
+        follows the next completion reads the corpus anyway.
         """
         if self._initializing:
             self._early_signals.append(self.rescan)
         self._rescan_requested = True
+        self._refill_requested = True
 
     @workflow.signal
     def promote_spec(self, spec_dir: str) -> None:
@@ -729,6 +805,7 @@ class RoadmapWorkflow:
                 lambda: self._promotions.__setitem__(spec_dir, None)
             )
         self._promotions[spec_dir] = None
+        self._refill_requested = True
 
     @workflow.signal
     def unpark_spec(self, spec_dir: str) -> None:
@@ -756,6 +833,7 @@ class RoadmapWorkflow:
         if self._initializing:
             self._early_signals.append(lambda: self._parked.pop(spec_dir, None))
         self._parked.pop(spec_dir, None)
+        self._refill_requested = True
 
     @workflow.query
     def roadmap_status(self) -> RoadmapStatus:
@@ -783,6 +861,7 @@ class RoadmapWorkflow:
                     max_concurrent_epics=self._max_concurrent_epics,
                     max_concurrent_nodes=self._max_concurrent_nodes,
                     paused=self._paused,
+                    held_by=list(self._held_by),
                 )
             # With no prior complete reading, the same bounds are the only
             # facts known. Leaning on record defaults instead would report one
@@ -794,6 +873,7 @@ class RoadmapWorkflow:
                 max_concurrent_epics=self._max_concurrent_epics,
                 max_concurrent_nodes=self._max_concurrent_nodes,
                 paused=self._paused,
+                held_by=list(self._held_by),
             )
         # The query is read-only and runs without a request in scope, so it
         # cannot execute activities. It reports the landed and drift answers
@@ -810,7 +890,8 @@ class RoadmapWorkflow:
             unlanded = [
                 dep
                 for dep in r.blockers
-                if dep in self._landed and not self._landed[dep].landed
+                if dep in self._ended
+                or (dep in self._landed and not self._landed[dep].landed)
             ]
             # A spec's own landed state: observed takes precedence (the stronger,
             # derived fact), then attested (frontmatter `state: landed` — the
@@ -831,6 +912,9 @@ class RoadmapWorkflow:
             elif entry.state is SpecState.LANDED:
                 own_landed = True
                 own_kind = LandedKind.ATTESTED
+            elif entry.spec_dir in self._ended:
+                own_landed = False
+                own_kind = LandedKind.OBSERVED
             else:
                 own_landed = False
                 own_kind = None
@@ -856,6 +940,7 @@ class RoadmapWorkflow:
             max_concurrent_epics=self._max_concurrent_epics,
             max_concurrent_nodes=self._max_concurrent_nodes,
             paused=self._paused,
+            held_by=list(self._held_by),
         )
 
     # --- the main loop ---------------------------------------------------------
@@ -922,6 +1007,8 @@ class RoadmapWorkflow:
 
     async def _run_inner(self, request: RoadmapInput) -> RoadmapStatus:
         """The scheduler body, separated from the failure boundary (FR-009)."""
+        carried = request.carry_over.failure_chain_id if request.carry_over else ""
+        self._failure_chain_id = carried or workflow.info().run_id
         replay_early_signals = workflow.patched(
             "roadmap-early-signals-survive-carry-over"
         )
@@ -935,6 +1022,7 @@ class RoadmapWorkflow:
         if request.carry_over is not None:
             self._previous_status = request.carry_over.previous_status
             self._landed = request.carry_over.landed_map()
+            self._ended = dict.fromkeys(request.carry_over.ended)
             self._parked = request.carry_over.parked_map()
             self._promotions = {d: None for d in request.carry_over.promotion_set()}
             self._paused = request.carry_over.paused
@@ -958,15 +1046,18 @@ class RoadmapWorkflow:
         completed_this_run = False
 
         while True:
+            # Everything said before this read is answered by it. A signal that
+            # lands after this line asks for one more pass.
+            self._refill_requested = False
             self._roadmap = await workflow.execute_activity(
                 read_corpus_activity,
-                ReadCorpusInput(specs_root=request.specs_root),
+                ReadCorpusInput(
+                    specs_root=request.specs_root, target_repo=request.target_repo
+                ),
                 **_FAST,
             )
             self._previous_status = None
-            # Per-spec text is read lazily by `_spec_text` and cached in
-            # `_roadmap_text` so drift detection and derivation see the same text
-            # without adding a batch read activity to every pass (SC-003).
+            # Filled only by a run older than `_SPEC_TEXT_PATCH`; see `_spec_text`.
             self._roadmap_text = {}
             # Apply the operator's promotions: a draft the operator promoted
             # by signal is treated as ready this pass (FR-008, acceptance 3).
@@ -992,7 +1083,8 @@ class RoadmapWorkflow:
             # concluded is recorded in `_landed` (landed or finished-but-not-
             # landed); neither re-dispatches — a landed spec is done, and a
             # finished-but-not-landed spec's dependents stay blocked by
-            # acceptance 4 (the line does not retry it forever, FR-006).
+            # acceptance 4 (the line does not retry it forever, FR-006). One
+            # whose child gave no result is in `_ended`, for the same reason.
             # Lexicographic order is `read_roadmap`'s sorted order, which the
             # numbered directories make the declared order (FR-005, acceptance 5).
             dispatchable = [
@@ -1002,6 +1094,7 @@ class RoadmapWorkflow:
                 and entry.spec_dir not in self._children
                 and entry.spec_dir not in self._parked
                 and entry.spec_dir not in self._landed
+                and entry.spec_dir not in self._ended
             ]
 
             # Capacity: count every open epic-* workflow (the roadmap's own
@@ -1010,24 +1103,47 @@ class RoadmapWorkflow:
             # poll (FR-004). A paused roadmap reads capacity but dispatches
             # nothing: the in-flight child finishes, then dispatch parks.
             free = 0
+            self._held_by = []
             if dispatchable and not self._paused:
                 open_result = await workflow.execute_activity(
                     count_open_epics, CountOpenInput(), **_FAST
                 )
                 free = request.max_concurrent_epics - len(open_result.open_ids)
-                # Dispatch in declaration order up to the free slots. A spec
-                # that parks inside `_dispatch` consumes no slot, so the loop
-                # below re-reads capacity and reaches the next dispatchable spec
-                # in the same run — one bad spec never stalls the line (FR-006).
-                for entry in dispatchable[: max(0, free)]:
-                    await self._dispatch(entry, request)
+                if free <= 0:
+                    self._held_by = list(open_result.open_ids)
+                if workflow.patched(_REFILL_PATCH):
+                    # Dispatch in declaration order until the free slots are
+                    # used. Only a started child uses one: a spec that parks
+                    # leaves its slot to the next in line, in this same pass,
+                    # so one bad spec never stalls the line (FR-006).
+                    slots = max(0, free)
+                    for entry in dispatchable:
+                        if slots == 0 or self._paused:
+                            break
+                        await self._dispatch(entry, request)
+                        if entry.spec_dir in self._children:
+                            slots -= 1
+                else:
+                    for entry in dispatchable[: max(0, free)]:
+                        await self._dispatch(entry, request)
 
             if self._children:
                 # Wait for any child to complete — the event that wakes the
                 # scheduler (FR-004). Reap finished children, record their landed
                 # status, and loop to recompute readiness against the new facts.
+                # An operator's signal wakes it too while a slot is free: the
+                # limit is a rolling one, and the child still running may have
+                # hours to go. A child exists only because this run dispatched
+                # it, so the marker was already decided above and is reread here.
+                refills = workflow.patched(_REFILL_PATCH)
                 await workflow.wait_condition(
                     lambda: any(handle.done() for handle in self._children.values())
+                    or (
+                        refills
+                        and self._refill_requested
+                        and not self._paused
+                        and len(self._children) < request.max_concurrent_epics
+                    )
                 )
                 for spec_dir, handle in list(self._children.items()):
                     if not handle.done():
@@ -1037,7 +1153,21 @@ class RoadmapWorkflow:
                     # the sandbox resolves the child's return value into it, so
                     # awaiting it raises (an `EpicStatus` is not awaitable). The
                     # `done()` guard above makes the value available now.
-                    status = handle.result()
+                    try:
+                        status = handle.result()
+                    except FailureError as exc:
+                        # The child was terminated, cancelled or timed out, or it
+                        # failed: there is no result to read, and `result()`
+                        # raises instead. Ending a wedged epic by hand is the
+                        # operator's only remedy for one, so it costs that epic
+                        # and nothing else. Marked only here, where a run that
+                        # predates it would have failed.
+                        if not workflow.patched("roadmap-child-failure-is-reaped"):
+                            raise
+                        await self._report_ended_child(request, spec_dir, exc)
+                        self._ended[spec_dir] = None
+                        completed_this_run = True
+                        continue
                     if not _is_epic_status(status):
                         received = type(status).__name__
                         await self._report_roadmap_failure(
@@ -1081,7 +1211,8 @@ class RoadmapWorkflow:
             # the bound held the rest), loop to reach it; if capacity is zero
             # we cannot make progress this run (every slot is held by an epic
             # the roadmap cannot observe completing), so we stop rather than
-            # spin. Otherwise nothing is dispatchable and nothing is in flight.
+            # spin, and `held_by` names those epics in the answer. Otherwise
+            # nothing is dispatchable and nothing is in flight.
             if free > 0 and any(
                 entry.spec_dir not in self._parked
                 and entry.spec_dir not in self._landed
@@ -1099,6 +1230,8 @@ class RoadmapWorkflow:
             # open, so the boundary is safe and history stays flat. Without idle
             # config the loop returns exactly as it did before (acceptance 5).
             if request.idle_rescan_s:
+                if workflow.patched(_IDLE_RECOVERY_PATCH):
+                    await self._report_idle_pass(request)
                 while True:
                     try:
                         await workflow.wait_condition(
@@ -1115,7 +1248,7 @@ class RoadmapWorkflow:
                         await workflow.wait_condition(lambda: not self._paused)
                         continue
                     self._rescan_requested = False
-                    return await self._continue_as_new(request)
+                    return await self._continue_as_new(request, same_work=False)
             break
 
         # A successful run clears any accumulated consecutive-failure count and
@@ -1125,7 +1258,9 @@ class RoadmapWorkflow:
 
     # --- continue-as-new: the durability boundary (FR-007) -------------------
 
-    async def _continue_as_new(self, request: RoadmapInput) -> RoadmapStatus:
+    async def _continue_as_new(
+        self, request: RoadmapInput, *, same_work: bool = True
+    ) -> RoadmapStatus:
         """Continue-as-new at quiescence, carrying the run's state (FR-007).
 
         Called only when zero children are open and a child has concluded this
@@ -1136,6 +1271,10 @@ class RoadmapWorkflow:
         raises `NoReturn`, so the return annotation is the status the new run
         will eventually produce (the SDK surfaces it to the caller across the
         chain).
+
+        `same_work` is false after an idle wait. The next run is then a new look
+        at the corpus, as a schedule's next tick would be, and counts whatever
+        failures it meets as its own.
         """
         carry = RoadmapCarryOver.from_state(
             landed=self._landed,
@@ -1146,7 +1285,12 @@ class RoadmapWorkflow:
             max_concurrent_nodes=self._max_concurrent_nodes,
             idle_rescan_s=request.idle_rescan_s,
         )
-        carry = replace(carry, previous_status=self.roadmap_status())
+        carry = replace(
+            carry,
+            previous_status=self.roadmap_status(),
+            ended=tuple(sorted(self._ended)),
+            failure_chain_id=self._failure_chain_id if same_work else "",
+        )
         return await workflow.continue_as_new(
             RoadmapInput(
                 specs_root=request.specs_root,
@@ -1214,12 +1358,33 @@ class RoadmapWorkflow:
             failure_text = self._roadmap_failure_message(exc)
             try:
                 await self._report_roadmap_failure(
-                    request, f"roll_up_landed_spec({spec_dir}) failed: {failure_text}"
+                    request,
+                    roadmap_spec_failure("roll_up_landed_spec", spec_dir, failure_text),
                 )
             except Exception as report_exc:
                 workflow.logger.exception(
                     "roll_up_landed_spec(%s) failure reporting raised: %s", spec_dir, report_exc
                 )
+
+    async def _report_ended_child(
+        self, request: RoadmapInput, spec_dir: str, exc: FailureError
+    ) -> None:
+        """Tell the operator a child epic ended with no result to read.
+
+        Best-effort, as the rollup's report is: a reporter that is down must not
+        bring back the failure this branch exists to contain.
+        """
+        kind = type(exc.cause or exc).__name__
+        try:
+            await self._report_roadmap_failure(
+                request,
+                f"child epic for {spec_dir} ended without a result: "
+                f"{kind}: {self._roadmap_failure_message(exc)}",
+            )
+        except Exception as report_exc:
+            workflow.logger.exception(
+                "reporting the ended child epic for %s raised: %s", spec_dir, report_exc
+            )
 
     async def _report_roadmap_failure(
         self, request: RoadmapInput, failure_text: str
@@ -1230,7 +1395,9 @@ class RoadmapWorkflow:
         it survives workflow restarts. The roadmap-failure record is written
         before the send is attempted (FR-010): a notifier that is down loses the
         message, not the fact. Repetition is throttled so one message carries the
-        count instead of one message per failure (FR-009, acceptance 2).
+        count instead of one message per failure (FR-009, acceptance 2). The count
+        is per cause, and a cause this run has already recorded comes back as 0,
+        which pages nobody.
 
         The page is a notice, not an escalation: no inline keyboard, no offered
         choice, no response deadline, and no pending escalation row (US2).
@@ -1243,6 +1410,7 @@ class RoadmapWorkflow:
                 db_path=None,
                 roadmap_id=roadmap_id,
                 failure_text=failure_text,
+                chain_id=self._failure_chain_id,
             ),
             **_FAST,
         )
@@ -1268,7 +1436,9 @@ class RoadmapWorkflow:
 
         A successful pass resets the consecutive-failure count (FR-009,
         acceptance 3). If the store shows prior failures, a recovery message is
-        sent so the operator knows the scheduler is healthy again.
+        sent so the operator knows the scheduler is healthy again. A run that got
+        here with failures of its own, or of the runs it continues, has recovered
+        from nothing: the store keeps the causes they recorded and answers 0.
         """
         roadmap_id = roadmap_workflow_id(request.specs_root)
         prior_count = await workflow.execute_activity(
@@ -1276,6 +1446,7 @@ class RoadmapWorkflow:
             ResetRoadmapFailuresInput(
                 db_path=None,
                 roadmap_id=roadmap_id,
+                chain_id=self._failure_chain_id,
             ),
             **_FAST,
         )
@@ -1286,6 +1457,20 @@ class RoadmapWorkflow:
                 SendRoadmapNoticeInput(roadmap_id=roadmap_id, message=message),
                 **_NOTIFY,
             )
+
+    async def _report_idle_pass(self, request: RoadmapInput) -> None:
+        """Report a recovery from a roadmap that waits instead of finishing.
+
+        Without this an idle roadmap never forgot a cause: one that came back
+        weeks after it was fixed went on from its old count, in silence. It is
+        best-effort, because this roadmap has no next tick to start it again.
+        """
+        try:
+            await self._report_run_success(request)
+        except Exception as exc:
+            if is_cancelled_exception(exc):
+                raise
+            workflow.logger.exception("reporting an idle pass raised: %s", exc)
 
     def _apply_promotions(self, roadmap: Roadmap) -> Roadmap:
         """Return a roadmap where promoted drafts are treated as ready (FR-008).
@@ -1320,21 +1505,16 @@ class RoadmapWorkflow:
                 entries.append(entry)
         return Roadmap(specs_root=roadmap.specs_root, entries=entries)
 
-    async def _read_spec_texts(self, specs_root: str) -> dict[str, str]:
-        """Read every spec's text on demand, not in a batch (FR-009, FR-010).
-
-        The drift resolver needs the current spec text for each `state: landed`
-        spec, and `_dispatch` needs it for derivation. Reading lazily per spec
-        keeps history small: a batch read would add N activities to every pass
-        for a corpus of N specs, and US3's history-bound test measures each run.
-        Workflow code cannot touch the filesystem, so each read runs as an activity.
-        """
-        if self._roadmap is None:
-            return {}
-        return {}
-
     async def _spec_text(self, specs_root: str, spec_dir: str) -> str:
-        """Read one spec's text, caching it per pass."""
+        """The spec text to put in an activity's input: none, since the patch.
+
+        The activities read the document themselves (`spec_text_of`). Carried
+        through here it was recorded once per read and once per use, which made
+        it nearly all of a run's history. A run that was already open keeps the
+        read it recorded, cached per pass so its drift and derivation agree.
+        """
+        if workflow.patched(_SPEC_TEXT_PATCH):
+            return ""
         text = self._roadmap_text.get(spec_dir)
         if text is None:
             text = await workflow.execute_activity(
@@ -1613,6 +1793,7 @@ class RoadmapWorkflow:
                         target_repo=request.target_repo,
                         spec_dir=spec_dir,
                         spec_text=spec_text,
+                        specs_root=request.specs_root,
                     ),
                     **_FAST,
                 )
@@ -1622,7 +1803,7 @@ class RoadmapWorkflow:
                 failure_text = self._roadmap_failure_message(exc)
                 await self._report_roadmap_failure(
                     request,
-                    f"drift_for_spec({spec_dir}) failed: {failure_text}",
+                    roadmap_spec_failure("drift_for_spec", spec_dir, failure_text),
                 )
                 cached[spec_dir] = False
                 return False
@@ -1679,6 +1860,7 @@ class RoadmapWorkflow:
                         target_repo=request.target_repo,
                         spec_dir=entry.spec_dir,
                         spec_text=spec_text,
+                        specs_root=request.specs_root,
                     ),
                     **_FAST,
                 )
@@ -1688,7 +1870,9 @@ class RoadmapWorkflow:
                 failure_text = self._roadmap_failure_message(exc)
                 await self._report_roadmap_failure(
                     request,
-                    f"landed_for_spec({entry.spec_dir}) failed: {failure_text}",
+                    roadmap_spec_failure(
+                        "landed_for_spec", entry.spec_dir, failure_text
+                    ),
                 )
                 landed[entry.spec_dir] = None
         return landed
