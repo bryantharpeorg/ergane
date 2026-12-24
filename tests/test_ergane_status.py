@@ -840,7 +840,7 @@ def test_the_roadmap_section_says_when_the_run_it_quotes_is_dead(
 async def test_a_run_whose_description_cannot_be_read_costs_only_its_line(
     unreadable: Exception,
 ) -> None:
-    """The last is a run in a state newer than this client, such as a paused one."""
+    """The last is a run in a state newer than this client has a name for."""
     handle = _HandleWhoseDescribeRaises(unreadable)
 
     assert await status_module.closed_run_status(handle) is None
@@ -2180,13 +2180,20 @@ def _is_temporal_await(await_node: ast.Await) -> bool:
     return any(marker in call_text for marker in _TEMPORAL_CALL_MARKERS)
 
 
-def _nearest_try_ancestor(await_node: ast.Await, function: ast.AST, parents: dict[ast.AST, ast.AST]) -> ast.Try | None:
+def _nearest_try_ancestor(await_node: ast.AST, function: ast.AST, parents: dict[ast.AST, ast.AST]) -> ast.Try | None:
     cur: ast.AST | None = await_node
     while cur is not function and cur is not None:
         cur = parents.get(cur)
         if isinstance(cur, ast.Try):
             return cur
     return None
+
+
+def _waits(node: ast.AST) -> bool:
+    """An `await`, an `async for`, or an `async for` inside a comprehension."""
+    if isinstance(node, ast.comprehension):
+        return bool(node.is_async)
+    return isinstance(node, (ast.Await, ast.AsyncFor))
 
 
 def _awaiting_functions(path: Path) -> dict[str, ast.AST]:
@@ -2203,7 +2210,7 @@ def _awaiting_functions(path: Path) -> dict[str, ast.AST]:
     for node in ast.walk(tree):
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
-        if any(isinstance(sub, (ast.Await, ast.AsyncFor)) for sub in ast.walk(node)):
+        if any(_waits(sub) for sub in ast.walk(node)):
             found[node.name] = node
     # Attach parent maps so helper functions can walk from awaits to tries.
     found["__parents__"] = parents  # type: ignore[assignment]
@@ -2211,7 +2218,7 @@ def _awaiting_functions(path: Path) -> dict[str, ast.AST]:
 
 
 def _try_groups(function: ast.AST, parents: dict[ast.AST, ast.AST]) -> set[tuple[str, ...]]:
-    """Every guard clause of the nearest `try` around each await.
+    """Every guard clause of the nearest `try` around each await or `async for`.
 
     Returns the set of handler tuples as the source spells them, flattened
     across the distinct try statements that guard awaits in this function.
@@ -2220,7 +2227,7 @@ def _try_groups(function: ast.AST, parents: dict[ast.AST, ast.AST]) -> set[tuple
     clauses: set[tuple[str, ...]] = set()
     seen_try_ids: set[int] = set()
     for sub in ast.walk(function):
-        if not isinstance(sub, ast.Await):
+        if not _waits(sub):
             continue
         try_node = _nearest_try_ancestor(sub, function, parents)
         if try_node is None or id(try_node) in seen_try_ids:
@@ -2458,9 +2465,8 @@ BLANKET_GUARDS = frozenset({"Exception", "BaseException", "<bare except>"})
 #: reason it stands. Compared whole, so an entry whose site is gone fails too.
 BLANKET_GUARDS_ALLOWED: dict[tuple[str, str, tuple[str, ...]], str] = {
     ("factory/cli/nouns/build.py", "_live_spend", ("Exception",)): (
-        "guards decoding a heartbeat payload already in hand; the describe that "
-        "fetched it names TRANSPORT_FAILED and QUERY_REFUSED, which "
-        "EXPECTED_GUARDS pins"
+        "guards decoding a heartbeat payload already in hand; "
+        "test_the_allowed_blanket_guard_is_around_the_decode_alone holds it there"
     ),
 }
 
@@ -2501,6 +2507,49 @@ def test_no_temporal_call_site_is_guarded_by_a_blanket_except(
     )
 
     assert _blanket_offenders(discovered) == set(BLANKET_GUARDS_ALLOWED)
+
+
+def _blanket_guarded_awaits(function: ast.AST, parents: dict[ast.AST, ast.AST]) -> list[str]:
+    """What is awaited under a blanket clause, as the source spells it."""
+    guarded = []
+    for sub in ast.walk(function):
+        if not isinstance(sub, ast.Await):
+            continue
+        try_node = _nearest_try_ancestor(sub, function, parents)
+        if try_node is not None and any(
+            BLANKET_GUARDS & set(_caught_names(handler)) for handler in try_node.handlers
+        ):
+            guarded.append(ast.unparse(sub.value))
+    return guarded
+
+
+def test_the_allowed_blanket_guard_is_around_the_decode_alone(specs_root: Path) -> None:
+    """The allowance names a function, and the function also describes the epic. A
+    blanket clause added beside the two that guard that call would be allowed too."""
+    functions = _awaiting_functions(CLI_ROOT / "nouns" / "build.py")
+    parents = functions.pop("__parents__")
+
+    (guarded,) = _blanket_guarded_awaits(functions["_live_spend"], parents)  # type: ignore[arg-type]
+
+    assert "converter.decode(" in guarded
+    assert "handle." not in guarded
+
+
+@pytest.mark.parametrize(
+    "loop",
+    ["async for run in client.list_workflows(): pass", "[run async for run in client.list_workflows()]"],
+)
+def test_the_sweep_sees_the_guard_around_an_async_loop(loop: str, tmp_path: Path) -> None:
+    """A listing is read by iterating it, and nothing there is awaited by name."""
+    module = tmp_path / "module.py"
+    module.write_text(
+        f"async def reads(client):\n    try:\n        {loop}\n    except Exception:\n        pass\n",
+        encoding="utf-8",
+    )
+    functions = _awaiting_functions(module)
+    parents = functions.pop("__parents__")
+
+    assert _try_groups(functions["reads"], parents) == {("Exception",)}  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize(
