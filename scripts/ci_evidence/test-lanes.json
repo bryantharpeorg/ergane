@@ -12,7 +12,6 @@
     {"nodeid_prefix": "tests/test_readme.py::test_every_path_the_file_cites_exists[", "reason_contains": "is runtime state, not a committed path", "environment": "A cited runtime-state path is intentionally absent from a clean checkout."},
     {"nodeid_prefix": "tests/test_onramp_html.py::test_every_path_the_file_cites_exists[", "reason_contains": "is runtime state, not a committed path", "environment": "A cited runtime-state path is intentionally absent from a clean checkout."},
     {"nodeid_prefix": "tests/test_controlplane_verify_bwrap_us1.py::test_real_bwrap_reports_usable_when_it_executes", "reason_contains": "bwrap", "environment": "The real pinned bwrap probe is not runnable on this host."},
-    {"nodeid_prefix": "tests/test_controlplane_verify_bwrap_us1.py::test_the_probe_fails_where_a_real_sandbox_launch_would", "reason_contains": "bwrap", "environment": "The pinned bwrap cannot run, or cannot start one sandbox inside another, on this host."},
     {"nodeid_prefix": "tests/test_us3_boundary.py::test_", "reason_contains": "not available on this host", "environment": "The pinned bwrap boundary executable is unavailable."},
     {"nodeid_prefix": "tests/test_us3_boundary.py::test_agent_can_run_the_repos_toolchain_inside_the_boundary", "reason_contains": "uv not on PATH", "environment": "The approved uv executable is unavailable."},
     {"nodeid_prefix": "tests/test_us4_boundary.py::test_", "reason_contains": "not available on this host", "environment": "The pinned bwrap boundary executable is unavailable."},

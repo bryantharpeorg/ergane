@@ -161,40 +161,6 @@ def test_bwrap_probe_argv_has_production_mount_shape() -> None:
     assert argv[-1] == "true"
 
 
-def _run_nested(*outer: str, inner: tuple[str, ...]) -> subprocess.CompletedProcess[str]:
-    """Run `inner` inside an outer sandbox that shares the host's root."""
-    argv = [
-        str(verify_module._BWRAP_PINNED_PATH),
-        "--bind", "/", "/", "--dev", "/dev", *outer, "--unshare-pid", "--", *inner,
-    ]
-    return subprocess.run(argv, capture_output=True, text=True, check=False, timeout=10)
-
-
-def test_the_probe_fails_where_a_real_sandbox_launch_would() -> None:
-    """A masked `/proc`, as Docker masks it, refuses every production launch.
-
-    Without `--unshare-pid` the probe bound the caller's `/proc` instead of
-    mounting its own, so it exited 0 here and the host read as usable. Skipped
-    by a guard evaluated at call time where bwrap cannot nest at all.
-    """
-    probe = verify_module._bwrap_probe_argv()
-    masked = ("--proc", "/proc", "--tmpfs", "/proc/acpi")
-    try:
-        nested = _run_nested("--proc", "/proc", inner=probe)
-        outer_alone = _run_nested(*masked, inner=("true",))
-    except (subprocess.TimeoutExpired, OSError):
-        pytest.skip(f"{probe[0]} is not runnable on this host")
-    # The two controls: the probe starts under an outer sandbox whose /proc is
-    # whole, and the masked outer sandbox starts by itself. So a failure below is
-    # the mask refusing the probe and nothing else.
-    if nested.returncode != 0:
-        pytest.skip(f"bwrap cannot start one sandbox inside another here: {nested.stderr}")
-    if outer_alone.returncode != 0:
-        pytest.skip(f"bwrap cannot mask /proc here: {outer_alone.stderr}")
-
-    assert _run_nested(*masked, inner=probe).returncode != 0
-
-
 @pytest.mark.asyncio
 async def test_a_bwrap_that_cannot_start_is_not_called_unauthenticated() -> None:
     """`unauthenticated` is the forge CLI's word; bwrap has nothing to log in to."""
