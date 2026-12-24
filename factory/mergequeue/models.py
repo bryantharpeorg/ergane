@@ -209,6 +209,10 @@ class Landing:
     rearmed_once: bool = False
     #: 272-US4: the last requeue was a free rebase.
     requeued_free: bool = False
+    #: When an operator's `RETRY` restarted the stall window. `enqueued_at` keeps
+    #: its own meaning, the request whose queue events count, so what the queue
+    #: did while the page was open is still read after the answer.
+    stall_since: str | None = None
 
 
 @dataclass(frozen=True)

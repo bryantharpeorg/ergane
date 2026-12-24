@@ -11,6 +11,7 @@ from factory.mergequeue.classify import QueueDecision, QueueSignal, classify
 from factory.mergequeue.gh import GH_NOT_FOUND, GH_REFUSED, GhClient, GhError
 from factory.mergequeue.models import (
     Landing, LandingConfig, ObservedOutcome, PrSnapshot, QueueOutcome,
+    RequiredCheckFailure,
 )
 from factory.workgraph import workflow as wm
 from factory.workgraph.models import NodeState
@@ -198,9 +199,18 @@ def world_snapshot(event=None):
     return replace(snapshot, observed_at="2099-01-01T00:00:01Z")
 
 
+class PerOffer(PollingWorld):
+    """One answer per offer of the PR, repeated to whoever reads until the next."""
+
+    def _next_answer(self, node_id):
+        offers = sum(self._pr_number_for(node_id) == r.pr_number for r in self.enqueue_requests)
+        answers = self.poll_answers[node_id]
+        return answers[min(offers, len(answers)) - 1]
+
+
 @pytest.mark.parametrize("reason", ["failed_checks", "manual"])
 async def test_known_ejection_takes_the_existing_route(env, reason):
-    world = PollingWorld({"us1": [passing(), passing()]}, client=env.client,
+    world = PerOffer({"us1": [passing(), passing()]}, client=env.client,
                          poll_answers={"us1": [world_snapshot(removal(reason)), merged_snapshot()]})
     status = await bounded(run_epic(env, world, graph=one_node(), landing_config=CONFIG))
     node = status.nodes["us1"]
@@ -222,7 +232,7 @@ async def test_known_ejection_takes_the_existing_route(env, reason):
                                        disabled("changed", reason="Auto-merge policy: EXACT")])
 @pytest.mark.parametrize("press", ["KILL", "RETRY", None, "KILL_EPIC"])
 async def test_unknown_reason_pages_once_verbatim_and_retry_resends(env, event, press):
-    world = PollingWorld({"us1": [passing()]}, client=env.client, press=press,
+    world = PerOffer({"us1": [passing()]}, client=env.client, press=press,
                          poll_answers={"us1": [world_snapshot(event), merged_snapshot()]})
     status = await bounded(run_epic(env, world, graph=one_node(), landing_config=CONFIG))
     [page] = world.escalation_requests
@@ -245,7 +255,8 @@ async def test_lost_arm_uses_one_resend_then_pages_on_recurrence(env, second_los
     status = await bounded(run_epic(env, world, graph=one_node(), landing_config=CONFIG))
     assert len(world.enqueue_requests) == 2
     assert world.enqueue_requests[0] == world.enqueue_requests[1]
-    assert world.attempts_for("us1") == 2
+    # The ending answer reads the PR once more before it acts on it.
+    assert world.attempts_for("us1") == 2 + int(second_lost)
     assert len(world.escalation_requests) == int(second_lost)
     assert status.nodes["us1"].state == (NodeState.KILLED if second_lost else NodeState.MERGED)
     assert status.nodes["us1"].recovery_cycles == 0 and not world.sync_requests
@@ -301,3 +312,61 @@ def test_new_fields_round_trip_and_old_payloads_keep_defaults():
     assert decode_as(payload_of(outcome), ObservedOutcome) == outcome
     assert decode_as(payload_missing(outcome, "detail"), ObservedOutcome).detail == ""
     assert len(QueueOutcome) == 5
+
+
+QUEUED_PATCH = "queued-checks-defer-to-the-queue-v1"
+
+
+def queued_red():
+    """A PR riding the merge queue whose own `test` check went red."""
+    snapshot, _ = read_queue(queued=True)
+    assert snapshot.in_merge_queue is True
+    return replace(snapshot, observed_at=AT, failing_required_checks=("test",),
+                   required_check_failures=(RequiredCheckFailure("test", "FAILURE"),))
+
+
+async def test_a_queued_pr_with_a_red_check_rides_to_its_merge(env):
+    """The queue merged it, so no recovery ran, no second PR request, no page."""
+    world = PollingWorld({"us1": [passing()]}, client=env.client,
+                         poll_answers={"us1": [queued_red(), merged_snapshot()]})
+    status = await bounded(run_epic(env, world, graph=one_node(), landing_config=CONFIG))
+    node = status.nodes["us1"]
+    assert node.state == NodeState.MERGED
+    assert [o.outcome for o in node.landing_history] == [QueueOutcome.MERGED]
+    assert node.recovery_cycles == 0 and not world.sync_requests
+    assert len(world.enqueue_requests) == 1 and not world.escalation_requests
+
+
+async def test_a_queued_pr_the_queue_then_ejects_recovers_as_before(env):
+    """The deferral costs nothing when the red was real: the ejection says so."""
+    world = PollingWorld({"us1": [passing(), passing()]}, client=env.client,
+                         poll_answers={"us1": [
+                             # The ejection stands until the PR is offered again: the
+                             # ride reads it, then the recovery before and after its attempt.
+                             queued_red(), *[world_snapshot(removal("failed_checks"))] * 3,
+                             merged_snapshot()]})
+    status = await bounded(run_epic(env, world, graph=one_node(), landing_config=CONFIG))
+    node = status.nodes["us1"]
+    assert [o.outcome for o in node.landing_history] == [
+        QueueOutcome.CHECKS_FAILED, QueueOutcome.MERGED]
+    assert node.landing_history[0].detail == "queue removed this PR: failed_checks"
+    assert node.state == NodeState.MERGED and node.recovery_cycles == 1
+
+
+@pytest.mark.parametrize("patched", [True, False])
+async def test_queued_red_histories_replay_on_both_sides_of_the_patch(env, monkeypatch, patched):
+    original = wm.workflow.patched
+    if not patched:
+        monkeypatch.setattr(wm.workflow, "patched",
+                            lambda name: False if name == QUEUED_PATCH else original(name))
+    # Read as a rejection, the red stands until the PR is offered again.
+    world = (PollingWorld if patched else PerOffer)(
+        {"us1": [passing(), passing()]}, client=env.client,
+        poll_answers={"us1": [queued_red(), merged_snapshot()]})
+    status = await bounded(run_epic(env, world, graph=one_node(), landing_config=CONFIG))
+    # Before the change this shape was a rejection and spent a recovery cycle.
+    assert status.nodes["us1"].recovery_cycles == (0 if patched else 1)
+    history = await world.handle.fetch_history()
+    monkeypatch.setattr(wm.workflow, "patched", original)
+    await Replayer(workflows=[wm.EpicWorkflow],
+                   workflow_runner=UnsandboxedWorkflowRunner()).replay_workflow(history)

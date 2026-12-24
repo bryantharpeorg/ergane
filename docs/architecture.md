@@ -706,12 +706,24 @@ more expensive kind of idle. One cycle:
 4. **Exhaustion** — a cycle that fails again, `recovery_cycles >= max_recovery_cycles`, a
    refused sync, or a refused re-enqueue → a landing escalation (§9) with the queue history
    rendered (FR-007). The offer is `[KILL | PAUSE_EPIC | KILL_EPIC]`, with `RETRY` in front
-   of them only while the recovery budget can honour it — `recovery_cycles <
-   max_recovery_cycles`, or the futile-re-enqueue page, whose `RETRY` spends no cycle
-   (079-US1). Offered, `RETRY` grants exactly one more cycle; 1h silence or `KILL` ends the
+   of them only while it can be honoured — `recovery_cycles < max_recovery_cycles`, or the
+   futile-re-enqueue page, whose `RETRY` spends no cycle (079-US1), or a spent landing whose
+   worktree still holds the verified tree a red check rejected (D-129). On the first, `RETRY`
+   grants exactly one more cycle. On the last, it merges in the target head and offers the
+   same tree again under the verdict it already earned, on a new commit so the checks run
+   again: no key, no agent, at most twice per node, and a press that could not fetch the
+   target head is not counted. 1h silence or `KILL` ends the
    node KILLED with the branch preserved; a `PAUSE_EPIC` parks the node and pauses the
    epic. A resolution the page did not offer is refused by name and recorded rather than
    applied as a kill (079-US1 FR-004).
+
+A recovery that never ran is not one that failed. When the agent process died before its first
+token, could not be launched, was refused at builder readiness, or no gate could be started,
+or the sync could not fetch the target head and so never touched the worktree, the cycle is
+given back and a page says what stopped it. `RETRY` there starts the recovery
+again, nothing retries by itself, and silence (or a page nobody received) pauses the epic
+instead of ending the node, as the ladder does for the same causes (095-US2, 142-US2). A tree
+that passes with no agent has still passed.
 
 A PR closed manually without merging is an operator kill: the node ends KILLED, the branch is
 preserved, and the notifier sends the **manual-intervention notice** (notify-only, no
@@ -725,11 +737,26 @@ posture). `(PrSnapshot, Landing, LandingConfig, now)` in, `QueueOutcome | None` 
 |---|---|
 | `merged_at` set | `MERGED` — however it merged; a human merging manually is reconciled, not fought |
 | `state == CLOSED`, not merged | `DEQUEUED_BY_HUMAN` — treated as operator kill; escalation notes the manual intervention |
-| OPEN, auto-merge gone, `failing_required_checks` non-empty | `CHECKS_FAILED` |
 | OPEN, `merge_state_status == DIRTY` (unmergeable) | `CONFLICT` |
-| OPEN, auto-merge gone, no failing checks, not dirty | `DEQUEUED_BY_HUMAN` (the remaining known dequeuer; heuristic — flagged) |
-| OPEN, auto-merge still requested | pending (`None`) — keep polling |
+| OPEN, a required check red, not known to be in the merge queue | `CHECKS_FAILED` |
+| OPEN, a required check red, in the merge queue | pending: the merge group's checks decide (D-128) |
+| OPEN, GitHub says the PR is not in the queue and not armed | read from the newest removal event: `failed_checks` is `CHECKS_FAILED`, a manual removal is `DEQUEUED_BY_HUMAN`, anything else asks for one re-enqueue and then a page |
+| OPEN otherwise, armed or queued | pending (`None`): keep polling |
 | pending beyond `stall_after_s` with no state change | `STALLED` → escalation, never a silent stall (SC-002) |
+
+**A stall is asked about, not ended.** The first time a landing stalls while armed, `CLEAN` and
+not queued, the ride withdraws the merge request and makes it again, once; if GitHub queued it
+in the meantime, it is left in the queue. Any other stall, or a second one, pages with `RETRY`
+and the ending choices. `RETRY` restarts the window on the same pull request and spends no
+recovery cycle; an ending answer, or the hour of silence, records `STALLED` in the landing's
+history and tears down. `RETRY` does not hide what the queue did while the page was open: the
+next poll reads a removal from that time as it would any other. A pull request that was closed
+and reopened before the press has its merge request made again.
+
+When the pull request is not ready and not queued, the page also names any run on its head that
+failed without starting a job. GitHub reports checks per job, so a workflow file it could not
+start leaves no check for the poll to see. It files that run under `push`, even on a branch the
+workflow's push trigger leaves out, and names it by the file's path.
 
 Reconciliation is **polling-only by design**: no webhook, no event subscription. Each poll
 is a pure function of what GitHub reports *now*, so a late landing is reconciled as `MERGED`
@@ -751,8 +778,29 @@ repo allows), `poll_interval_s` (default 60), `stall_after_s` (default 7200 — 
 **Structural guards** — the merge surface never removes a branch (FR-008: the branch is the
 queue's to land, and the `--delete-branch` string must never appear in its command surface),
 and `gh pr merge` has exactly two forms: `--auto --<method>` (enqueue) and `--disable-auto`
-(kill cleanup) — never a direct merge (FR-002). Both are asserted against the module source
+(disarm) — never a direct merge (FR-002). Both are asserted against the module source
 by tests.
+
+**Withdrawing an ended landing.** Once armed, a pull request is merged by GitHub on its own,
+so every ending the factory decides (a landing page answered `KILL`, `PAUSE_EPIC` or
+`KILL_EPIC`, its hour of silence, a refused re-push, a required check that never ran, an epic
+kill) withdraws the pull request first, before salvage pushes the branch or teardown removes
+it. An armed request is disarmed; a queued one is taken out with GitHub's
+`dequeuePullRequest` mutation, because `--disable-auto` exits 0 on a queued pull request and
+leaves it queued. A withdrawal that fails does not stop the ending: the node's housekeeping
+report says the pull request may still merge. An epic kill stops every ride first and then
+withdraws the open landings one at a time, including one whose ride was stopped in the middle
+of a call. One ending withdraws nothing: a poll that breaks (078-US3) ends its node KILLED and
+leaves the pull request as it stands.
+
+**A merge nobody was watching.** A ride stops when its pull request is rejected, but GitHub can
+still merge it: someone merges it by hand, or the red check was not a required one. So the pull
+request is read again before a recovery starts, after a recovery's attempt, before an answer
+ends the landing, and every minute (or every `poll_interval_s`, if longer) while a landing page
+is open. Only a merge counts; a closed or red pull request, or a read that fails, leaves things
+as they were. A merge closes the page and ends the node `MERGED`, whatever was pressed, and
+`KILL_EPIC` or `PAUSE_EPIC` still applies to the epic. Recovery work newer than the merged tree
+is committed to the node's branch first, and the housekeeping report names it.
 
 The interpreter's landing phase and the poll/classify loop are exercised end-to-end under
 time skipping (US1's interpreter tests); the four activities are proven against a `FakeGh`
@@ -822,8 +870,10 @@ when either fact is needed, which is when the PR is open and either has lost its
 auto-merge request or has a failed check. That read answers three questions:
 
 - **Is it still in the queue?** An explicit no, with the latest removal event
-  since the enqueue, is an ejection, and the event's reason routes it (258). A
-  queue that was not asked, or did not answer, is never read as an ejection.
+  since the enqueue, is an ejection, and the event's reason routes it (258). An
+  explicit yes leaves the PR to the merge group's checks, even when a check on its
+  own head is red (D-128). A queue that was not asked, or did not answer, is never
+  read as an ejection.
 - **Why was it removed?** `failed_checks` is `CHECKS_FAILED`, `manual` is
   `DEQUEUED_BY_HUMAN`, and any other reason is quoted to the operator verbatim.
 - **Where is the base branch now?** `baseRef.target.oid` is its head. A

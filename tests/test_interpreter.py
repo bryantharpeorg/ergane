@@ -1000,6 +1000,8 @@ class ScriptedWorld:
         #: pending one so a poll that overruns reads as `overrun` rather than as
         #: an unscripted hang.
         self.landing_snapshots: dict[int, list[PrSnapshot]] = {}
+        #: The rejection each PR is showing, and which offer of it was rejected.
+        self._rejections: dict[int, tuple[int, PrSnapshot]] = {}
         self.body_prepare_requests: list[PrepareLandingPrInput] = []
         self.landing_requests: list[OpenLandingPrInput] = []
         self.enqueue_requests: list[EnqueueLandingInput] = []
@@ -1172,11 +1174,25 @@ class ScriptedWorld:
         that need a specific queue shape script it with `script_landing`; an
         overrun past the scripted answers reads as `overrun_poll` (recorded) and
         returns the default.
+
+        A rejection repeats until the PR is offered again, as a forge's does: the
+        next scripted answer belongs to the next offer, whoever reads first.
         """
+        offers = sum(r.pr_number == pr_number for r in self.enqueue_requests)
+        rejected = self._rejections.get(pr_number)
+        if rejected is not None and rejected[0] == offers:
+            return rejected[1]
         queue = self.landing_snapshots.get(pr_number)
         if not queue:
             return merged_snapshot()
-        return queue.pop(0)
+        snapshot = queue.pop(0)
+        if snapshot.merged_at is None and (
+            snapshot.failing_required_checks
+            or snapshot.required_check_failures
+            or snapshot.in_conflict
+        ):
+            self._rejections[pr_number] = (offers, snapshot)
+        return snapshot
 
     def script_landing(
         self,
@@ -2032,6 +2048,31 @@ async def wait_for_status(
                 f"timed out after {timeout}s waiting for {what}; last status: {status}"
             )
         await asyncio.sleep(0.05)
+
+
+async def calls_settled(handle: Any, *, held: int = 0) -> None:
+    """Wait until only `held` of the epic's activities are in flight.
+
+    For a test about to signal a kill. The time-skipping server can lose the
+    workflow task that cancels an activity just as it finishes, and the epic then
+    hangs, which says nothing about the kill.
+    """
+    async with asyncio.timeout(WAIT_TIMEOUT_S):
+        while len((await handle.describe()).raw_description.pending_activities) > held:
+            await asyncio.sleep(0.01)
+
+
+async def signal_parked(handle: Any, waiting: asyncio.Task[Any], signal: str) -> Any:
+    """Signal a paused epic that `waiting` was carrying forward, and see it end.
+
+    Awaiting a result lets the server skip time, and the same server can refuse
+    the workflow task a signal starts meanwhile. So that wait ends first.
+    """
+    waiting.cancel()
+    await asyncio.gather(waiting, return_exceptions=True)
+    await calls_settled(handle)
+    await handle.signal(signal)
+    return await asyncio.wait_for(handle.result(), 60)
 
 
 async def wait_for(
@@ -4881,6 +4922,8 @@ async def test_checks_failed_syncs_reenqueues_and_increments_recovery(
         "open_landing_pr",
         "enqueue_landing",
         "poll_landing",
+        # The recovery reads the PR before it starts and after its attempt.
+        "poll_landing",
         "sync_landing_branch",
         "fetch_check_failure",
         "resolve_standards",
@@ -4891,6 +4934,7 @@ async def test_checks_failed_syncs_reenqueues_and_increments_recovery(
         "capture_attempt_evidence",
         "record_verification",
         "teardown_attempt:implementer",
+        "poll_landing",
         "compare_trees",
         "salvage_worktree",
         "prepare_landing_pr",

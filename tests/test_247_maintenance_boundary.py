@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from factory.activities.merge_activities import DisableResult
 from factory.mergequeue.classify import classify
 from factory.mergequeue.gh import GhClient, GhError, GH_REFUSED, GH_NOT_FOUND
 from factory.mergequeue.models import Landing, LandingConfig, LandingState, PrSnapshot, QueueOutcome
@@ -65,11 +66,14 @@ def forge(payload, *, response=None):
 
 @pytest.mark.parametrize("conclusion", ["CANCELLED", "TIMED_OUT", "SKIPPED", "NEUTRAL", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"])
 async def test_terminal_required_check_is_retained_before_stall(monkeypatch, conclusion):
-    payload = observation(check(conclusion))
+    # Armed and not yet queued: this check is what keeps the PR out of the queue.
+    # Once GitHub reports the PR as queued, the queue decides instead (D-128).
+    payload = observation(check(conclusion)) | {"autoMergeRequest": {"enabledAt": START}}
     before = copy.deepcopy(payload)
     client, gh = forge(payload)
     snapshot = replace(client.poll_pr(7), observed_at=AT)
     assert payload == before
+    # The third read is where the base branch is now, which the cause turns on.
     assert [c.cwd for c in gh.calls] == ["/owned/target", "/owned/target", "/owned/target"]
     query_args = gh.calls[1].args
     assert "owner={owner}" in query_args and "name={repo}" in query_args
@@ -86,7 +90,8 @@ async def test_terminal_required_check_is_retained_before_stall(monkeypatch, con
     assert record.landing.rejection_cause.value == "CHECK_EXECUTION"
     assert record.landing.outcomes[-1].required_check_failures == snapshot.required_check_failures
     assert conclusion in record.terminal_reason and REQUIRED in record.terminal_reason
-    assert calls == ["poll_landing", "remove_worktree", "archive_and_clear_remote_branch"]
+    assert calls == ["poll_landing", "disable_auto_merge", "remove_worktree",
+                     "archive_and_clear_remote_branch"]
     assert record.landing.recovery_cycles == record.landing.free_rebases == 0
 
 
@@ -103,11 +108,14 @@ async def poll(monkeypatch, snapshot, landing):
         calls.append(fn.__name__)
         if fn.__name__ == "poll_landing":
             return snapshot
+        if fn.__name__ == "disable_auto_merge":
+            return DisableResult(failed=False, reason="")
         assert fn.__name__ in {"remove_worktree", "archive_and_clear_remote_branch"}
         return []
 
     monkeypatch.setattr(wm.workflow, "wait_condition", wait)
     monkeypatch.setattr(wm.workflow, "execute_activity", execute)
+    monkeypatch.setattr(wm.workflow, "patched", lambda marker: True)
     monkeypatch.setattr(wm, "_now", lambda: AT)
     instance._collect_node_packet = AsyncMock()
     instance._finalize_node_packet = AsyncMock()
@@ -143,7 +151,8 @@ async def test_timeout_does_not_mask_assertion_or_base_conflict(monkeypatch, con
     assert [(f.name, f.conclusion) for f in retained.required_check_failures] == [(REQUIRED, "TIMED_OUT"), ("assertions", "FAILURE")]
     assert retained.in_conflict == conflict and retained.base_sha == base
     assert record.landing.rejection_cause.value == "CHECK_EXECUTION"
-    assert calls == ["poll_landing", "remove_worktree", "archive_and_clear_remote_branch"]
+    assert calls == ["poll_landing", "disable_auto_merge", "remove_worktree",
+                     "archive_and_clear_remote_branch"]
 
 
 @pytest.mark.parametrize("conflict,base,cause", [(False, "base", "NODE_CODE"), (False, None, "NODE_CODE"),
@@ -216,8 +225,10 @@ async def test_old_activity_payloads_keep_actual_workflow_commands_and_replay(en
     else:
         snap = checks_failed_snapshot() if legacy == "failure" else conflict_snapshot()
     assert snap.required_check_failures == ()
-    script = ScriptedWorld({"us1": [passing(), passing()]}, client=env.client)
-    script.script_landing("us1", snap, merged_snapshot())
+    script = ScriptedWorld({"us1": [passing(), passing()]}, client=env.client, press="KILL")
+    # A stall is read by the ride, then by the answer that ends it.
+    script.script_landing(
+        "us1", *[snap] * (2 if legacy == "cancelled-was-pending" else 1), merged_snapshot())
     script.script_sync("us1", clean=True, base_ref="9" * 40)
     status = await asyncio.wait_for(run_epic(env, script, graph=one_node(), landing_config=CONFIG), 60)
     node = status.nodes["us1"]
@@ -289,11 +300,14 @@ async def test_cleanup_error_keeps_execution_cause_and_cleanup_failure(monkeypat
         calls.append(fn.__name__)
         if fn.__name__ == "poll_landing":
             return snapshot
+        if fn.__name__ == "disable_auto_merge":
+            return DisableResult(failed=False, reason="")
         assert fn.__name__ == "remove_worktree"
         raise RuntimeError("owned cleanup unavailable")
 
     monkeypatch.setattr(wm.workflow, "wait_condition", wait)
     monkeypatch.setattr(wm.workflow, "execute_activity", execute)
+    monkeypatch.setattr(wm.workflow, "patched", lambda marker: True)
     monkeypatch.setattr(wm, "_now", lambda: AT)
     instance._collect_node_packet = AsyncMock()
     instance._observe = lambda *args, **kwargs: None
@@ -303,7 +317,7 @@ async def test_cleanup_error_keeps_execution_cause_and_cleanup_failure(monkeypat
     assert record.state == NodeState.KILLED and record.landing.state == LandingState.KILLED
     assert "test=CANCELLED" in record.terminal_reason
     assert "owned cleanup unavailable" in record.terminal_reason
-    assert calls == ["poll_landing", "remove_worktree"]
+    assert calls == ["poll_landing", "disable_auto_merge", "remove_worktree"]
 
 
 def test_required_observation_argv_is_accepted_by_installed_gh_offline():

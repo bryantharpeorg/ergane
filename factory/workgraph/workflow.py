@@ -120,6 +120,7 @@ from temporalio.exceptions import (
     ApplicationError,
     TimeoutError as ActivityTimeoutError,
     TimeoutType,
+    is_cancelled_exception,
 )
 
 with workflow.unsafe.imports_passed_through():
@@ -156,6 +157,7 @@ with workflow.unsafe.imports_passed_through():
         LANDING_REF_CONFLICT,
         CompareTreesInput,
         DisableAutoMergeInput,
+        DisableResult,
         EnqueueLandingInput,
         FetchCheckFailureInput,
         OpenLandingPrInput,
@@ -174,13 +176,19 @@ with workflow.unsafe.imports_passed_through():
         sync_landing_branch,
         validate_target_repo,
     )
-    from factory.activities.notify_activities import QUESTION_TIMEOUT_S
+    from factory.activities.notify_activities import (
+        QUESTION_TIMEOUT_S,
+        ExpireEscalationInput,
+        expire_escalation,
+    )
     from factory.notify.service import EXTERNAL_COMPLETION_SIGNAL
     from factory.escalation.question import (
         QuestionRequest,
         QuestionWorkflow,
     )
     from factory.escalation.workflow import (
+        OUTCOME_ANSWERED as ESCALATION_ANSWERED,
+        OUTCOME_EXPIRED as ESCALATION_EXPIRED,
         EscalationOutcome,
         EscalationRequest,
         EscalationWorkflow,
@@ -235,6 +243,7 @@ with workflow.unsafe.imports_passed_through():
         LandingConfig,
         LandingState,
         ObservedOutcome,
+        PrSnapshot,
         QueueOutcome,
         RejectionCause,
         TargetRepoProfile,
@@ -431,8 +440,9 @@ _LANDING_TERMINAL = frozenset({LandingState.MERGED, LandingState.KILLED})
 _PARKED = NodeState.WAITING_OPERATOR
 
 #: Queue outcomes that are a rejection a recovery cycle can fix (US2, FR-006),
-#: rather than a terminal the landing ends on. Everything else the classifier
-#: yields — MERGED, DEQUEUED_BY_HUMAN, STALLED — ends the landing here.
+#: rather than a terminal the landing ends on. MERGED and DEQUEUED_BY_HUMAN end
+#: the landing where they are read. STALLED ends nothing by itself: it is
+#: re-requested once or put to an operator, and only their answer ends it.
 _RECOVERY_OUTCOMES = frozenset(
     {QueueOutcome.CHECKS_FAILED, QueueOutcome.CONFLICT}
 )
@@ -1013,6 +1023,17 @@ class _PreAttemptKill:
 _PRE_ATTEMPT_KILL = _PreAttemptKill()
 
 
+@dataclass(frozen=True)
+class _RecoveryNeverRan:
+    """A landing recovery in which no agent, or no gate, ever started.
+
+    Not a failed recovery: nothing about the story was measured, so the cycle it
+    was charged comes back and an operator is told what stopped it.
+    """
+
+    reason: str
+
+
 class _LaunchFailed(Exception):
     """A pre-first-token launch fault: the agent never started.
 
@@ -1333,6 +1354,7 @@ class EpicWorkflow:
         # cannot drift from it.
         self._landing_config = request.landing_config
         self._escalation_timeout_s = request.config.escalation_timeout_s
+        self._landing_poll_interval_s = request.landing_config.poll_interval_s
         self._landing_overrides = tuple(request.landing_overrides)
         # 095-US3 (FR-009): the same move for the ladder's caps. This is the
         # object every `next_action` in this epic is decided by, so the dials an
@@ -2530,13 +2552,13 @@ class EpicWorkflow:
     async def _kill_landings(self, graph: WorkGraph) -> None:
         """Take every open landing out of the queue and stop polling it (US1).
 
-        Kill's landing half: cancel each background poll task, ask the queue to
-        disable auto-merge best-effort (FR-008 — a killed epic must not keep
-        landing, and a failure to de-queue is surfaced, not fatal), and mark each
+        Kill's landing half: cancel each background poll task, withdraw each open
+        landing's pull request best-effort (FR-008 — a killed epic must not keep
+        landing, and a failure to withdraw is surfaced, not fatal), and mark each
         open landing KILLED. Branches are never removed — the branch is the
         queue's to land and outlives the kill (FR-008).
         """
-        for node_id, task in list(self._landing_tasks.items()):
+        for task in list(self._landing_tasks.values()):
             task.cancel()
         self._landing_tasks.clear()
         for record in self._nodes.values():
@@ -2546,27 +2568,79 @@ class EpicWorkflow:
             if landing.state in _LANDING_TERMINAL:
                 continue
             try:
-                await workflow.execute_activity(
-                    disable_auto_merge,
-                        DisableAutoMergeInput(
-                            pr_number=landing.pr_number,
-                            target_repo=graph.target_repo,
-                    ),
-                    **_GIT,
-                )
-            except ActivityError:
-                # Best-effort: a queue that is down while the epic dies is not a
-                # reason the kill sequence itself fails (FR-008). The landing is
-                # marked KILLED regardless; a human seeing the status knows.
-                pass
-            await self._collect_node_packet(graph, node_id, record, outcome="passed-without-landing")
-            await self._finalize_node_packet(graph, node_id, record, outcome="passed-without-landing")
+                await self._withdraw_landing(graph, record)
+            except ActivityError as exc:
+                # The epic itself was cancelled mid-kill. The landings after this
+                # one are still open, so the kill goes on to them (FR-008).
+                _report_unwithdrawn(record, _failure_detail(exc))
+            if self._settled_under_the_kill(record):
+                continue
+            await self._collect_node_packet(graph, record.node_id, record, outcome="passed-without-landing")
+            await self._finalize_node_packet(graph, record.node_id, record, outcome="passed-without-landing")
+            if self._settled_under_the_kill(record):
+                continue
             record.landing = replace(landing, state=LandingState.KILLED)
             self._observe(
-                "landing", "queue_exited", node_id=node_id,
+                "landing", "queue_exited", node_id=record.node_id,
                 attempt=record.attempt, phase="queue", state="KILLED",
                 detail="epic killed",
             )
+
+    def _settled_under_the_kill(self, record: NodeRecord) -> bool:
+        """Whether a ride that had read its merge recorded it while the kill waited.
+
+        The marker is consulted only for that shape. A merge that stands has its
+        landed evidence collected at the end, which older histories did not do.
+        """
+        return record.landing.state == LandingState.MERGED and workflow.patched(
+            "a-merge-outlives-an-epic-kill-v1"
+        )
+
+    async def _ask_to_withdraw(
+        self, graph: WorkGraph, record: NodeRecord, *, unless_queued: bool = False
+    ) -> DisableResult:
+        """Ask the forge to drop its merge request, and say what came of it.
+
+        Best-effort: a forge that is down is no reason for the caller to fail
+        (FR-008). A cancellation is not the forge's answer, so it is raised and
+        stops the caller. `unless_queued` leaves a PR the forge has queued alone.
+        """
+        try:
+            return await workflow.execute_activity(
+                disable_auto_merge,
+                DisableAutoMergeInput(
+                    pr_number=record.landing.pr_number,
+                    target_repo=graph.target_repo,
+                    unless_queued=unless_queued,
+                ),
+                **_GIT,
+            )
+        except ActivityError as exc:
+            if is_cancelled_exception(exc):
+                raise
+            return DisableResult(failed=True, reason=_failure_detail(exc))
+
+    async def _withdraw_landing(self, graph: WorkGraph, record: NodeRecord) -> None:
+        """Withdraw a landing for good, and say so when it may still merge."""
+        result = await self._ask_to_withdraw(graph, record)
+        if result.failed:
+            _report_unwithdrawn(record, result.reason)
+
+    async def _withdraw_ended_landing(self, graph: WorkGraph, record: NodeRecord) -> None:
+        """Withdraw a landing the factory is ending, before anything else ends.
+
+        First on every such path, because what follows is not neutral to an open
+        request: salvage pushes the node's branch, which is the pull request's
+        head, so a request still standing could merge the very tree being
+        refused. Endings that clear the remote head usually close the pull
+        request too, but not when the ref is kept, and a park clears nothing.
+        """
+        if (
+            record.landing is not None
+            and record.landing.pr_number is not None
+            and workflow.patched("ended-landing-is-withdrawn-v1")
+        ):
+            await self._withdraw_landing(graph, record)
 
     def _kill_remaining(self) -> None:
         """Account for every node the kill caught short (US3-S3).
@@ -4835,7 +4909,8 @@ class EpicWorkflow:
         )
 
     async def _page_the_operator(
-        self, record: NodeRecord, request: EscalationRequest, *, cause: str
+        self, record: NodeRecord, request: EscalationRequest, *, cause: str,
+        landing_of: WorkGraph | None = None,
     ) -> EscalationOutcome | None:
         """Raise one escalation child and wait for it — or for the epic's stop.
 
@@ -4854,6 +4929,9 @@ class EpicWorkflow:
         three answered kills produced three fresh escalations for one node). It
         is here rather than at either call site so it holds for whatever raises
         the second page, including a path nobody has found yet.
+
+        `landing_of` marks a page about a landing. Its pull request is read while
+        the page is open, because a merge answers the question without anyone.
         """
         if self._kill_requested:
             # Already stopping: a page nobody will act on can only be answered
@@ -4881,9 +4959,23 @@ class EpicWorkflow:
             reason_class=cause,
         )
         try:
-            await workflow.wait_condition(
-                lambda: child.done() or self._kill_requested
-            )
+            if (
+                landing_of is not None
+                and record.landing is not None
+                and record.landing.pr_number is not None
+                and record.landing.state != LandingState.MERGED
+                and workflow.patched("landing-page-reads-the-merge-v1")
+            ):
+                merged = await self._watch_for_merge(landing_of, record, child)
+                if merged is not None:
+                    child.cancel()
+                    return await self._close_merged_page(
+                        landing_of, record, request, child.id, merged, cause=cause
+                    )
+            else:
+                await workflow.wait_condition(
+                    lambda: child.done() or self._kill_requested
+                )
             if not child.done():
                 child.cancel()
                 self._observe(
@@ -4903,6 +4995,73 @@ class EpicWorkflow:
             return outcome
         finally:
             record.pending_escalation_id = None
+
+    async def _watch_for_merge(
+        self, graph: WorkGraph, record: NodeRecord,
+        child: "workflow.ChildWorkflowHandle[Any, EscalationOutcome]",
+    ) -> PrSnapshot | None:
+        """Wait out a landing's page, reading the pull request on a slow beat.
+
+        Returns the reading that shows a merge, or `None` once the page is
+        answered or the epic is stopping: an answer in hand is applied, and
+        whatever applies it reads the pull request once more itself.
+        """
+        beat = timedelta(seconds=max(self._landing_poll_interval_s, _PAGE_READ_INTERVAL_S))
+        while True:
+            try:
+                await workflow.wait_condition(
+                    lambda: child.done() or self._kill_requested, timeout=beat
+                )
+                return None
+            except asyncio.TimeoutError:
+                snapshot = await self._read_for_merge(graph, record)
+            if child.done() or self._kill_requested:
+                return None
+            if snapshot is not None:
+                return snapshot
+
+    async def _close_merged_page(
+        self, graph: WorkGraph, record: NodeRecord, request: EscalationRequest,
+        escalation_id: str, snapshot: PrSnapshot, *, cause: str,
+    ) -> EscalationOutcome:
+        """Settle the merge that answered a page, and close the page's row.
+
+        A press can reach the row a moment before the merge is read. What it
+        says about the epic is still the operator's decision, so an ending
+        choice that was offered is handed back; a `RETRY` has nothing left to
+        retry and reads as no answer.
+
+        From here on a failed activity stops nothing, a cancelled one included:
+        the merge is a fact by now, and an epic kill does not undo it.
+        """
+        try:
+            closed = await workflow.execute_activity(
+                expire_escalation, ExpireEscalationInput(escalation_id=escalation_id), **_FAST
+            )
+            recorded = closed.final_state
+        except ActivityError:
+            recorded = None
+        answered = (
+            recorded in {str(choice) for choice in request.choices}
+            and recorded != EscalationChoice.RETRY.value
+        )
+        self._observe(
+            "escalation", "ended", node_id=request.node_id,
+            attempt=record.attempt, phase="operator",
+            state=recorded if answered else "merged",
+            detail=escalation_id, reason_class=cause,
+        )
+        await self._settle_unridden_merge(graph, record, snapshot)
+        _report_housekeeping(
+            record, f"PR #{record.landing.pr_number} merged while its page was open"
+        )
+        return EscalationOutcome(
+            escalation_id=escalation_id,
+            outcome=ESCALATION_ANSWERED if answered else ESCALATION_EXPIRED,
+            resolution=recorded if answered else ESCALATION_EXPIRED,
+            identity="",
+            delivered=True,
+        )
 
     def _apply_ending_answer(self, record: NodeRecord, answer: str) -> tuple[bool, bool]:
         """Apply an operator's answer; return (refused, parked)."""
@@ -5005,7 +5164,7 @@ class EpicWorkflow:
                 **_GIT,
             )
             if report:
-                record.housekeeping_report = "; ".join(report)
+                _report_housekeeping(record, "; ".join(report))
         if state is not _PARKED:
             await self._finalize_node_packet(graph, node.id, record, outcome=state.value.lower() if state else "terminal")
 
@@ -5208,6 +5367,7 @@ class EpicWorkflow:
                     ref_conflict=ref_facts,
                 ),
                 cause="ref_conflict",
+                landing_of=graph,
             )
             if outcome is None or not outcome.delivered:
                 # Nobody was reached, or the epic stopped with the page open:
@@ -5231,7 +5391,8 @@ class EpicWorkflow:
             # Granted: the operator ran the command the page carried, and the
             # push is worth exactly one more try. `ending_answer` stays unset —
             # nothing has ended — so a later page on this node is still allowed.
-            return True
+            # A pull request that merged behind the page has nothing to push for.
+            return not await self._merged_meanwhile(graph, record)
 
         record.ending_answer = resolution
         if resolution == EscalationChoice.KILL_EPIC.value:
@@ -5239,6 +5400,10 @@ class EpicWorkflow:
         if resolution == EscalationChoice.PAUSE_EPIC.value:
             self._paused = True
             self._epic_state = EpicState.PAUSED
+        if await self._merged_meanwhile(graph, record, answer=resolution):
+            return False
+        await self._withdraw_ended_landing(graph, record)
+        if resolution == EscalationChoice.PAUSE_EPIC.value:
             await self._close_out(
                 graph, node, record, Termination.KILLED, state=_PARKED
             )
@@ -5320,6 +5485,7 @@ class EpicWorkflow:
         # 069-US1: the verdict this landing was opened on, kept so a rebase that
         # spends no attempt can still re-render the body the node already earned.
         record.last_result = result
+        record.tree_in_recovery = False
 
         enqueued = await workflow.execute_activity(
             enqueue_landing,
@@ -5394,10 +5560,23 @@ class EpicWorkflow:
         `BaseException`, so the kill path's `task.cancel()` passes straight
         through and a cancelled poller is never recorded as a stopped one
         (US3-S4).
+
+        That holds only while the ride is waiting on a timer or a page. Inside an
+        activity the same cancel comes back as that activity's `ActivityError`,
+        which is an `Exception`. Recording it as a crash marked the landing
+        KILLED, and `_kill_landings`, still busy with an earlier landing, then
+        passed over a pull request nobody had withdrawn. So a cancelled activity
+        under a kill leaves the landing open for the kill to end.
         """
         try:
             await self._poll_landing(graph, record, config)
         except Exception as exc:
+            if (
+                self._kill_requested
+                and is_cancelled_exception(exc)
+                and workflow.patched("a-cancelled-ride-is-not-a-stopped-one-v1")
+            ):
+                return
             workflow.logger.exception(
                 "landing poll for node %s stopped; nothing is watching its "
                 "pull request",
@@ -5429,10 +5608,8 @@ class EpicWorkflow:
         this method sees.
         """
         if record.state == NodeState.MERGED:
-            report = f"landing ride stopped after merge: {_failure_detail(exc)}"
-            record.housekeeping_report = (
-                f"{record.housekeeping_report}; {report}"
-                if record.housekeeping_report else report
+            _report_housekeeping(
+                record, f"landing ride stopped after merge: {_failure_detail(exc)}"
             )
             return
         landing = record.landing
@@ -5468,13 +5645,61 @@ class EpicWorkflow:
             return await self._page_forge_unavailable(graph, record)
         return True
 
+    async def _page_stalled(
+        self, graph: WorkGraph, record: NodeRecord, snapshot: PrSnapshot
+    ) -> bool:
+        """Ask about a landing that outwaited its window; True keeps it riding.
+
+        SC-002: a stall is worth escalating. Nothing here says the work is bad:
+        it passed, it was offered, and the forge has not answered. A pull request
+        that is neither queued nor ready is one the poll cannot explain, so the
+        page also asks the forge for a run that failed without reporting a check.
+        """
+        landing = record.landing
+        evidence: tuple[CheckFailure, ...] = ()
+        if (
+            snapshot.in_merge_queue is not True
+            and snapshot.merge_state_status != "CLEAN"
+            and landing.enqueued_tip is not None
+        ):
+            try:
+                evidence = await workflow.execute_activity(
+                    fetch_check_failure,
+                    FetchCheckFailureInput(
+                        epic_id=graph.epic_id,
+                        node_id=record.node_id,
+                        pr_number=landing.pr_number,
+                        check_names=(),
+                        target_repo=graph.target_repo,
+                        head_revision=landing.enqueued_tip,
+                    ),
+                    **_FAST,
+                )
+            except ActivityError as exc:
+                if is_cancelled_exception(exc):
+                    raise
+                evidence = (
+                    CheckFailure("workflow runs", "", "",
+                                 f"could not be read: {_failure_detail(exc)}"),
+                )
+        return await self._page_forge_unavailable(
+            graph, record,
+            summary=_stall_summary(landing, snapshot, evidence),
+            cause="landing_stalled",
+            unanswered=ObservedOutcome(
+                at=_now(), outcome=QueueOutcome.STALLED, base_sha=snapshot.base_sha
+            ),
+        )
+
     async def _page_forge_unavailable(
-        self, graph: WorkGraph, record: NodeRecord, *, summary: str | None = None
+        self, graph: WorkGraph, record: NodeRecord, *, summary: str | None = None,
+        cause: str = "forge_unavailable", unanswered: ObservedOutcome | None = None,
     ) -> bool:
         """Page once per outage bound; RETRY keeps the same landing riding.
 
         Shared with the open/enqueue seams: a landing need not exist yet.
         Only ending choices tear down work; no recovery budget is spent.
+        `unanswered` is what the landing's history keeps if the answer ends it.
         """
         detail = summary
         if detail is None:
@@ -5504,7 +5729,8 @@ class EpicWorkflow:
                     choices=offered_choices(retry_grants_work=True),
                     timeout_s=self._escalation_timeout_s,
                 ),
-                cause="forge_unavailable",
+                cause=cause,
+                landing_of=graph,
             )
             if outcome is None or not outcome.delivered:
                 resolution = EscalationChoice.KILL.value
@@ -5523,7 +5749,9 @@ class EpicWorkflow:
         node = next(node for node in graph.nodes if node.id == record.node_id)
         # A ride is cancelled by _kill_landings as soon as this flag is set.
         # Finish its teardown before asking the scheduler to kill the epic.
-        await self._end_landing(graph, node, record, resolution, from_ride=True)
+        await self._end_landing(
+            graph, node, record, resolution, from_ride=True, unanswered=unanswered
+        )
         if resolution == EscalationChoice.KILL_EPIC.value:
             self._kill_requested = True
         return False
@@ -5581,8 +5809,19 @@ class EpicWorkflow:
             if not record.landing.enqueue_unconfirmed:
                 record.forge_unavailable_since = None
                 record.forge_unavailable_reason = None
+            # D-128: while the PR is queued, a red check on the PR itself is the
+            # queue's to judge. The marker is read only for that shape, so no
+            # other landing's history gains a command.
+            queued_red = snapshot.in_merge_queue is True and bool(
+                snapshot.failing_required_checks or snapshot.required_check_failures
+            )
             outcome = classify(
-                snapshot, record.landing, config, now=snapshot.observed_at
+                snapshot,
+                record.landing,
+                config,
+                now=snapshot.observed_at,
+                queue_decides=queued_red
+                and workflow.patched("queued-checks-defer-to-the-queue-v1"),
             )
             # Record the observation before any page or recovery await. A
             # successful resend below replaces a removal with the new arm.
@@ -5603,7 +5842,15 @@ class EpicWorkflow:
                     queue_detail = decision.detail
                     outcome = decision.outcome
                     if decision.needs_rearm:
-                        if decision.needs_page or record.landing.rearmed_once:
+                        # A request the forge refused after the factory withdrew
+                        # its own is not a queue that removed the pull request
+                        # twice. It is sent again within the outage window.
+                        repeats = record.landing.rearmed_once and not (
+                            record.landing.enqueue_unconfirmed
+                            and not decision.needs_page
+                            and workflow.patched("unconfirmed-rearm-is-resent-v1")
+                        )
+                        if decision.needs_page or repeats:
                             if not await self._page_forge_unavailable(
                                 graph, record, summary=queue_detail
                             ):
@@ -5621,6 +5868,41 @@ class EpicWorkflow:
                         replace(snapshot, in_merge_queue=None), record.landing,
                         config, now=snapshot.observed_at,
                     )
+            if outcome == QueueOutcome.STALLED and workflow.patched(
+                "stalled-landing-pages-v1"
+            ):
+                # Neither answer below appends an outcome while the ride goes on:
+                # `classify` reads a last STALLED as "already escalated".
+                if _armed_but_never_queued(snapshot, record.landing):
+                    # The forge holds the request and is not acting on it. Take it
+                    # back and make it again, once, through 256's resend below.
+                    withdrawal = await self._ask_to_withdraw(
+                        graph, record, unless_queued=True
+                    )
+                    if withdrawal.still_queued:
+                        # The forge did act, after the poll read it. The PR keeps
+                        # its place, and the queue gets a window of its own.
+                        record.landing = replace(record.landing, stall_since=_now())
+                        continue
+                    record.landing = replace(
+                        record.landing, enqueue_unconfirmed=True, rearmed_once=True,
+                        enqueued_at=_now(), stall_since=None,
+                    )
+                    outcome = None
+                elif await self._page_stalled(graph, record, snapshot):
+                    # The window restarts and `enqueued_at` stays, because nothing
+                    # was requested again: a removal from the queue while the page
+                    # was open is still this request's, and the next poll reads it.
+                    record.landing = replace(record.landing, stall_since=_now())
+                    continue
+                else:
+                    if record.landing.state != LandingState.MERGED:
+                        self._observe(
+                            "landing", "queue_exited", node_id=node_id,
+                            attempt=record.attempt, phase="queue",
+                            state=record.landing.state.value, detail=outcome.value,
+                        )
+                    return
             if outcome is None:
                 if record.landing.enqueue_unconfirmed:
                     # A refused request may have succeeded remotely. Only a
@@ -5665,39 +5947,7 @@ class EpicWorkflow:
                 ),),
             )
             if outcome == QueueOutcome.MERGED:
-                # The removal attempt precedes the terminal state, so the main
-                # loop cannot complete while cleanup is running. Exhausted
-                # removal retries leave housekeeping to report, but a confirmed
-                # merge still ends MERGED (255-US1, FR-001/002).
-                cleanup_detail = None
-                try:
-                    await self._remove_worktree(graph, node_id, packet_outcome="merged")
-                except ActivityError as exc:
-                    if not workflow.patched("merged-survives-cleanup"):
-                        raise
-                    cleanup_detail = _failure_detail(exc)
-                record.landing = replace(
-                    record.landing,
-                    state=LandingState.MERGED,
-                    merge_commit_sha=snapshot.merge_commit_sha,
-                    merged_at=snapshot.merged_at,
-                )
-                record.state = NodeState.MERGED
-                self._observe(
-                    "landing", "queue_exited", node_id=node_id,
-                    attempt=record.attempt, phase="queue", state="MERGED",
-                )
-                self._observe(
-                    "landing", "merged", node_id=node_id,
-                    attempt=record.attempt, phase="landing", state="MERGED",
-                )
-                await self._finalize_node_packet(graph, node_id, record, outcome="merged")
-                if cleanup_detail is not None:
-                    report = f"worktree cleanup after merge failed: {cleanup_detail}"
-                    record.housekeeping_report = (
-                        f"{record.housekeeping_report}; {report}"
-                        if record.housekeeping_report else report
-                    )
+                await self._settle_merged(graph, record, snapshot)
                 return
             if outcome in _RECOVERY_OUTCOMES:
                 # Recovery-eligible (CHECKS_FAILED, CONFLICT): the landing is
@@ -5727,6 +5977,7 @@ class EpicWorkflow:
                         f"{failure.name}={failure.conclusion}"
                         for failure in snapshot.required_check_failures
                     )
+                    await self._withdraw_ended_landing(graph, record)
                     await self._remove_worktree(graph, node_id, packet_outcome="killed")
                     await self._archive_and_clear_remote_branch(graph, record)
                     record.landing = replace(record.landing, state=LandingState.KILLED)
@@ -5745,9 +5996,10 @@ class EpicWorkflow:
                     detail=outcome.value,
                 )
                 return
-            # DEQUEUED_BY_HUMAN and STALLED: operator/queue rejections that are
-            # terminal. Node ends killed, branch preserved. US2 archives the branch
-            # and clears the live remote ref before marking it killed.
+            # DEQUEUED_BY_HUMAN is the operator's own act on the forge, so it is
+            # terminal and asks nothing. (STALLED reaches here only in a history
+            # older than its page.) Node ends killed, branch preserved. US2 archives
+            # the branch and clears the live remote ref before marking it killed.
             await self._remove_worktree(graph, node_id, packet_outcome="killed")
             await self._archive_and_clear_remote_branch(graph, record)
             record.landing = replace(record.landing, state=LandingState.KILLED)
@@ -5759,6 +6011,163 @@ class EpicWorkflow:
             )
             await self._finalize_node_packet(graph, node_id, record, outcome="killed")
             return
+
+    async def _settle_merged(
+        self, graph: WorkGraph, record: NodeRecord, snapshot: PrSnapshot,
+        *, keep_tree: str | None = None, packet_first: bool = False,
+    ) -> None:
+        """Record a landing the forge reports merged, whoever read it.
+
+        `keep_tree` says why the worktree must stay: it may hold work that is on
+        no branch, and a merge does not make that work disposable.
+
+        `packet_first` publishes the packet before the merge shows. A caller
+        settling an answered page needs it: MERGED releases the stories behind
+        this one, and the answer may be about to stop the epic. A ride that read
+        the merge itself has no answer to apply, and keeps its recorded order.
+        """
+        node_id = record.node_id
+        # The removal attempt precedes the terminal state, so the main
+        # loop cannot complete while cleanup is running. Exhausted
+        # removal retries leave housekeeping to report, but a confirmed
+        # merge still ends MERGED (255-US1, FR-001/002).
+        cleanup_detail = None
+        if keep_tree is None:
+            try:
+                await self._remove_worktree(graph, node_id, packet_outcome="merged")
+            except ActivityError as exc:
+                if not workflow.patched("merged-survives-cleanup"):
+                    raise
+                cleanup_detail = _failure_detail(exc)
+        else:
+            await self._collect_node_packet(graph, node_id, record, outcome="merged")
+        if packet_first:
+            await self._finalize_node_packet(graph, node_id, record, outcome="merged")
+        record.landing = replace(
+            record.landing,
+            state=LandingState.MERGED,
+            merge_commit_sha=snapshot.merge_commit_sha,
+            merged_at=snapshot.merged_at,
+        )
+        record.state = NodeState.MERGED
+        self._observe(
+            "landing", "queue_exited", node_id=node_id,
+            attempt=record.attempt, phase="queue", state="MERGED",
+        )
+        self._observe(
+            "landing", "merged", node_id=node_id,
+            attempt=record.attempt, phase="landing", state="MERGED",
+        )
+        if not packet_first:
+            await self._finalize_node_packet(graph, node_id, record, outcome="merged")
+        if cleanup_detail is not None:
+            _report_housekeeping(
+                record, f"worktree cleanup after merge failed: {cleanup_detail}"
+            )
+        if keep_tree is not None:
+            path = record.prepared.path if record.prepared is not None else "unknown"
+            _report_housekeeping(record, f"worktree {path} left as it is: {keep_tree}")
+
+    async def _read_for_merge(
+        self, graph: WorkGraph, record: NodeRecord
+    ) -> PrSnapshot | None:
+        """One read of a landing nobody is riding; a snapshot only if it merged.
+
+        A forge that does not answer is unknown, never a verdict (D-074), and a
+        closed or red pull request is not news to a landing already rejected.
+        """
+        try:
+            snapshot = await workflow.execute_activity(
+                poll_landing,
+                PollLandingInput(
+                    pr_number=record.landing.pr_number, target_repo=graph.target_repo
+                ),
+                **_FAST,
+            )
+        except ActivityError as exc:
+            if is_cancelled_exception(exc):
+                raise
+            return None
+        return snapshot if snapshot.merged_at is not None else None
+
+    async def _settle_unridden_merge(
+        self, graph: WorkGraph, record: NodeRecord, snapshot: PrSnapshot,
+        *, keep_tree: str | None = None,
+    ) -> None:
+        """Settle a merge that no ride was watching for.
+
+        The pull request can have been offered before a recovery changed the
+        tree. What merged is the offer, so later work is committed to the node's
+        branch before its worktree goes (constitution VI).
+        """
+        offered = record.last_result
+        if keep_tree is None and offered is not None and record.attempt > offered.attempt:
+            try:
+                await workflow.execute_activity(
+                    salvage_worktree,
+                    SalvageWorktreeInput(
+                        epic_id=graph.epic_id,
+                        node_id=record.node_id,
+                        termination=Termination.COMPLETED,
+                        attempt=record.attempt,
+                    ),
+                    **_GIT,
+                )
+                _report_housekeeping(
+                    record,
+                    f"PR #{record.landing.pr_number} merged as attempt {offered.attempt} "
+                    f"left it; later work is on branch {record.branch}",
+                )
+            except ActivityError as exc:
+                keep_tree = f"later work could not be committed: {_failure_detail(exc)}"
+        record.forge_unavailable_since = None
+        record.forge_unavailable_reason = None
+        self._landing_queue_states[record.node_id] = None
+        record.landing = replace(
+            record.landing,
+            enqueue_unconfirmed=False,
+            outcomes=record.landing.outcomes
+            + (ObservedOutcome(
+                at=_now(), outcome=QueueOutcome.MERGED, base_sha=snapshot.base_sha,
+            ),),
+        )
+        await self._settle_merged(
+            graph, record, snapshot, keep_tree=keep_tree, packet_first=True
+        )
+
+    async def _merged_meanwhile(
+        self, graph: WorkGraph, record: NodeRecord,
+        *, answer: str | None = None, keep_tree: str | None = None,
+    ) -> bool:
+        """Whether this landing has merged since it was last read; settle it if so.
+
+        A ride stops when the queue rejects its pull request, but the forge can
+        still merge it: by hand, or because the red check was not required. So
+        the pull request is read again wherever the factory is about to act on
+        the old reading. `answer` is what an operator, or silence, decided; a
+        merge outranks what it says about the node, and the record says so.
+        """
+        landing = record.landing
+        if landing is None or landing.pr_number is None:
+            return False
+        if landing.state == LandingState.MERGED:
+            if answer == ESCALATION_EXPIRED:
+                # The page itself read the merge, and said so when it closed.
+                return True
+        else:
+            if not workflow.patched("landing-page-reads-the-merge-v1"):
+                return False
+            snapshot = await self._read_for_merge(graph, record)
+            if snapshot is None:
+                return False
+            await self._settle_unridden_merge(graph, record, snapshot, keep_tree=keep_tree)
+        if answer is not None:
+            _report_housekeeping(
+                record,
+                f"PR #{landing.pr_number} had already merged when {answer} was applied, "
+                "so this story stays landed",
+            )
+        return True
 
     async def _remove_worktree(self, graph: WorkGraph, node_id: str, *, packet_outcome: str | None = None) -> None:
         """The worktree removal deferred to landing-terminal time (plan.md § US1)."""
@@ -5797,11 +6206,7 @@ class EpicWorkflow:
             **_GIT,
         )
         if report:
-            lines = "; ".join(report)
-            record.housekeeping_report = (
-                f"{record.housekeeping_report}; {lines}"
-                if record.housekeeping_report else lines
-            )
+            _report_housekeeping(record, "; ".join(report))
         return report
 
     # --- the landing-recovery routing (US2, FR-005/006/007/008) ---------------
@@ -5968,6 +6373,10 @@ class EpicWorkflow:
         landing = record.landing
         if landing is None:
             return
+        # The rejection is old news by the time a cycle starts, and older still
+        # after an operator was asked about it.
+        if await self._merged_meanwhile(graph, record):
+            return
         config = request.landing_config
         if (
             landing.rejection_cause == RejectionCause.NODE_CODE
@@ -5990,12 +6399,25 @@ class EpicWorkflow:
             and landing.free_rebases < config.max_free_rebases
             and earned is not None
         )
+        if (
+            free
+            and record.tree_in_recovery
+            and workflow.patched("a-free-rebase-needs-the-verified-tree-v1")
+        ):
+            # A recovery has been in this worktree since the landing was last
+            # offered, and an answer nobody offered sent the landing back here.
+            # The verdict a rebase re-offers is not this tree's (D-129).
+            free = False
 
         if not free:
             # Exhaustion gates the automatic cycle. An operator's RETRY is not an
             # automatic cycle — it is one more cycle, granted by hand.
             if not granted and landing.recovery_cycles >= config.max_recovery_cycles:
-                await self._escalate_and_apply(graph, request, resolved, sources, judge)
+                await self._escalate_and_apply(
+                    graph, request, resolved, sources, judge,
+                    # The one page raised before anything touches the worktree.
+                    reoffer=self._may_reoffer(record, landing),
+                )
                 return
 
             record.landing = replace(
@@ -6011,6 +6433,8 @@ class EpicWorkflow:
         # CHECKS_FAILED needs the new target head merged in, and a CONFLICT sync
         # is what surfaces the conflicted file list the debugger resolves. It is
         # also the rebase 069-US1's free path consists of.
+        in_recovery_before = record.tree_in_recovery
+        record.tree_in_recovery = True
         sync = await workflow.execute_activity(
             sync_landing_branch,
             SyncLandingBranchInput(
@@ -6020,6 +6444,18 @@ class EpicWorkflow:
             ),
             **_GIT,
         )
+        if sync.refused and sync.tree_untouched and self._refunds_recoveries():
+            # Only the fetch failed. The recovery never began, so everything this
+            # call charged or changed goes back to what it was.
+            record.landing = landing
+            record.tree_in_recovery = in_recovery_before
+            reason = f"the target branch could not be fetched: {sync.reason}"
+            record.terminal_reason = f"the landing's recovery did not run: {reason}"
+            await self._ask_about_an_unrun_recovery(
+                graph, request, resolved, sources, judge, record,
+                _RecoveryNeverRan(reason), granted=granted,
+            )
+            return
         if sync.refused:
             # A recovery that could not run is not a silent pass — it escalates.
             await self._escalate_and_apply(graph, request, resolved, sources, judge)
@@ -6112,20 +6548,39 @@ class EpicWorkflow:
             rung = "conflicted-sync recovery"
             conflicted_files = sync.conflicted_files
 
-        result = await self._recovery_attempt(
-            graph,
-            request,
-            resolved,
-            sources,
-            judge,
-            prepared,
-            persona,
-            conflicted_files,
-            failing_checks,
-            base_unmoved=base_unmoved,
-            rung=rung,
-        )
+        try:
+            result = await self._recovery_attempt(
+                graph,
+                request,
+                resolved,
+                sources,
+                judge,
+                prepared,
+                persona,
+                conflicted_files,
+                failing_checks,
+                base_unmoved=base_unmoved,
+                rung=rung,
+            )
+        except Exception:
+            # A Codex owner that could not be settled ends the landing here, and
+            # the reaper ends the node without knowing it has a pull request.
+            if record.landing.state == LandingState.KILLED:
+                await self._withdraw_ended_landing(graph, record)
+            raise
         if result is _PRE_ATTEMPT_KILL:
+            return
+        # The attempt took as long as an attempt takes. Merged behind it, there
+        # is nothing left to offer and nothing to ask.
+        if await self._merged_meanwhile(graph, record):
+            return
+        if isinstance(result, _RecoveryNeverRan):
+            record.landing = replace(
+                record.landing, recovery_cycles=record.landing.recovery_cycles - 1
+            )
+            await self._ask_about_an_unrun_recovery(
+                graph, request, resolved, sources, judge, record, result, granted=True
+            )
             return
         if result is not None:
             await self._reenqueue(
@@ -6176,6 +6631,9 @@ class EpicWorkflow:
         resolved: ResolvedNode,
         sources: PromptSources,
         judge: ResolvedPersona,
+        *,
+        reoffer: bool = False,
+        reoffer_failed: str | None = None,
     ) -> None:
         """Page a human about a landing, then act on whatever comes back.
 
@@ -6194,6 +6652,12 @@ class EpicWorkflow:
         False means the recovery budget is spent, and the page then carries the
         exhausted dial beside the offer it explains; a cycle remaining (or a
         landing so early it has none recorded) names none.
+
+        D-129: `reoffer` is the caller's word that the worktree still holds the
+        verified tree the queue rejected. The page then offers `RETRY` on a spent
+        budget, and a press offers that tree again. It is never worked out here:
+        this method is also reached with an unverified tree in the worktree.
+        `reoffer_failed` is why the last such press came to nothing.
         """
         record = self._nodes[resolved.node.id]
         landing = record.landing
@@ -6205,10 +6669,15 @@ class EpicWorkflow:
             graph,
             request,
             record,
-            retry_grants_work=cycles_left,
+            retry_grants_work=cycles_left or reoffer,
+            note=(
+                "\n\n".join(filter(None, (reoffer_failed, _REOFFER_NOTE)))
+                if reoffer else None
+            ),
             exhausted_bound=_bound_sentence(
                 _landing_exhausted_bound(
                     retry_grants_work=cycles_left,
+                    reoffer=reoffer,
                     recovery_cycles=(
                         landing.recovery_cycles if landing is not None else 0
                     ),
@@ -6216,6 +6685,9 @@ class EpicWorkflow:
                 )
             ),
         )
+        if resolution == EscalationChoice.RETRY.value and reoffer:
+            await self._reoffer(graph, request, resolved, sources, judge, record)
+            return
         if resolution == EscalationChoice.RETRY.value:
             # Exactly one more cycle, granted by hand — the same grant the
             # recovery-failure path makes, and offered only because the budget
@@ -6224,6 +6696,127 @@ class EpicWorkflow:
             return
         await self._apply_landing_resolution(
             graph, request, resolved, resolution, sources, judge
+        )
+
+    def _refunds_recoveries(self) -> bool:
+        """Consulted only once a recovery is known not to have run."""
+        return workflow.patched("recovery-refunds-an-attempt-that-never-ran-v1")
+
+    async def _ask_about_an_unrun_recovery(
+        self,
+        graph: WorkGraph,
+        request: EpicInput,
+        resolved: ResolvedNode,
+        sources: PromptSources,
+        judge: ResolvedPersona,
+        record: NodeRecord,
+        never_ran: _RecoveryNeverRan,
+        *,
+        granted: bool,
+    ) -> None:
+        """Ask about a recovery that never ran, rather than try it again.
+
+        The caller has given back the cycle. Whatever stopped this recovery is
+        on the worker host, so an automatic second try would meet it too. For the
+        same reason silence pauses the epic (095-US2): nothing here is a reason
+        to end a story that passed. `granted` is whether a `RETRY` starts a
+        hand-granted cycle, or the one the landing was already entitled to.
+        """
+        resolution = await self._escalate_landing(
+            graph,
+            request,
+            record,
+            retry_grants_work=True,
+            note=(
+                "The recovery for this landing did not run, so it spent no recovery "
+                "cycle, and nothing here is about the story's work.\n"
+                f"{never_ran.reason}\n"
+                "On this page, whatever the button legend below says, RETRY starts "
+                "the recovery again. Fix the cause first, or it will end here again."
+            ),
+            default_choice=EscalationChoice.PAUSE_EPIC,
+        )
+        if resolution == EscalationChoice.RETRY.value:
+            await self._run_recovery(resolved, request, sources, judge, granted=granted)
+            return
+        await self._apply_landing_resolution(
+            graph, request, resolved, resolution, sources, judge
+        )
+
+    def _may_reoffer(self, record: NodeRecord, landing: Landing) -> bool:
+        """D-129: whether a spent landing's page can sell its verified tree again.
+
+        Only a red check can be somebody else's to fix; a conflict is about this
+        tree. The replay marker is consulted last, where the offer is reachable.
+        """
+        return (
+            landing.outcomes[-1].outcome == QueueOutcome.CHECKS_FAILED
+            and record.last_result is not None
+            and record.last_result.verdict == OverallVerdict.PASS
+            and not record.tree_in_recovery
+            and record.reoffers < _REOFFER_GRANTS
+            and workflow.patched("spent-landing-offers-its-verified-tree-v1")
+        )
+
+    async def _reoffer(
+        self,
+        graph: WorkGraph,
+        request: EpicInput,
+        resolved: ResolvedNode,
+        sources: PromptSources,
+        judge: ResolvedPersona,
+        record: NodeRecord,
+    ) -> None:
+        """Offer the verified tree again on the current target head (D-129).
+
+        The operator has said the red was not this tree's fault, which is the
+        judgment D-044 leaves to them. So nothing is rebuilt and nothing is
+        charged: the target's head is merged in, and the verdict the tree already
+        earned goes back to the queue with it. A tree that no longer merges
+        cleanly is work, and gets the granted recovery the page said it would.
+        """
+        if await self._merged_meanwhile(graph, record):
+            return
+        record.reoffers += 1
+        record.tree_in_recovery = True
+        sync = await workflow.execute_activity(
+            sync_landing_branch,
+            SyncLandingBranchInput(
+                epic_id=graph.epic_id,
+                node_id=record.node_id,
+                target_repo=graph.target_repo,
+            ),
+            **_GIT,
+        )
+        if sync.refused and sync.tree_untouched:
+            # The worktree still holds the verified tree, so the press bought
+            # nothing and is given back. A person paces these pages.
+            record.reoffers -= 1
+            record.tree_in_recovery = False
+            await self._escalate_and_apply(
+                graph, request, resolved, sources, judge, reoffer=True,
+                reoffer_failed=(
+                    "The last RETRY offered nothing and was not counted, because the "
+                    f"target branch could not be fetched: {sync.reason}"
+                ),
+            )
+            return
+        if sync.refused:
+            await self._escalate_and_apply(graph, request, resolved, sources, judge)
+            return
+        if not sync.clean:
+            # Syncing again reports the same unresolved files, so the granted
+            # recovery starts from what this one found.
+            await self._run_recovery(resolved, request, sources, judge, granted=True)
+            return
+        record.base_ref = sync.base_ref
+        record.prepared = replace(record.prepared, base_ref=sync.base_ref)
+        # A tree offered by hand is not a free rebase: a red after it must come
+        # back to this page, not start 272-US4's rerun.
+        record.landing = replace(record.landing, requeued_free=False)
+        await self._reenqueue(
+            graph, request, resolved, sources, judge, record,
+            record.prepared, record.last_result, reoffer=record.reoffers,
         )
 
     async def _recovery_attempt(
@@ -6239,15 +6832,16 @@ class EpicWorkflow:
         failing_checks: tuple[CheckFailure, ...] = (),
         base_unmoved: bool = False,
         rung: str = "recovery",
-    ) -> VerificationResult | _PreAttemptKill | None:
+    ) -> VerificationResult | _PreAttemptKill | _RecoveryNeverRan | None:
         """One bounded recovery attempt: fresh key, landing evidence, then verify.
 
         The recovery attempt is an ordinary bracketed attempt (constitution V):
         a fresh key with the persona in the alias (D-026), the queue rejection
         quoted into the prompt, and the full 002 ladder authority (gates →
         output → judge). Returns the `VerificationResult` on PASS, the typed
-        pre-attempt kill on an admission cancellation, and `None` on a failed
-        attempt — the caller routes a failure to escalation.
+        pre-attempt kill on an admission cancellation, `_RecoveryNeverRan` when
+        no agent or no gate started, and `None` on a failed attempt — the caller
+        routes both of the last two to escalation, and charges only the failure.
 
         The persona is the caller's, not the node's: a conflicted re-sync hands
         this tree to the debugger and a clean one keeps the node's own builder
@@ -6267,6 +6861,7 @@ class EpicWorkflow:
                 self._attempt_limits(resolved, self._routing_for(persona, rung=rung))
             except ApplicationError as exc:
                 record.terminal_reason = str(exc)
+                await self._withdraw_ended_landing(graph, record)
                 await self._close_out(graph, node, record, Termination.KILLED, state=NodeState.KILLED)
                 return _PRE_ATTEMPT_KILL
         owner_admission = await self._acquire_codex_owner(
@@ -6278,6 +6873,7 @@ class EpicWorkflow:
         )
         if owner_admission.killed_before_attempt:
             record.terminal_reason = "killed before credential owner admission"
+            await self._withdraw_ended_landing(graph, record)
             await self._close_out(
                 graph,
                 node,
@@ -6292,6 +6888,7 @@ class EpicWorkflow:
             owner_admission = await self._acquire_antigravity_lease(graph, node.id, persona)
             if owner_admission.killed_before_attempt:
                 record.terminal_reason = "killed before antigravity lease admission"
+                await self._withdraw_ended_landing(graph, record)
                 await self._close_out(
                     graph,
                     node,
@@ -6506,6 +7103,12 @@ class EpicWorkflow:
                     if workflow.patched("judge-scoring-boundary")
                     else None,
             )
+            # 142-US2 (FR-013): a recovery whose gates never started spends no
+            # rung, as on the ladder loop. This site advances no ladder ordinal
+            # today, and does not start to.
+            uncharged = uncharged_reason_for(result.gate_results)
+            no_agent = termination == Termination.PRE_AGENT_FAILURE
+            never_ran = bool(no_agent or uncharged) and self._refunds_recoveries()
             record.history.append(
                 AttemptRecord(
                     attempt=record.attempt,
@@ -6516,27 +7119,47 @@ class EpicWorkflow:
                     # it: a conflicted re-sync runs the debugger's model, and the
                     # record has to say so (075-US3 FR-011).
                     model_alias=routing.model_alias,
-                    # 142-US2 (FR-013): a recovery whose gates never started spends
-                    # no rung, as on the ladder loop. This site advances no ladder
-                    # ordinal today, and does not start to.
-                    uncharged_reason=uncharged_reason_for(result.gate_results),
+                    # 095-US2 (FR-005), as the ladder loop records it.
+                    pre_agent=no_agent and never_ran,
+                    uncharged_reason=uncharged,
                     credential_source=adapter_result.credential_source,
                 )
             )
-            return result if result.verdict == OverallVerdict.PASS else None
-        except _LaunchFailed:
-            # A task nobody accepted produced no result and no attempt. Return
-            # `None` like every other failed recovery cycle so its caller
-            # escalates the landing normally rather than letting the raise
-            # escape to the reaper.
-            return None
-        except Exception:
+            if result.verdict == OverallVerdict.PASS:
+                # Whoever did or did not run, this tree was measured and passed.
+                return result
+            if not never_ran:
+                return None
+            reason = (
+                pre_agent_note(adapter_result.detail)
+                if no_agent
+                else "no gate could be started: "
+                + " ".join(result.gate_results[0].output_tail.split())
+            )
+            record.terminal_reason = f"the landing's recovery did not run: {reason}"
+            return _RecoveryNeverRan(reason)
+        except _LaunchFailed as exc:
+            # A task nobody accepted produced no result and no attempt, so its
+            # caller escalates the landing rather than letting the raise escape
+            # to the reaper.
+            if not self._refunds_recoveries():
+                return None
+            reason = _launch_failed_reason(exc, 1)
+            record.terminal_reason = f"the landing's recovery did not run: {reason}"
+            return _RecoveryNeverRan(reason)
+        except Exception as exc:
             await self._close_codex_owner_bracket(
                 node.id,
                 owner_bracket,
                 adapter_result,
             )
-            raise
+            if not isinstance(exc, _ReadinessRefused) or not self._refunds_recoveries():
+                raise
+            # 195-US4 refuses before the adapter is invoked. Raised to the reaper,
+            # it killed a verified node with nobody asked.
+            reason = f"builder readiness refused: {exc}"
+            record.terminal_reason = f"the landing's recovery did not run: {reason}"
+            return _RecoveryNeverRan(reason)
         finally:
             # The recovery key is closed on every exit, raise included, exactly
             # once per lease (FR-007/FR-008).
@@ -6558,6 +7181,8 @@ class EpicWorkflow:
         record: NodeRecord,
         prepared: PreparedWorktree,
         result: VerificationResult,
+        *,
+        reoffer: int = 0,
     ) -> None:
         """Salvage, re-push and re-enqueue the same PR after a recovery PASS (FR-005).
 
@@ -6566,6 +7191,10 @@ class EpicWorkflow:
         constitution VI), re-render the PR body, push the synced branch, and
         re-enqueue the *same* PR (`open_landing_pr` reuses it idempotently), then
         start a fresh poll task. `recovery_cycles` was already incremented.
+
+        D-129: a nonzero `reoffer` is an operator's answer that the red was not
+        this tree's. It skips the identical-tree question, which they have just
+        answered, and gives the unchanged tree a new head to be checked on.
         """
         config = request.landing_config
         node = resolved.node
@@ -6573,7 +7202,7 @@ class EpicWorkflow:
         # US3: before preparing the PR, decide whether re-enqueueing would be
         # futile: the tree the queue already rejected vs. the tree we are about
         # to push. Identical trees require a human's flake judgment.
-        if landing is not None and landing.enqueued_tip is not None:
+        if not reoffer and landing is not None and landing.enqueued_tip is not None:
             identical = await workflow.execute_activity(
                 compare_trees,
                 CompareTreesInput(
@@ -6608,6 +7237,8 @@ class EpicWorkflow:
                     ),
                 )
                 if resolution == EscalationChoice.RETRY.value:
+                    if await self._merged_meanwhile(graph, record):
+                        return
                     # The operator judged it a flake; complete the interrupted
                     # enqueue of the same recovery cycle.
                     record.landing = replace(
@@ -6627,6 +7258,7 @@ class EpicWorkflow:
                 node_id=record.node_id,
                 termination=Termination.COMPLETED,
                 attempt=record.attempt,
+                reoffer=reoffer,
             ),
             **_GIT,
         )
@@ -6677,6 +7309,7 @@ class EpicWorkflow:
         record.landing = replace(
             record.landing,
             enqueued_at=_now(),
+            stall_since=None,
             enqueue_unconfirmed=enqueued.rejected,
             enqueued_tip=opened.pushed_sha,
             # 069-US1: the world this re-offer was built for. Without moving it
@@ -6687,6 +7320,7 @@ class EpicWorkflow:
         )
         record.state = NodeState.ENQUEUED
         record.last_result = result
+        record.tree_in_recovery = False
         self._landing_queue_states.pop(record.node_id, None)
         self._observe(
             "landing", "queue_entered", node_id=record.node_id,
@@ -6712,6 +7346,7 @@ class EpicWorkflow:
         exhausted_bound: str | None = None,
         choices: list[EscalationChoice] | None = None,
         cause: str = "landing_recovery_exhausted",
+        default_choice: EscalationChoice | None = None,
     ) -> str:
         """Page a human with the rendered queue history and wait out the hour.
 
@@ -6745,6 +7380,9 @@ class EpicWorkflow:
         `None` for a page with no exhausted dial behind it — a cycle still
         grantable, or the futile re-enqueue, which is not an exhaustion — and
         the message then names none.
+
+        `default_choice` is what silence, or a page nobody received, does instead
+        of the ordinary KILL (095-US2 FR-007). A stop of the epic is still a KILL.
         """
         history_summary = render_landing_history(record.landing)
         if note:
@@ -6768,11 +7406,17 @@ class EpicWorkflow:
                 timeout_s=request.config.escalation_timeout_s,
                 check_evidence=record.landing.check_evidence,
                 exhausted_bound=exhausted_bound,
+                default_choice=default_choice,
             ),
             cause=cause,
+            # A failed rerun discard may have left work on no branch, which only
+            # its own ending knows. That ending reads the pull request.
+            landing_of=None if cause == "landing_rerun_discard_failed" else graph,
         )
-        if outcome is None or not outcome.delivered:
+        if outcome is None:
             return EscalationChoice.KILL.value
+        if not outcome.delivered:
+            return (default_choice or EscalationChoice.KILL).value
         return outcome.resolution
 
     async def _apply_landing_resolution(
@@ -6822,8 +7466,13 @@ class EpicWorkflow:
     async def _end_landing(
         self, graph: WorkGraph, node: WorkNode, record: NodeRecord, resolution: str,
         *, from_ride: bool = False, archive_error: str | None = None,
+        unanswered: ObservedOutcome | None = None,
     ) -> None:
         """The common ending, including packet, branch and park semantics.
+
+        A pull request that merged first ends the node MERGED whatever the
+        answer was; what the answer says about the epic still applies.
+        `unanswered` joins the landing's history once it is known not to have.
 
         A ride must finish packet publication before exposing a terminal
         landing: the scheduler may complete as soon as every landing ends.
@@ -6835,8 +7484,20 @@ class EpicWorkflow:
         # question open.
         record.ending_answer = resolution
         if resolution == EscalationChoice.PAUSE_EPIC.value:
+            # Before the first await, so nothing is dispatched behind the pause.
             self._paused = True
             self._epic_state = EpicState.PAUSED
+        if await self._merged_meanwhile(
+            graph, record, answer=resolution,
+            keep_tree=None if archive_error is None else f"archive failed: {archive_error}",
+        ):
+            return
+        if unanswered is not None:
+            record.landing = replace(
+                record.landing, outcomes=record.landing.outcomes + (unanswered,)
+            )
+        await self._withdraw_ended_landing(graph, record)
+        if resolution == EscalationChoice.PAUSE_EPIC.value:
             # 079-US4 (FR-013), the landing site of the same one-line defect. The
             # ladder's page and this one raise from different budgets, so a fix
             # applied to one leaves the other killing dependents exactly as
@@ -6864,9 +7525,10 @@ class EpicWorkflow:
             # 272-US4: the archive may have failed before committing dirty state.
             await self._collect_node_packet(graph, record.node_id, record, outcome="killed")
             path = record.prepared.path if record.prepared is not None else "unknown"
-            record.housekeeping_report = (
+            _report_housekeeping(
+                record,
                 f"kept branch {record.branch} at its live name; "
-                f"worktree {path} left as it is; archive failed: {archive_error}"
+                f"worktree {path} left as it is; archive failed: {archive_error}",
             )
         if from_ride:
             await self._finalize_node_packet(graph, record.node_id, record, outcome="killed")
@@ -6902,6 +7564,28 @@ def _is_ref_conflict(exc: ActivityError) -> bool:
     return isinstance(cause, ApplicationError) and cause.type == LANDING_REF_CONFLICT
 
 
+#: How many times one node's verified tree may be offered again by hand (D-129).
+#: Two: one for a repository that has been fixed and one for a flake after it. A
+#: third red on the same tree is no longer evidence about somebody else's code.
+_REOFFER_GRANTS = 2
+
+#: What `RETRY` means on the page that can offer the verified tree again. It says
+#: so against the button legend, which describes the ladder's `RETRY`.
+_REOFFER_NOTE = (
+    "This tree passed its gates and its judge, and the queue rejected it for a "
+    "red required check. On this page, whatever the button legend below says, "
+    "RETRY offers the verified tree again on the current target head and spends "
+    "no attempt. Use it after fixing the target repository, or if you judge the "
+    "red a flake. If the tree no longer merges cleanly, RETRY starts one recovery "
+    "attempt instead."
+)
+
+
+#: The shortest wait, in seconds, between reads of a pull request whose page is
+#: open. A person is answering, so nothing is gained by asking the forge faster.
+_PAGE_READ_INTERVAL_S = 60
+
+
 #: How many refused resolutions one node may collect before the escalation is
 #: closed out with its fail-safe instead of being asked again (079-US1, FR-004).
 #: A refusal is not an answer, so the page is raised again — but a channel that
@@ -6926,6 +7610,71 @@ def _judge_hold_summary(node_id, attempt, verdict, default):
     return summary + (
         f"This hold has reached its limit of {_JUDGE_HOLD_RESCORES} re-scores, so if nobody "
         "answers, PAUSE_EPIC is applied after the timeout."
+    )
+
+
+def _armed_but_never_queued(snapshot: PrSnapshot, landing: Landing) -> bool:
+    """Whether a stalled landing is ready, requested, and simply not being acted on.
+
+    The one stall the factory can answer by itself, once. A pull request that is
+    in the queue, blocked, or already re-requested is a question for an operator.
+    """
+    return (
+        snapshot.auto_merge_requested
+        and snapshot.in_merge_queue is not True
+        and snapshot.merge_state_status == "CLEAN"
+        and not snapshot.failing_required_checks
+        and not snapshot.required_check_failures
+        and not landing.rearmed_once
+    )
+
+
+def _stall_summary(
+    landing: Landing, snapshot: PrSnapshot, evidence: tuple[CheckFailure, ...]
+) -> str:
+    """What a stalled landing is waiting on, and what each answer does about it."""
+    if snapshot.in_merge_queue is True:
+        held = f"in the merge queue ({snapshot.queue_entry_state or 'state unknown'})"
+    elif snapshot.auto_merge_requested:
+        held = "armed to merge, but the forge has not put it in the merge queue"
+    else:
+        held = "neither armed nor known to be in the merge queue"
+    lines = [
+        f"PR #{landing.pr_number} has waited since {landing.enqueued_at} and has neither "
+        f"merged nor been rejected. It is {held}; its merge state is "
+        f"{snapshot.merge_state_status or 'unknown'}."
+    ]
+    if landing.rearmed_once:
+        lines.append("The factory has already withdrawn and repeated the merge request once.")
+    lines += [
+        f"- {found.name}: {found.note}" + (f" ({found.url})" if found.url else "")
+        for found in evidence
+    ]
+    if any(found.url for found in evidence):
+        lines.append(
+            "Fixing that workflow does not start a new run by itself. After the fix, "
+            "close and reopen the pull request, or push to it, and then press RETRY."
+        )
+    lines.append(
+        "On this page, whatever the button legend below says, RETRY keeps this pull "
+        "request waiting for one more window and spends no attempt."
+    )
+    return "\n".join(lines)
+
+
+def _report_housekeeping(record: NodeRecord, line: str) -> None:
+    """Add one line to what an ending left behind, keeping the lines before it."""
+    record.housekeeping_report = (
+        f"{record.housekeeping_report}; {line}" if record.housekeeping_report else line
+    )
+
+
+def _report_unwithdrawn(record: NodeRecord, reason: str) -> None:
+    """Say that an ended landing's pull request is still the forge's to merge."""
+    _report_housekeeping(
+        record,
+        f"PR #{record.landing.pr_number} could not be withdrawn and may "
+        f"still merge: {reason}",
     )
 
 
@@ -6956,7 +7705,8 @@ def _bound_sentence(bound: "ExhaustedBound | None") -> str | None:
 
 
 def _landing_exhausted_bound(
-    *, retry_grants_work: bool, recovery_cycles: int, max_recovery_cycles: int
+    *, retry_grants_work: bool, recovery_cycles: int, max_recovery_cycles: int,
+    reoffer: bool = False,
 ) -> ExhaustedBound | None:
     """The landing's own exhausted bound, or `None` when no dial was reached.
 
@@ -6976,6 +7726,10 @@ def _landing_exhausted_bound(
     futile re-enqueue does — has not reached the dial and must not report it.
     The caller's own `retry_grants_work` predicate is that fact already, so the
     two answers come from one reading of the budget and cannot disagree.
+
+    D-129: a page that can offer the verified tree again (`reoffer`) still names
+    the spent dial, and does not call a grant futile, because its grant is not
+    another recovery cycle.
     """
     if retry_grants_work:
         return None
@@ -6983,6 +7737,9 @@ def _landing_exhausted_bound(
         dial="max_recovery_cycles",
         value=max_recovery_cycles,
         note=(
+            "the landing's recovery allowance is spent, so no further automatic "
+            "recovery will run"
+        ) if reoffer else (
             "the landing's recovery allowance is spent: the recovery cycle ran "
             "and the queue rejected it again. Another cycle buys another "
             "rejection of the same tree — grant one only to see it fail again"

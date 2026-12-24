@@ -181,6 +181,14 @@ class WorktreeOwnershipError(WorktreeError):
     """
 
 
+class TargetFetchError(WorktreeError):
+    """The target's head could not be fetched, so a sync never reached the worktree.
+
+    Its own type because it is the one sync failure that says something about the
+    tree: nothing touched it. A failed merge, or a missing worktree, says nothing.
+    """
+
+
 class RuntimeRootChoice(StrEnum):
     """Which runtime root name `resolve_factory_root` chose."""
 
@@ -379,12 +387,18 @@ def worktree_path(factory_root: Path | str, epic_id: str, node_id: str) -> Path:
 
 
 def salvage_message(
-    epic_id: str, node_id: str, termination: Termination | str, attempt: int
+    epic_id: str, node_id: str, termination: Termination | str, attempt: int,
+    *, reoffer: int = 0,
 ) -> str:
-    """The salvage commit subject (R5) — and the per-attempt idempotency key."""
+    """The salvage commit subject (R5) — and the per-attempt idempotency key.
+
+    `reoffer` counts the times this attempt's tree was offered again unchanged
+    (D-129). It is in the key, so each one is a commit of its own.
+    """
     return (
         f"salvage({epic_id}/{node_id}): "
         f"{Termination(termination).value} attempt {attempt}"
+        + (f" reoffer {reoffer}" if reoffer else "")
     )
 
 
@@ -598,6 +612,7 @@ def salvage(
     termination: Termination | str,
     attempt: int,
     factory_root: Path | str = DEFAULT_FACTORY_ROOT,
+    reoffer: int = 0,
 ) -> str:
     """Commit whatever the attempt left to the node branch; return the commit sha.
 
@@ -614,7 +629,7 @@ def salvage(
     if not path.is_dir():
         raise WorktreeError(f"node worktree does not exist: {path}")
 
-    message = salvage_message(epic_id, node_id, termination, attempt)
+    message = salvage_message(epic_id, node_id, termination, attempt, reoffer=reoffer)
     if _head_subject(path) == message and not _is_dirty(path):
         return _head(path)
 
@@ -1478,7 +1493,10 @@ def sync_with_target(
 
     # Bring the remote's refs up to date against the target clone, so
     # `remote/<default>` names the head the queue just moved under the node.
-    _git(repo, "fetch", "--quiet", remote)
+    try:
+        _git(repo, "fetch", "--quiet", remote)
+    except WorktreeError as exc:
+        raise TargetFetchError(str(exc), stderr=exc.stderr) from exc
 
     target_ref = f"{remote}/{default}"
     try:

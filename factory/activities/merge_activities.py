@@ -22,8 +22,9 @@ The activities are one landing's life, in the plan's order:
   accepting landings mid-flight, the spec edge case) is returned as rejection
   data, never raised — the workflow routes it to escalation.
 - `poll_landing` — one observation → a `PrSnapshot`, the classifier's input.
-- `disable_auto_merge` — the kill-cleanup path: best-effort, so a killed epic's
-  landing stops trying to land even when the call fails.
+- `disable_auto_merge` — withdraws a landing that has ended, whether the forge
+  holds it armed or queued. Best-effort: a failure is reported as data, because
+  the proposal may then still land. The name is the one recorded histories use.
 
 Every one of them waits for the forge on a thread (`asyncio.to_thread`), with the
 forge built inside that thread. The forge spawns a subprocess and waits for it,
@@ -253,18 +254,28 @@ class PollLandingInput:
 
 @dataclass(frozen=True)
 class DisableAutoMergeInput:
-    """The PR to take out of the queue — the kill-cleanup path."""
+    """The PR whose landing request to take back.
+
+    `unless_queued` leaves a PR the forge has already queued where it is. It is
+    set when the request is about to be made again, never when a landing ends.
+    """
 
     pr_number: int
     target_repo: str
+    unless_queued: bool = False
 
 
 @dataclass(frozen=True)
 class DisableResult:
-    """Best-effort outcome: whether disabling failed, and why, if it did."""
+    """Best-effort outcome: whether disabling failed, and why, if it did.
+
+    `still_queued` answers `unless_queued`: the forge had queued the PR, so its
+    request stands and nothing has to be repeated.
+    """
 
     failed: bool
     reason: str
+    still_queued: bool = False
 
 
 @dataclass(frozen=True)
@@ -276,6 +287,9 @@ class FetchCheckFailureInput:
     and returns a frozen record per check. A `gh` failure anywhere in the chain
     returns degraded evidence with the absence stated, never a raise — the cycle
     must not be lost to its own evidence-gathering.
+
+    `head_revision`, when set, also asks for runs on that commit that failed
+    without reporting a check, which no name in `check_names` can stand for.
     """
 
     epic_id: str
@@ -283,6 +297,7 @@ class FetchCheckFailureInput:
     pr_number: int
     check_names: tuple[str, ...]
     target_repo: str
+    head_revision: str | None = None
 
 
 @dataclass(frozen=True)
@@ -311,6 +326,9 @@ class SyncLandingBranchResult:
     covers a recovery that could not run — a missing worktree or a wedged git —
     surfaced as data with the reason, never a silent pass that would read as a
     successful sync and re-enqueue work that was not actually synced.
+
+    `tree_untouched` narrows a refusal: the target's head could not be fetched,
+    so the sync stopped before the worktree and what it held is still there.
     """
 
     clean: bool
@@ -318,6 +336,7 @@ class SyncLandingBranchResult:
     conflicted_files: tuple[str, ...]
     refused: bool
     reason: str
+    tree_untouched: bool = False
 
 
 @dataclass(frozen=True)
@@ -578,21 +597,24 @@ async def poll_landing(request: PollLandingInput) -> PrSnapshot:
 async def disable_auto_merge(request: DisableAutoMergeInput) -> DisableResult:
     """Withdraw the landing request — best-effort (FR-008, FR-009).
 
-    Called on the epic/node kill path so a killed epic does not keep landing. A
-    failure is reported, never raised: the kill sequence must not be blocked on
+    Called wherever the workflow ends a landing, before its branch is pushed or
+    removed, so what the factory ended does not keep landing. A
+    failure is reported, never raised: the ending must not be blocked on
     the forge's availability, and a landing that could not be withdrawn is a fact
     the workflow surfaces, not a crash it dies on.
     """
 
-    def _withdraw() -> None:
+    def _withdraw() -> bool:
         with _landing_request_lock(request.target_repo, request.pr_number):
-            _forge(repo_path=request.target_repo).withdraw_landing(request.pr_number)
+            return _forge(repo_path=request.target_repo).withdraw_landing(
+                request.pr_number, unless_queued=request.unless_queued
+            )
 
     try:
-        await asyncio.to_thread(_withdraw)
+        still_queued = await asyncio.to_thread(_withdraw)
     except ForgeError as exc:
         return DisableResult(failed=True, reason=exc.detail or str(exc))
-    return DisableResult(failed=False, reason="")
+    return DisableResult(failed=False, reason="", still_queued=still_queued)
 
 
 @activity.defn
@@ -649,6 +671,7 @@ async def sync_landing_branch(request: SyncLandingBranchInput) -> SyncLandingBra
             conflicted_files=(),
             refused=True,
             reason=str(exc),
+            tree_untouched=isinstance(exc, worktrees.TargetFetchError),
         )
     return SyncLandingBranchResult(
         clean=result.clean,
@@ -673,7 +696,9 @@ async def fetch_check_failure(request: FetchCheckFailureInput) -> tuple[CheckFai
 
     def _fetch() -> tuple[CheckFailure, ...]:
         forge = _forge(repo_path=request.target_repo)
-        return forge.failing_check_evidence(request.pr_number, request.check_names)
+        return forge.failing_check_evidence(
+            request.pr_number, request.check_names, head_revision=request.head_revision
+        )
 
     return await asyncio.to_thread(_fetch)
 
