@@ -661,7 +661,7 @@ async def test_an_agent_in_the_operators_checkout_reads_only_the_committed_instr
     repo = _build_target_repo(host_visible_tmp)
     (repo / "CLAUDE.md").write_text("committed text\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(repo), "add", "CLAUDE.md"], check=True)
-    subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "instructions"], check=True)
+    git(repo, "commit", "-q", "-m", "instructions")
     factory_root = repo / ".ergane"
     worktree = factory_root / "worktrees" / EPIC / NODE
     worktree.parent.mkdir(parents=True)
