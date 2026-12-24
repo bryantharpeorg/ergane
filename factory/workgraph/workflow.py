@@ -6367,6 +6367,15 @@ class EpicWorkflow:
             and landing.free_rebases < config.max_free_rebases
             and earned is not None
         )
+        if (
+            free
+            and record.tree_in_recovery
+            and workflow.patched("a-free-rebase-needs-the-verified-tree-v1")
+        ):
+            # A recovery has been in this worktree since the landing was last
+            # offered, and an answer nobody offered sent the landing back here.
+            # The verdict a rebase re-offers is not this tree's (D-129).
+            free = False
 
         if not free:
             # Exhaustion gates the automatic cycle. An operator's RETRY is not an
@@ -6392,6 +6401,7 @@ class EpicWorkflow:
         # CHECKS_FAILED needs the new target head merged in, and a CONFLICT sync
         # is what surfaces the conflicted file list the debugger resolves. It is
         # also the rebase 069-US1's free path consists of.
+        in_recovery_before = record.tree_in_recovery
         record.tree_in_recovery = True
         sync = await workflow.execute_activity(
             sync_landing_branch,
@@ -6402,6 +6412,18 @@ class EpicWorkflow:
             ),
             **_GIT,
         )
+        if sync.refused and sync.tree_untouched and self._refunds_recoveries():
+            # Only the fetch failed. The recovery never began, so everything this
+            # call charged or changed goes back to what it was.
+            record.landing = landing
+            record.tree_in_recovery = in_recovery_before
+            reason = f"the target branch could not be fetched: {sync.reason}"
+            record.terminal_reason = f"the landing's recovery did not run: {reason}"
+            await self._ask_about_an_unrun_recovery(
+                graph, request, resolved, sources, judge, record,
+                _RecoveryNeverRan(reason), granted=granted,
+            )
+            return
         if sync.refused:
             # A recovery that could not run is not a silent pass — it escalates.
             await self._escalate_and_apply(graph, request, resolved, sources, judge)
@@ -6514,8 +6536,11 @@ class EpicWorkflow:
         if await self._merged_meanwhile(graph, record):
             return
         if isinstance(result, _RecoveryNeverRan):
+            record.landing = replace(
+                record.landing, recovery_cycles=record.landing.recovery_cycles - 1
+            )
             await self._ask_about_an_unrun_recovery(
-                graph, request, resolved, sources, judge, record, result
+                graph, request, resolved, sources, judge, record, result, granted=True
             )
             return
         if result is not None:
@@ -6569,6 +6594,7 @@ class EpicWorkflow:
         judge: ResolvedPersona,
         *,
         reoffer: bool = False,
+        reoffer_failed: str | None = None,
     ) -> None:
         """Page a human about a landing, then act on whatever comes back.
 
@@ -6592,6 +6618,7 @@ class EpicWorkflow:
         verified tree the queue rejected. The page then offers `RETRY` on a spent
         budget, and a press offers that tree again. It is never worked out here:
         this method is also reached with an unverified tree in the worktree.
+        `reoffer_failed` is why the last such press came to nothing.
         """
         record = self._nodes[resolved.node.id]
         landing = record.landing
@@ -6604,7 +6631,10 @@ class EpicWorkflow:
             request,
             record,
             retry_grants_work=cycles_left or reoffer,
-            note=_REOFFER_NOTE if reoffer else None,
+            note=(
+                "\n\n".join(filter(None, (reoffer_failed, _REOFFER_NOTE)))
+                if reoffer else None
+            ),
             exhausted_bound=_bound_sentence(
                 _landing_exhausted_bound(
                     retry_grants_work=cycles_left,
@@ -6642,16 +6672,17 @@ class EpicWorkflow:
         judge: ResolvedPersona,
         record: NodeRecord,
         never_ran: _RecoveryNeverRan,
+        *,
+        granted: bool,
     ) -> None:
-        """Give back the cycle, and ask rather than try again.
+        """Ask about a recovery that never ran, rather than try it again.
 
-        Whatever stopped this recovery is on the worker host, so an automatic
-        second try would meet it too. For the same reason silence pauses the epic
-        (095-US2): nothing here is a reason to end a story that passed.
+        The caller has given back the cycle. Whatever stopped this recovery is
+        on the worker host, so an automatic second try would meet it too. For the
+        same reason silence pauses the epic (095-US2): nothing here is a reason
+        to end a story that passed. `granted` is whether a `RETRY` starts a
+        hand-granted cycle, or the one the landing was already entitled to.
         """
-        record.landing = replace(
-            record.landing, recovery_cycles=record.landing.recovery_cycles - 1
-        )
         resolution = await self._escalate_landing(
             graph,
             request,
@@ -6667,7 +6698,7 @@ class EpicWorkflow:
             default_choice=EscalationChoice.PAUSE_EPIC,
         )
         if resolution == EscalationChoice.RETRY.value:
-            await self._run_recovery(resolved, request, sources, judge, granted=True)
+            await self._run_recovery(resolved, request, sources, judge, granted=granted)
             return
         await self._apply_landing_resolution(
             graph, request, resolved, resolution, sources, judge
@@ -6718,6 +6749,19 @@ class EpicWorkflow:
             ),
             **_GIT,
         )
+        if sync.refused and sync.tree_untouched:
+            # The worktree still holds the verified tree, so the press bought
+            # nothing and is given back. A person paces these pages.
+            record.reoffers -= 1
+            record.tree_in_recovery = False
+            await self._escalate_and_apply(
+                graph, request, resolved, sources, judge, reoffer=True,
+                reoffer_failed=(
+                    "The last RETRY offered nothing and was not counted, because the "
+                    f"target branch could not be fetched: {sync.reason}"
+                ),
+            )
+            return
         if sync.refused:
             await self._escalate_and_apply(graph, request, resolved, sources, judge)
             return

@@ -674,14 +674,16 @@ more expensive kind of idle. One cycle:
    worktree still holds the verified tree a red check rejected (D-129). On the first, `RETRY`
    grants exactly one more cycle. On the last, it merges in the target head and offers the
    same tree again under the verdict it already earned, on a new commit so the checks run
-   again: no key, no agent, at most twice per node. 1h silence or `KILL` ends the
+   again: no key, no agent, at most twice per node, and a press that could not fetch the
+   target head is not counted. 1h silence or `KILL` ends the
    node KILLED with the branch preserved; a `PAUSE_EPIC` parks the node and pauses the
    epic. A resolution the page did not offer is refused by name and recorded rather than
    applied as a kill (079-US1 FR-004).
 
 A recovery that never ran is not one that failed. When the agent process died before its first
 token, could not be launched, was refused at builder readiness, or no gate could be started,
-the cycle is given back and a page says what stopped it. `RETRY` there starts the recovery
+or the sync could not fetch the target head and so never touched the worktree, the cycle is
+given back and a page says what stopped it. `RETRY` there starts the recovery
 again, nothing retries by itself, and silence (or a page nobody received) pauses the epic
 instead of ending the node, as the ladder does for the same causes (095-US2, 142-US2). A tree
 that passes with no agent has still passed.

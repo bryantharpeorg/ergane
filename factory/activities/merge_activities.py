@@ -319,6 +319,9 @@ class SyncLandingBranchResult:
     covers a recovery that could not run — a missing worktree or a wedged git —
     surfaced as data with the reason, never a silent pass that would read as a
     successful sync and re-enqueue work that was not actually synced.
+
+    `tree_untouched` narrows a refusal: the target's head could not be fetched,
+    so the sync stopped before the worktree and what it held is still there.
     """
 
     clean: bool
@@ -326,6 +329,7 @@ class SyncLandingBranchResult:
     conflicted_files: tuple[str, ...]
     refused: bool
     reason: str
+    tree_untouched: bool = False
 
 
 @dataclass(frozen=True)
@@ -626,6 +630,7 @@ async def sync_landing_branch(request: SyncLandingBranchInput) -> SyncLandingBra
             conflicted_files=(),
             refused=True,
             reason=str(exc),
+            tree_untouched=isinstance(exc, worktrees.TargetFetchError),
         )
     return SyncLandingBranchResult(
         clean=result.clean,

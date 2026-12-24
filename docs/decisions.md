@@ -3288,9 +3288,12 @@ checks again. It issues no key, runs no agent and spends no attempt. One node
 may have this twice.
 
 It is offered from that one page. A recovery attempt that failed, a sync that
-could not run or that conflicted, and a landing rejected for a conflict still
-page with the endings only. If the target has moved so that the tree no longer
-merges cleanly, the same press starts one recovery attempt, and the page says so.
+failed in the worktree or that conflicted, and a landing rejected for a conflict
+still page with the endings only. If the target has moved so that the tree no
+longer merges cleanly, the same press starts one recovery attempt, and the page
+says so. If the target branch could not even be fetched, nothing has touched the
+worktree: the press is not counted, and the same page is raised again with the
+reason.
 
 This adjusts 079-US1's FR-002, which offered `RETRY` on a landing page only while
 a recovery cycle remained. Its rule holds: a button is shown only when pressing

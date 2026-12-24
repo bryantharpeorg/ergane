@@ -181,6 +181,14 @@ class WorktreeOwnershipError(WorktreeError):
     """
 
 
+class TargetFetchError(WorktreeError):
+    """The target's head could not be fetched, so a sync never reached the worktree.
+
+    Its own type because it is the one sync failure that says something about the
+    tree: nothing touched it. A failed merge, or a missing worktree, says nothing.
+    """
+
+
 class RuntimeRootChoice(StrEnum):
     """Which runtime root name `resolve_factory_root` chose."""
 
@@ -1448,7 +1456,10 @@ def sync_with_target(
 
     # Bring the remote's refs up to date against the target clone, so
     # `remote/<default>` names the head the queue just moved under the node.
-    _git(repo, "fetch", "--quiet", remote)
+    try:
+        _git(repo, "fetch", "--quiet", remote)
+    except WorktreeError as exc:
+        raise TargetFetchError(str(exc), stderr=exc.stderr) from exc
 
     target_ref = f"{remote}/{default}"
     try:

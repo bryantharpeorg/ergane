@@ -4,7 +4,8 @@
 exited before its first token, the gates failed on a tree nobody had touched,
 and the node's only recovery cycle was gone. The page that followed offered no
 `RETRY`, so a verified story could only be ended, for a dead login. A builder
-refused at readiness was worse: the node was killed with no page at all.
+refused at readiness was worse: the node was killed with no page at all. A
+recovery can also stop before its agent, when the target cannot be fetched.
 
 The ladder already keeps such an attempt off its count (095-US2, 142-US2). Held
 here for a landing's recovery: the cycle comes back, the page says what stopped
@@ -24,6 +25,7 @@ from temporalio.exceptions import ApplicationError
 from temporalio.worker import Replayer, UnsandboxedWorkflowRunner
 
 from factory.activities.agent_activities import AGENT_LAUNCH_FAILED, BUILDER_READINESS_REFUSAL
+from factory.activities.merge_activities import SyncLandingBranchResult
 from factory.mergequeue.models import LandingConfig, LandingState
 from factory.usage.models import Termination
 from factory.verify.models import EscalationChoice
@@ -32,7 +34,8 @@ from factory.workgraph.models import AdapterResult, AttemptContext, EpicState, N
 from tests.test_142_us2_append_sites import _never_started
 from tests.test_interpreter import (
     KILL_SIGNAL, Attempt, ScriptedWorld, checks_failed_snapshot, conflict_snapshot, env,  # noqa: F401
-    failing, gate_fail, merged_snapshot, one_node, passing, run_epic, start_epic, wait_for_status,
+    failing, gate_fail, merged_snapshot, one_node, passing, run_epic, signal_parked, start_epic,
+    wait_for_status,
 )
 from tests.test_landing_poller_failure_is_visible import _activity_name, bounded
 
@@ -112,8 +115,7 @@ async def parked(env: Any, script: ScriptedWorld) -> Any:
                 handle, lambda s: s.epic_state == EpicState.PAUSED
                 and s.nodes["us1"].state == NodeState.WAITING_OPERATOR,
                 what="the unanswered page to pause the epic")
-            await handle.signal(KILL_SIGNAL)
-            await bounded(result)
+            await signal_parked(handle, result, KILL_SIGNAL)
             return status.nodes["us1"]
         finally:
             result.cancel()
@@ -145,6 +147,52 @@ async def test_silence_pauses_the_epic_and_kills_nothing(env, fault):
     assert node.recovery_cycles == 0
     assert node.landing_state == LandingState.KILLED
     assert FAULTS[fault] in node.terminal_reason
+
+
+UNREACHABLE = "could not resolve host (scripted)"
+
+
+def unfetched(env: Any, *polls: Any, press: str | None, times: int = 1) -> ScriptedWorld:
+    """A landing whose recovery cannot fetch the target's head the first `times`."""
+    class Unfetched(ScriptedWorld):
+        def _log(self, name: str, node_id: str | None = None) -> None:
+            super()._log(name, node_id)
+            if name == "sync_landing_branch":
+                refused = len(self.sync_requests) < times
+                self.landing_syncs["us1"] = SyncLandingBranchResult(
+                    clean=not refused, base_ref=None if refused else "c0ffee",
+                    conflicted_files=(), refused=refused,
+                    reason=UNREACHABLE if refused else "", tree_untouched=refused)
+
+    script = Unfetched({"us1": [passing(), passing()]}, client=env.client, press=press)
+    script.script_landing("us1", *polls)
+    return script
+
+
+async def test_a_recovery_that_could_not_fetch_the_target_never_began(env):
+    script = unfetched(env, checks_failed_snapshot(), merged_snapshot(), press="RETRY")
+    node = await end(env, script)
+    [page] = script.escalation_requests
+    assert offer(script) == WITH_RETRY and page.default_choice == EscalationChoice.PAUSE_EPIC
+    assert UNREACHABLE in page.history_summary and "Recovery cycles" not in page.history_summary
+    assert node.state == NodeState.MERGED and node.recovery_cycles == 1 and node.attempt == 2
+
+
+async def test_silence_after_a_failed_fetch_pauses_the_epic(env):
+    script = unfetched(env, checks_failed_snapshot(), press=None)
+    node = await parked(env, script)
+    assert node.recovery_cycles == 0 and UNREACHABLE in node.terminal_reason
+
+
+async def test_a_free_rebase_that_could_not_fetch_stays_free(env):
+    """`RETRY` starts what the landing was entitled to, not a charged attempt."""
+    moved = replace(checks_failed_snapshot(), base_sha="5" * 40)
+    script = unfetched(env, moved, merged_snapshot(), press="RETRY", times=2)
+    status = await bounded(run_epic(
+        env, script, graph=one_node(), landing_config=replace(CONFIG, max_free_rebases=1)))
+    node = status.nodes["us1"]
+    assert len(script.escalation_requests) == 2 and len(script.sync_requests) == 3
+    assert node.state == NodeState.MERGED and node.recovery_cycles == 0 and node.attempt == 1
 
 
 async def test_a_page_nobody_received_pauses_too(env):
@@ -202,6 +250,22 @@ async def test_never_ran_histories_replay_on_both_sides_of_the_patch(
     node = await end(env, script)
     assert node.state == NodeState.KILLED
     assert node.recovery_cycles == (0 if patched else 1)
+    history = await script.handle.fetch_history()
+    monkeypatch.setattr(wm.workflow, "patched", original)
+    await Replayer(workflows=[wm.EpicWorkflow],
+                   workflow_runner=UnsandboxedWorkflowRunner()).replay_workflow(history)
+
+
+@pytest.mark.parametrize("patched", [True, False])
+async def test_failed_fetch_histories_replay_on_both_sides_of_the_patch(env, monkeypatch, patched):
+    original = wm.workflow.patched
+    if not patched:
+        monkeypatch.setattr(wm.workflow, "patched",
+                            lambda name: False if name == PATCH else original(name))
+    script = unfetched(env, checks_failed_snapshot(), press="KILL")
+    node = await end(env, script)
+    assert node.state == NodeState.KILLED
+    assert offer(script) == (WITH_RETRY if patched else ENDINGS)
     history = await script.handle.fetch_history()
     monkeypatch.setattr(wm.workflow, "patched", original)
     await Replayer(workflows=[wm.EpicWorkflow],
