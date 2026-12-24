@@ -479,7 +479,32 @@ class GhClient:
     def run_failed_log(self, run_id: str) -> str:
         """The failing-step log for one run, bounded to the per-check limit."""
         result = self._run("run", "view", str(run_id), "--log-failed")
-        return _tail(result.stdout, _FAILED_LOG_PER_CHECK_LIMIT)
+        return _failure_tail(result.stdout)
+
+    def job_failed_log(self, job_id: int) -> str:
+        """The same log for one job of a run. A run's own log is every failed
+        job's in turn, so its tail is only ever the last one's."""
+        result = self._run("run", "view", "--job", str(job_id), "--log-failed")
+        return _failure_tail(result.stdout)
+
+    def failed_queue_runs(self, pr_number: int) -> list[dict[str, Any]]:
+        """The failed runs of the merge queue's builds for this PR, newest first.
+
+        The queue builds each entry on a branch of its own, whose last segment is
+        `pr-<number>-<base sha>`. Its checks attach there and never to the PR's
+        head, so this listing is where a queue rejection can be read.
+        """
+        payload = self._run_json(
+            "api",
+            "repos/{owner}/{repo}/actions/runs?event=merge_group&status=failure&per_page=100",
+        )
+        built = [
+            run for run in _entries(payload, "workflow_runs")
+            if str(run.get("head_branch") or "").rpartition("/")[2].startswith(
+                f"pr-{pr_number}-"
+            )
+        ]
+        return sorted(built, key=lambda run: int(run.get("id") or 0), reverse=True)
 
     # --- 069-US3 reset cleanup (FR-010) --------------------------------------
 
@@ -1127,6 +1152,25 @@ def _entries(payload: Any, key: str) -> list[dict[str, Any]]:
     if not isinstance(listed, list):
         return []
     return [entry for entry in listed if isinstance(entry, dict)]
+
+
+#: How the Actions runner marks an error in a job's log, a failed step's own
+#: "exit code" line included.
+_RUNNER_ERROR_MARK = "##[error]"
+
+
+def _failure_tail(log: str) -> str:
+    """The end of a failed log, measured from the failure rather than the end.
+
+    The steps that run after a failure (uploads, clean-up) print more than the
+    limit holds, so a plain tail can hold none of the failure. A log carrying no
+    error mark keeps its plain tail.
+    """
+    failed_at = log.rfind(_RUNNER_ERROR_MARK)
+    if failed_at != -1:
+        end_of_line = log.find("\n", failed_at)
+        log = log if end_of_line == -1 else log[: end_of_line + 1]
+    return _tail(log, _FAILED_LOG_PER_CHECK_LIMIT)
 
 
 def _tail(text: str, limit: int = _STDERR_TAIL_LIMIT) -> str:

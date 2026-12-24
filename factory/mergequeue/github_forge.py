@@ -25,8 +25,9 @@ visibility (FR-007) — as does `landing_title_remedy`.
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence, TypeVar
 
 from factory.mergequeue.forge import (
     DEFAULT_FORGE,
@@ -67,11 +68,102 @@ def degraded_path_records() -> tuple[tuple[str, str], ...]:
 _TITLE_FROM_PROPOSAL = "PR_TITLE"
 
 
-class GithubForge:
-    """Reads a GitHub repository through `client`, and answers in neutral terms."""
+#: How long to wait before asking again for a log or a run that is not there
+#: yet. GitHub publishes a job's log some time after the job ends, and a rejected
+#: landing asks for it within that minute.
+EVIDENCE_WAITS_S = (5, 15, 25)
 
-    def __init__(self, client: GhClient) -> None:
+#: No read of one evidence request starts later than this into it. A `gh` command
+#: may run for a minute, and the activity that asks is allowed two.
+EVIDENCE_LAST_READ_S = 55
+
+#: The states that mean a check passed, so its run holds no failure to quote.
+_PASSED_STATES = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
+
+#: The job conclusions whose log says what went wrong.
+_FAILED_JOB_CONCLUSIONS = frozenset({"failure", "timed_out"})
+
+#: What the evidence of a queue rejection is called when no job can be named.
+_QUEUE_BUILD = "merge queue build"
+
+_Answer = TypeVar("_Answer")
+
+
+class _EvidenceReading:
+    """One evidence request: its waits, its time and its log room, shared by
+    every check in it, because the activity behind it has one time limit and the
+    prompt has one size."""
+
+    def __init__(self, sleep: Callable[[float], None], clock: Callable[[], float]) -> None:
+        self._sleep = sleep
+        self._clock = clock
+        self._began = clock()
+        self._waits = iter(EVIDENCE_WAITS_S)
+        self._room = _FAILED_LOG_TOTAL_LIMIT
+
+    def _elapsed(self) -> float:
+        return self._clock() - self._began
+
+    def ask(self, read: Callable[[], _Answer]) -> tuple[_Answer | None, str]:
+        """`read`'s answer, asked for again while it refuses or holds nothing.
+
+        Returns `(None, why)` once the waits are spent; never raises `GhError`.
+        """
+        if self._elapsed() > EVIDENCE_LAST_READ_S:
+            return None, f"no time left to ask, {self._elapsed():.0f} s in"
+        tries = 0
+        while True:
+            try:
+                answer = read()
+                why = "nothing returned"
+            except GhError as error:
+                answer, why = None, error.kind
+            if answer:
+                return answer, ""
+            tries += 1
+            wait = next(self._waits, None)
+            if wait is None or self._elapsed() + wait > EVIDENCE_LAST_READ_S:
+                return None, (
+                    f"{why} after {tries} {'try' if tries == 1 else 'tries'} "
+                    f"over {self._elapsed():.0f} s"
+                )
+            self._sleep(wait)
+
+    def log(self, name: str, url: str, read: Callable[[], str]) -> CheckFailure:
+        """One check's record, holding its log or why there is none."""
+        if self._room <= 0:
+            return _absent_log(name, url, "log not quoted: the logs above fill this evidence")
+        log, why = self.ask(read)
+        if log is None:
+            return _absent_log(name, url, f"log unavailable: could not fetch run log ({why})")
+        log = _tail(log, self._room)
+        self._room -= len(log.encode("utf-8"))
+        return CheckFailure(name, url, log, "")
+
+
+def _absent_log(name: str, url: str, note: str) -> CheckFailure:
+    """A record stating that there is no log and why, kept for the operator too."""
+    _DEGRADED_PATH_RECORDS.append((name, note))
+    return CheckFailure(name, url, "", note)
+
+
+class GithubForge:
+    """Reads a GitHub repository through `client`, and answers in neutral terms.
+
+    `sleep` and `clock` are what an evidence request waits with, replaceable by a
+    test.
+    """
+
+    def __init__(
+        self,
+        client: GhClient,
+        *,
+        sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self.client = client
+        self._sleep = sleep
+        self._clock = clock
         self._description: RepositoryDescription | None = None
 
     def describe_repository(self) -> RepositoryDescription:
@@ -281,42 +373,87 @@ class GithubForge:
         per named check. Came here whole from `merge_activities.py`, where the
         run-id parsing and log bounds were GitHub detail in an activity module.
         Every `gh` failure returns degraded evidence stating the absence, never a
-        raise."""
+        raise.
+
+        A log GitHub has not published yet is asked for again (`_EvidenceReading`).
+        No names at all is the queue's own build failing under a green head, and a
+        named check that passes on the head now is the same thing said late: both
+        are answered from the queue's build."""
+        reading = _EvidenceReading(self._sleep, self._clock)
+        if not check_names:
+            return self._queue_build_evidence(proposal, reading)
         try:
             entries = {entry.name: entry for entry in self.client.pr_checks(proposal)}
         except GhError as error:
             note = f"log unavailable: could not list checks ({error.kind})"
-            _DEGRADED_PATH_RECORDS.extend(
-                (name, note) for name in check_names
-            )
-            return tuple(CheckFailure(name, "", "", note) for name in check_names)
+            return tuple(_absent_log(name, "", note) for name in check_names)
 
         results: list[CheckFailure] = []
-        spent = 0
+        rejected_by_the_queue = False
         for name in check_names:
             entry = entries.get(name)
             if entry is None:
-                note = "log unavailable: check not present in gh pr checks"
-                _DEGRADED_PATH_RECORDS.append((name, note))
-                results.append(CheckFailure(name, "", "", note))
+                results.append(_absent_log(
+                    name, "", "log unavailable: check not present in gh pr checks"
+                ))
+                continue
+            if entry.state.upper() in _PASSED_STATES:
+                rejected_by_the_queue = True
+                results.append(_absent_log(
+                    name, entry.link,
+                    "log unavailable: this check passes on the pull request's own head",
+                ))
                 continue
             run_id = _parse_run_id(entry.link)
             if run_id is None:
-                note = "log unavailable: could not resolve run id from check link"
-                _DEGRADED_PATH_RECORDS.append((name, note))
-                results.append(CheckFailure(name, entry.link, "", note))
+                results.append(_absent_log(
+                    name, entry.link,
+                    "log unavailable: could not resolve run id from check link",
+                ))
                 continue
-            try:
-                log = self.client.run_failed_log(run_id)
-            except GhError as error:
-                note = f"log unavailable: could not fetch run log ({error.kind})"
-                _DEGRADED_PATH_RECORDS.append((name, note))
-                results.append(CheckFailure(name, entry.link, "", note))
+            results.append(reading.log(
+                name, entry.link, lambda: self.client.run_failed_log(run_id)
+            ))
+        if rejected_by_the_queue:
+            results.extend(self._queue_build_evidence(proposal, reading))
+        return tuple(results)
+
+    def _queue_build_evidence(
+        self, proposal: int, reading: _EvidenceReading
+    ) -> tuple[CheckFailure, ...]:
+        """The failed jobs of the merge queue's newest failed build of `proposal`.
+
+        One commit is one build, whichever workflows ran on it, so the runs that
+        share the newest run's revision are read and an earlier rejection's are
+        not.
+        """
+        runs, why = reading.ask(lambda: self.client.failed_queue_runs(proposal))
+        if not runs:
+            return (_absent_log(
+                _QUEUE_BUILD, "", f"log unavailable: no failed build found ({why})"
+            ),)
+        results: list[CheckFailure] = []
+        for run in runs:
+            if run.get("head_sha") != runs[0].get("head_sha"):
                 continue
-            if spent + len(log.encode("utf-8")) > _FAILED_LOG_TOTAL_LIMIT:
-                log = _tail(log, max(_FAILED_LOG_TOTAL_LIMIT - spent, 0))
-            spent += len(log.encode("utf-8"))
-            results.append(CheckFailure(name, entry.link, log, ""))
+            failed, why = reading.ask(lambda: [
+                job for job in self.client.run_jobs(run["id"])
+                if job.get("conclusion") in _FAILED_JOB_CONCLUSIONS
+            ])
+            if not failed:
+                results.append(_absent_log(
+                    _QUEUE_BUILD, str(run.get("html_url") or ""),
+                    f"log unavailable: could not list the build's failed jobs ({why})",
+                ))
+                continue
+            results.extend(
+                reading.log(
+                    f"{job.get('name')} ({_QUEUE_BUILD})",
+                    str(job.get("html_url") or ""),
+                    lambda: self.client.job_failed_log(job["id"]),
+                )
+                for job in failed
+            )
         return tuple(results)
 
     # --- the evidence half (274-US2, FR-008) ---------------------------------

@@ -664,7 +664,11 @@ more expensive kind of idle. One cycle:
    persona; a `CONFLICT` (or a sync that conflicts) hands the cycle to the `debugger`
    persona with the conflicted files in the prompt (FR-006). The recovery attempt is an
    ordinary bracketed attempt (fresh key, persona in the alias, D-026) with the queue
-   rejection quoted into a landing-evidence prompt section.
+   rejection quoted into a landing-evidence prompt section. For `CHECKS_FAILED`,
+   `fetch_check_failure` adds each failing check's name, link and log tail. When the queue's
+   own build failed under a green head, no check is named, and the evidence is that build's
+   failed jobs. GitHub publishes a log some time after the job ends, so a missing one is
+   asked for again for up to 45 seconds, and the prompt says so if it never comes.
 3. **Re-enqueue on PASS** — salvage, re-render the body, re-push, and re-enqueue the *same*
    PR (`open_landing_pr` reuses it), starting a fresh poll; `recovery_cycles += 1`.
 4. **Exhaustion** — a cycle that fails again, `recovery_cycles >= max_recovery_cycles`, a

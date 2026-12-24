@@ -143,6 +143,10 @@ def _extract_argvs(method_name: str) -> list[list[str]]:
             method(7)
         elif method_name == "run_failed_log":
             method("123")
+        elif method_name == "job_failed_log":
+            method(456)
+        elif method_name == "failed_queue_runs":
+            method(7)
         elif method_name == "repo_view":
             method()
         elif method_name == "organization_plan":

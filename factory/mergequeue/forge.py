@@ -260,6 +260,8 @@ class Forge(Protocol):
         self, proposal: int, check_names: tuple[str, ...]
     ) -> tuple[CheckFailure, ...]:
         """What each of `check_names` said when it failed, as far as it can say.
+        No names means the landing was rejected by checks that ran somewhere other
+        than on the proposal itself; what they said is what is asked for.
         Evidence, never a conclusion: a forge that cannot produce a log states the
         absence in the record's `note` and returns anyway, one record per
         requested name, so the recovery cycle is not lost to its own evidence."""
