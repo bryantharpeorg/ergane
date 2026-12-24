@@ -13,7 +13,7 @@ depends_on_landed: [003-merge-queue]
 
 **Created**: 2026-08-06
 
-**Status**: Ready for dev (2026-08-07). This is the widening the interpreter was built to accept —
+**Status**: Landed (the frontmatter `state` is the record); ready for dev 2026-08-07. This is the widening the interpreter was built to accept —
 `workflow.py`'s main loop already says so: *"Sequential by design: one node at a time,
 the first ready one in declaration order... Parallel execution is deferred, and this
 loop is where it would widen — the ready set is already computed, only the picker is
