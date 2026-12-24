@@ -679,6 +679,13 @@ more expensive kind of idle. One cycle:
    epic. A resolution the page did not offer is refused by name and recorded rather than
    applied as a kill (079-US1 FR-004).
 
+A recovery that never ran is not one that failed. When the agent process died before its first
+token, could not be launched, was refused at builder readiness, or no gate could be started,
+the cycle is given back and a page says what stopped it. `RETRY` there starts the recovery
+again, nothing retries by itself, and silence (or a page nobody received) pauses the epic
+instead of ending the node, as the ladder does for the same causes (095-US2, 142-US2). A tree
+that passes with no agent has still passed.
+
 A PR closed manually without merging is an operator kill: the node ends KILLED, the branch is
 preserved, and the notifier sends the **manual-intervention notice** (notify-only, no
 buttons) rather than an escalation — a fact to be told, not a decision to be asked.

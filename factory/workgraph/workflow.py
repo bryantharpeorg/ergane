@@ -1017,6 +1017,17 @@ class _PreAttemptKill:
 _PRE_ATTEMPT_KILL = _PreAttemptKill()
 
 
+@dataclass(frozen=True)
+class _RecoveryNeverRan:
+    """A landing recovery in which no agent, or no gate, ever started.
+
+    Not a failed recovery: nothing about the story was measured, so the cycle it
+    was charged comes back and an operator is told what stopped it.
+    """
+
+    reason: str
+
+
 class _LaunchFailed(Exception):
     """A pre-first-token launch fault: the agent never started.
 
@@ -6450,6 +6461,11 @@ class EpicWorkflow:
         # is nothing left to offer and nothing to ask.
         if await self._merged_meanwhile(graph, record):
             return
+        if isinstance(result, _RecoveryNeverRan):
+            await self._ask_about_an_unrun_recovery(
+                graph, request, resolved, sources, judge, record, result
+            )
+            return
         if result is not None:
             await self._reenqueue(
                 graph, request, resolved, sources, judge, record, prepared, result
@@ -6561,6 +6577,50 @@ class EpicWorkflow:
             graph, request, resolved, resolution, sources, judge
         )
 
+    def _refunds_recoveries(self) -> bool:
+        """Consulted only once a recovery is known not to have run."""
+        return workflow.patched("recovery-refunds-an-attempt-that-never-ran-v1")
+
+    async def _ask_about_an_unrun_recovery(
+        self,
+        graph: WorkGraph,
+        request: EpicInput,
+        resolved: ResolvedNode,
+        sources: PromptSources,
+        judge: ResolvedPersona,
+        record: NodeRecord,
+        never_ran: _RecoveryNeverRan,
+    ) -> None:
+        """Give back the cycle, and ask rather than try again.
+
+        Whatever stopped this recovery is on the worker host, so an automatic
+        second try would meet it too. For the same reason silence pauses the epic
+        (095-US2): nothing here is a reason to end a story that passed.
+        """
+        record.landing = replace(
+            record.landing, recovery_cycles=record.landing.recovery_cycles - 1
+        )
+        resolution = await self._escalate_landing(
+            graph,
+            request,
+            record,
+            retry_grants_work=True,
+            note=(
+                "The recovery for this landing did not run, so it spent no recovery "
+                "cycle, and nothing here is about the story's work.\n"
+                f"{never_ran.reason}\n"
+                "On this page, whatever the button legend below says, RETRY starts "
+                "the recovery again. Fix the cause first, or it will end here again."
+            ),
+            default_choice=EscalationChoice.PAUSE_EPIC,
+        )
+        if resolution == EscalationChoice.RETRY.value:
+            await self._run_recovery(resolved, request, sources, judge, granted=True)
+            return
+        await self._apply_landing_resolution(
+            graph, request, resolved, resolution, sources, judge
+        )
+
     def _may_reoffer(self, record: NodeRecord, landing: Landing) -> bool:
         """D-129: whether a spent landing's page can sell its verified tree again.
 
@@ -6637,15 +6697,16 @@ class EpicWorkflow:
         failing_checks: tuple[CheckFailure, ...] = (),
         base_unmoved: bool = False,
         rung: str = "recovery",
-    ) -> VerificationResult | _PreAttemptKill | None:
+    ) -> VerificationResult | _PreAttemptKill | _RecoveryNeverRan | None:
         """One bounded recovery attempt: fresh key, landing evidence, then verify.
 
         The recovery attempt is an ordinary bracketed attempt (constitution V):
         a fresh key with the persona in the alias (D-026), the queue rejection
         quoted into the prompt, and the full 002 ladder authority (gates →
         output → judge). Returns the `VerificationResult` on PASS, the typed
-        pre-attempt kill on an admission cancellation, and `None` on a failed
-        attempt — the caller routes a failure to escalation.
+        pre-attempt kill on an admission cancellation, `_RecoveryNeverRan` when
+        no agent or no gate started, and `None` on a failed attempt — the caller
+        routes both of the last two to escalation, and charges only the failure.
 
         The persona is the caller's, not the node's: a conflicted re-sync hands
         this tree to the debugger and a clean one keeps the node's own builder
@@ -6907,6 +6968,12 @@ class EpicWorkflow:
                     if workflow.patched("judge-scoring-boundary")
                     else None,
             )
+            # 142-US2 (FR-013): a recovery whose gates never started spends no
+            # rung, as on the ladder loop. This site advances no ladder ordinal
+            # today, and does not start to.
+            uncharged = uncharged_reason_for(result.gate_results)
+            no_agent = termination == Termination.PRE_AGENT_FAILURE
+            never_ran = bool(no_agent or uncharged) and self._refunds_recoveries()
             record.history.append(
                 AttemptRecord(
                     attempt=record.attempt,
@@ -6917,27 +6984,47 @@ class EpicWorkflow:
                     # it: a conflicted re-sync runs the debugger's model, and the
                     # record has to say so (075-US3 FR-011).
                     model_alias=routing.model_alias,
-                    # 142-US2 (FR-013): a recovery whose gates never started spends
-                    # no rung, as on the ladder loop. This site advances no ladder
-                    # ordinal today, and does not start to.
-                    uncharged_reason=uncharged_reason_for(result.gate_results),
+                    # 095-US2 (FR-005), as the ladder loop records it.
+                    pre_agent=no_agent and never_ran,
+                    uncharged_reason=uncharged,
                     credential_source=adapter_result.credential_source,
                 )
             )
-            return result if result.verdict == OverallVerdict.PASS else None
-        except _LaunchFailed:
-            # A task nobody accepted produced no result and no attempt. Return
-            # `None` like every other failed recovery cycle so its caller
-            # escalates the landing normally rather than letting the raise
-            # escape to the reaper.
-            return None
-        except Exception:
+            if result.verdict == OverallVerdict.PASS:
+                # Whoever did or did not run, this tree was measured and passed.
+                return result
+            if not never_ran:
+                return None
+            reason = (
+                pre_agent_note(adapter_result.detail)
+                if no_agent
+                else "no gate could be started: "
+                + " ".join(result.gate_results[0].output_tail.split())
+            )
+            record.terminal_reason = f"the landing's recovery did not run: {reason}"
+            return _RecoveryNeverRan(reason)
+        except _LaunchFailed as exc:
+            # A task nobody accepted produced no result and no attempt, so its
+            # caller escalates the landing rather than letting the raise escape
+            # to the reaper.
+            if not self._refunds_recoveries():
+                return None
+            reason = _launch_failed_reason(exc, 1)
+            record.terminal_reason = f"the landing's recovery did not run: {reason}"
+            return _RecoveryNeverRan(reason)
+        except Exception as exc:
             await self._close_codex_owner_bracket(
                 node.id,
                 owner_bracket,
                 adapter_result,
             )
-            raise
+            if not isinstance(exc, _ReadinessRefused) or not self._refunds_recoveries():
+                raise
+            # 195-US4 refuses before the adapter is invoked. Raised to the reaper,
+            # it killed a verified node with nobody asked.
+            reason = f"builder readiness refused: {exc}"
+            record.terminal_reason = f"the landing's recovery did not run: {reason}"
+            return _RecoveryNeverRan(reason)
         finally:
             # The recovery key is closed on every exit, raise included, exactly
             # once per lease (FR-007/FR-008).
@@ -7123,6 +7210,7 @@ class EpicWorkflow:
         exhausted_bound: str | None = None,
         choices: list[EscalationChoice] | None = None,
         cause: str = "landing_recovery_exhausted",
+        default_choice: EscalationChoice | None = None,
     ) -> str:
         """Page a human with the rendered queue history and wait out the hour.
 
@@ -7156,6 +7244,9 @@ class EpicWorkflow:
         `None` for a page with no exhausted dial behind it — a cycle still
         grantable, or the futile re-enqueue, which is not an exhaustion — and
         the message then names none.
+
+        `default_choice` is what silence, or a page nobody received, does instead
+        of the ordinary KILL (095-US2 FR-007). A stop of the epic is still a KILL.
         """
         history_summary = render_landing_history(record.landing)
         if note:
@@ -7173,14 +7264,17 @@ class EpicWorkflow:
                 timeout_s=request.config.escalation_timeout_s,
                 check_evidence=record.landing.check_evidence,
                 exhausted_bound=exhausted_bound,
+                default_choice=default_choice,
             ),
             cause=cause,
             # A failed rerun discard may have left work on no branch, which only
             # its own ending knows. That ending reads the pull request.
             landing_of=None if cause == "landing_rerun_discard_failed" else graph,
         )
-        if outcome is None or not outcome.delivered:
+        if outcome is None:
             return EscalationChoice.KILL.value
+        if not outcome.delivered:
+            return (default_choice or EscalationChoice.KILL).value
         return outcome.resolution
 
     async def _apply_landing_resolution(
