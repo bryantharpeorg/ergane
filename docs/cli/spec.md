@@ -171,6 +171,11 @@ for the landing to be read later. The title is
 `<epic>/<node>: <STORY> - <story title>`; the trailer goes in a commit message
 on the branch, because a squash merge can drop the pull request's description.
 
+A story that has landed before is not in that list, and landing it again after an
+amendment reopened it needs the trailer or the bare title `<epic>/<node>: <STORY>`.
+A title that says more never moves an existing landing, so `--delta` would build
+the story again.
+
 If the landing branch cannot be read (the fetch failed, the branch does not
 exist, the clone is shallow), the command says so, lists every story as
 `unconfirmed` and exits 3. Unconfirmed is not unlanded: no rescue is suggested,

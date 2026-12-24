@@ -91,8 +91,12 @@ what the merge commit says, so it has to name the story: a title of the form
 `<epic>/<node>: US1 - <text>`, or a line `Rescue: <epic>/<node>: US1` in a commit
 message on the branch. The trailer does not belong in the pull request's description
 alone, because a squash merge may not keep it. A landing that names nothing is code on
-the branch that `ergane spec landed` cannot see and a later delta rebuilds. The exact
-lines are printed by the landing escalation, by `ergane build why` and
+the branch that `ergane spec landed` cannot see and a later delta rebuilds. A story that
+has landed before and was reopened needs the trailer or the bare title
+`<epic>/<node>: US1`: a title that says more fills in a story with no landing and never
+moves one that has. And because only the shape of a title is read, `US1 - <text>` and
+`US1 (<text>)` after `<epic>/<node>: ` are reserved for landings, whatever the text says.
+The exact lines are printed by the landing escalation, by `ergane build why` and
 `ergane build status` for a landing that ended KILLED, by
 `ergane build complete-node-externally`, and by `ergane spec landed`.
 

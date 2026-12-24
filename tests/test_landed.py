@@ -617,6 +617,9 @@ def test_the_printed_title_alone_is_enough_to_be_read_as_a_landing(
         "- Save a link (#172)",
         "- Save a link",
         "- Save a link (and find it again) (#172)",
+        # The shape is reserved, whatever it says: nothing here reads the words.
+        "- criteria fix (#172)",
+        "(part 1 of 2) (#172)",
     ],
 )
 def test_a_title_that_says_more_after_the_story_key_is_a_rescued_landing(
@@ -650,7 +653,8 @@ def test_a_title_that_says_more_after_the_story_key_is_a_rescued_landing(
 def test_a_subject_that_is_not_a_landing_stays_unattributed(
     repo_builder: Callable[..., Path], subject: str
 ) -> None:
-    """107 FR-015: no hand-typed subject may mark an unbuilt story landed."""
+    """107 FR-015: outside the two reserved shapes, and for anything this spec does
+    not declare, a hand-typed subject may not mark an unbuilt story landed."""
     repo = repo_builder({"spec.md": _spec(stories=["US1", "US2"])})
     env = _git_env(Path(os.environ.get("HOME", "/tmp")))
     _commit(repo, subject, env=env, allow_empty=True)
@@ -675,6 +679,22 @@ def test_a_later_hand_typed_title_does_not_move_a_landing_already_found(
     _commit(repo, f"{EPIC_ID}/us1: US1 (follow-up) (#2)", env=env, allow_empty=True)
     facts = landed_facts(repo, EPIC_ID, default_branch=DEFAULT_BRANCH)
     assert facts == {"US1": LandedFact(story_key="US1", commit=landing, kind=kind)}
+
+
+@pytest.mark.parametrize(
+    "message",
+    [f"{EPIC_ID}/us1: US1 (#9)", f"Rework it\n\nRescue: {EPIC_ID}/us1: US1"],
+    ids=["bare-title", "trailer"],
+)
+def test_a_reopened_story_lands_again_by_the_bare_title_or_the_trailer(
+    repo_builder: Callable[..., Path], message: str
+) -> None:
+    """The two the documentation names, since a title that says more does not."""
+    repo = repo_builder({"spec.md": _spec(stories=["US1"])})
+    env = _git_env(Path(os.environ.get("HOME", "/tmp")))
+    _commit(repo, f"{EPIC_ID}/us1: US1 (#1)", env=env, allow_empty=True)
+    again = _commit(repo, message, env=env, allow_empty=True)
+    assert landed_facts(repo, EPIC_ID, default_branch=DEFAULT_BRANCH)["US1"].commit == again
 
 
 def test_a_hand_typed_landing_beats_the_attestation_fallback(

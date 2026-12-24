@@ -488,7 +488,8 @@ def _story_keys(requirements: Sequence) -> list[str]:
 #: shapes only: ` - <text>`, which is what `rescue_title` below renders, and
 #: parentheticals, which is how operators have annotated a landing by hand. Any
 #: other words after the story key ("US1 criteria fix") are a change *about* the
-#: story, not its landing, and stay unattributed (107 FR-015).
+#: story, not its landing, and stay unattributed (107 FR-015). The shape is all
+#: that is read, so both are reserved for landings: "US1 - criteria fix" is one.
 #:
 #: It is weaker evidence than the three grammars at the top, so it only fills a
 #: story none of them found: see `landed_facts`.
