@@ -551,7 +551,7 @@ def test_repo_forget_command_still_takes_one_namespace_and_uses_its_client_seam(
         opened.append("client")
         return _IdleFloor()
 
-    # Only the seam at `factory/cli/repo.py:94` is replaced: `_running_epic_ids`
+    # Only `_temporal_client_factory` is replaced: `_running_epic_ids`
     # itself runs for real, so this asserts the path and not just the attribute.
     monkeypatch.setattr(repo_module, "_temporal_client_factory", factory)
 
