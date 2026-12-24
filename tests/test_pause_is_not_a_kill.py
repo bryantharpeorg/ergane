@@ -44,6 +44,7 @@ from typing import Any
 
 import pytest
 from temporalio.testing import WorkflowEnvironment
+from temporalio.worker import Replayer, UnsandboxedWorkflowRunner
 
 from factory.cli.nouns.build import (
     _reset_epic,
@@ -55,6 +56,7 @@ from factory.mergequeue.models import CheckFailure, LandingConfig, LandingState
 from factory.notify.messages import MESSAGE_LIMIT, escalation_message
 from factory.verify.ladder import ENDING_CHOICES
 from factory.verify.models import EscalationChoice, EscalationRecord
+from factory.workgraph import workflow as workflow_module
 from factory.workgraph.models import EpicState, NodeState
 from factory.workgraph.workflow import EpicWorkflow
 
@@ -91,6 +93,7 @@ from tests.test_killed_node_leaves_a_resettable_epic import (  # noqa: F401 — 
     reset_effect,
     survivors,
 )
+from tests.test_launch_is_not_an_attempt import LaunchFailingWorld
 
 #: How the epic reads while a press is parked on it. Spelled once: S1 and S5 are
 #: the same claim seen from the workflow and from the CLI, and two spellings is
@@ -228,6 +231,104 @@ async def test_a_pause_press_on_the_landing_page_spares_the_merge_gated_dependen
     # node is parked — but it is not dead, and the node is not killed for it.
     assert states(status) == {"us1": PARKED, "us2": NodeState.PENDING}
     assert attempt_counts(status)["us2"] == 0
+
+
+# --- the third page that offers the button: a node whose agent never started ---
+
+LAUNCH_PAUSE_PATCH = "launch-failure-page-honours-pause-v1"
+
+
+def never_launches(client: Any, press: str | None) -> LaunchFailingWorld:
+    return LaunchFailingWorld(
+        {"us1": [passing()], "us2": [passing()]}, client=client, press=press
+    )
+
+
+def a_pair() -> Any:
+    return make_graph(
+        [make_node("us1", "US1"), make_node("us2", "US2", depends_on=["us1"])]
+    )
+
+
+async def test_a_pause_press_on_a_launch_failure_page_parks_the_node(
+    env: WorkflowEnvironment,
+) -> None:
+    """The page promises the same park as the other two, so the press must buy it.
+
+    It used to record the answer and end the node KILLED, and the story behind it
+    with it, while the epic ran on to its end instead of pausing.
+    """
+    script = never_launches(env.client, EscalationChoice.PAUSE_EPIC.value)
+
+    async with start_epic(env, script, graph=a_pair()) as handle:
+        parked = await wait_for_status(
+            handle,
+            lambda status: status.epic_state != EpicState.RUNNING,
+            what="the press to be applied",
+        )
+        assert parked.epic_state == EpicState.PAUSED
+        assert states(parked) == {"us1": PARKED, "us2": NodeState.PENDING}
+        # A park is not an answer to "what went wrong", which the operator who
+        # resumes still needs.
+        assert "AGENT_LAUNCH_FAILED" in (parked.nodes["us1"].terminal_reason or "")
+        # The bracket closes as every park's does: committed, then swept.
+        assert script.sequence("us1")[-2:] == ["salvage_worktree", "remove_worktree"]
+
+        await handle.signal(RESUME_SIGNAL)
+        status = await handle.result()
+
+    assert status.epic_state == EpicState.COMPLETED
+    assert states(status) == {"us1": PARKED, "us2": NodeState.PENDING}
+    assert len(script.escalation_requests) == 1
+
+
+@pytest.mark.parametrize(
+    ("press_choice", "epic_state"),
+    [
+        (EscalationChoice.KILL.value, EpicState.COMPLETED),
+        (EscalationChoice.KILL_EPIC.value, EpicState.KILLED),
+        (None, EpicState.COMPLETED),
+    ],
+)
+async def test_every_other_answer_to_a_launch_failure_still_ends_the_node(
+    env: WorkflowEnvironment, press_choice: str | None, epic_state: EpicState
+) -> None:
+    script = never_launches(env.client, press_choice)
+
+    status = await run_epic(env, script, graph=a_pair())
+
+    assert status.epic_state == epic_state
+    assert states(status) == {"us1": NodeState.KILLED, "us2": NodeState.KILLED}
+
+
+@pytest.mark.parametrize("patched", [True, False])
+async def test_a_launch_failure_answered_pause_replays_on_both_sides_of_the_patch(
+    env: WorkflowEnvironment, monkeypatch: pytest.MonkeyPatch, patched: bool
+) -> None:
+    """An epic that took this press before the change must still replay as it ran."""
+    original = workflow_module.workflow.patched
+    if not patched:
+        monkeypatch.setattr(
+            workflow_module.workflow,
+            "patched",
+            lambda name: name != LAUNCH_PAUSE_PATCH and original(name),
+        )
+    script = never_launches(env.client, EscalationChoice.PAUSE_EPIC.value)
+
+    async with start_epic(env, script, graph=a_pair()) as handle:
+        if patched:
+            await wait_for_status(
+                handle, paused_with("us1", PARKED), what="the epic to pause"
+            )
+            await handle.signal(RESUME_SIGNAL)
+        status = await handle.result()
+        history = await handle.fetch_history()
+
+    assert states(status)["us1"] == (PARKED if patched else NodeState.KILLED)
+    monkeypatch.setattr(workflow_module.workflow, "patched", original)
+    await Replayer(
+        workflows=[EpicWorkflow], workflow_runner=UnsandboxedWorkflowRunner()
+    ).replay_workflow(history)
 
 
 # --- T034 / US4-S2 / FR-014: the undispatched work dispatches on resume -----

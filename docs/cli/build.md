@@ -237,7 +237,8 @@ With no escalation id, list the epic's pending escalations. With one, record the
 choice.
 
 Both listings print each deadline with the time left of it, the way
-[`ergane escalations list`](escalations.md) does. A listing with nothing for the
+[`ergane escalations list`](escalations.md) does, and `resolve` also prints what
+silence applies to each escalation. A listing with nothing for the
 epic you named prints the store it read and which other epics do have something
 pending, so neither a mistyped id nor the wrong store reads as an all-clear.
 
@@ -320,11 +321,35 @@ result and the provenance string is recorded in the verification store.
 `--provenance` is required and should say who and how —
 `operator:manual-2026-08-17`.
 
-The signal is read only by a node whose ladder is running out. When the node is
-past that, for example because its landing was killed, open the pull request
-yourself: the command also prints the title and the `Rescue:` trailer such a
-pull request needs for `ergane spec landed` to see it. `ergane build why` and
-`ergane build status` print the same lines under a landing that ended KILLED.
+The epic reads the signal at the node's next verdict. It takes the branch when that verdict
+is a failure and the ladder has no attempt left after it, and drops the hand-back
+otherwise. So the time to send it is while the node's last attempt is running.
+
+The command asks the epic first. When no ladder is running to read the signal it sends
+nothing, names the state it found and exits 1. That is a node that
+
+- is `PENDING`: its ladder has not started;
+- is stopped by its escalation page, because its attempts are spent or its agent could not
+  be started, whether the page is open or was answered `PAUSE_EPIC`;
+- is `PASSED`, `MERGED`, `FAILED` or `KILLED`, or has a landing;
+- is not in the epic.
+
+Where an open page offers `RETRY`, that answer starts the ladder again: press it, then send
+the hand-back while the attempt it grants is running. An agent's question and a judge that
+could not score stop nothing for good, so a hand-back is sent then too.
+
+A node whose agent's question expired unanswered waits for its builder's lease before the
+next attempt, and looks until then like one parked by its page. The command says it may be
+either. Send the hand-back again if an attempt starts, and land the branch by hand only if
+none does.
+
+An epic that cannot be asked, because its worker is down for example, still gets the signal,
+with a line on stderr saying that the node's state is not known.
+
+When the factory has stopped building and landing the node, open the pull request yourself:
+the command prints the title and the `Rescue:` trailer such a pull request needs for
+`ergane spec landed` to see it. `ergane build why` and `ergane build status` print the
+same lines under a landing that ended KILLED.
 
 ### `ergane build external-completion-count [--json]`
 

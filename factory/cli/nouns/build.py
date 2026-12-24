@@ -125,6 +125,7 @@ from factory.notify.messages import (
 from factory.usage.litellm_client import LiteLLMClient
 from factory.usage.models import UsageSnapshot
 from factory.verify.models import (
+    UNCHARGED_ANSWERED_QUESTION,
     UNKNOWN_BASE_REF,
     EscalationChoice,
     EscalationRecord,
@@ -152,6 +153,7 @@ from factory.verify.store import (
 )
 from factory.workgraph.adapter import transcript_dir
 from factory.workgraph.models import (
+    EpicState,
     NodeState,
     WorkGraph,
     WorkGraphError,
@@ -1790,8 +1792,117 @@ def _confirm_dispatch(epic_id: str) -> int | None:
     return None
 
 
+#: Where no retry ladder is running, whether or not the node opened a landing.
+_NO_LADDER = frozenset(
+    {
+        NodeState.PENDING,
+        NodeState.PASSED,
+        NodeState.MERGED,
+        NodeState.FAILED,
+        NodeState.KILLED,
+    }
+)
+
+
+_PARKED_OR_NEXT = "parked by its page or about to start another attempt"
+
+
+def _stopped_ladder(node: Mapping[str, Any], *, running: bool) -> str | None:
+    """How a page has stopped this node's ladder, or `None` while it may still run.
+
+    Two pages leave the ladder running, an agent's question and a judge that could
+    not score, and both go out before their attempt has a verdict. The others are
+    about an attempt that has one, or an agent that never started.
+
+    A question that expired unanswered does leave a verdict, and until the next
+    attempt gets its builder's lease the node looks as one parked by its page does in
+    an epic that was resumed. The answer then names both.
+    """
+    parked = node.get("state") == NodeState.WAITING_OPERATOR
+    if not parked and not node.get("awaiting_operator"):
+        return None
+    judged = any(
+        past.get("attempt") == node.get("attempt")
+        # A question that was answered: the next attempt is on its way.
+        and past.get("uncharged_reason") != UNCHARGED_ANSWERED_QUESTION
+        for past in node.get("history") or ()
+    )
+    unlaunched = (node.get("terminal_reason") or "").startswith("launch failed")
+    if not judged and not unlaunched:
+        return None
+    if not parked:
+        return "waiting for an answer to its page"
+    return "parked by its page" if unlaunched or not running else _PARKED_OR_NEXT
+
+
+def hand_back_refusal(
+    epic_id: str, node_id: str, document: Mapping[str, Any]
+) -> str | None:
+    """Why no ladder would read a hand-back for this node, or `None` if one may.
+
+    The epic buffers the signal for any node and answers nothing, and only a
+    running retry ladder reads the buffer: not one that has yet to start, not one
+    a page has stopped, and not a landing's recovery attempt. The lines that say
+    how to land the branch by hand go with the refusal only when the factory has
+    stopped building and landing it, because two pull requests for one story is
+    worse than none.
+    """
+    nodes = document["nodes"]
+    node = nodes.get(node_id)
+    if node is None:
+        return (
+            f"epic '{epic_id}' has no node '{node_id}' (it has: "
+            f"{', '.join(nodes)}); nothing was sent"
+        )
+    state, landing = node.get("state"), node.get("landing_state")
+    running = document.get("epic_state") == EpicState.RUNNING
+    stopped = _stopped_ladder(node, running=running) if landing is None else None
+    if landing is None and stopped is None and state not in _NO_LADDER:
+        return None
+    where = f"with its landing {landing}" if landing is not None else stopped
+    refusal = (
+        f"node '{node_id}' of epic '{epic_id}' is "
+        f"{state if where is None else f'{state}, {where}'}; a hand-back is read only "
+        "while a node's retry ladder is running, so nothing was sent"
+    )
+    if stopped or state in (NodeState.KILLED, NodeState.FAILED) or landing == "KILLED":
+        lines = hand_landing_lines(epic_id=store_epic_ids(epic_id)[0], node_id=node_id)
+        if stopped == _PARKED_OR_NEXT:
+            refusal += (
+                ". Send it again if an attempt starts. Only if none does, "
+                "land the branch by hand:"
+            )
+        refusal = "\n".join([refusal, *lines])
+    return refusal
+
+
+async def _hand_back(epic_id: str, node_id: str, branch: str, provenance: str) -> int:
+    client = await _connect()
+    document = await _epic_document(client.get_workflow_handle(workflow_id(epic_id)))
+    asked = bool(document.get("nodes"))
+    refusal = hand_back_refusal(epic_id, node_id, document) if asked else None
+    if refusal is not None:
+        raise OperatorError(refusal)
+    code = await _send_signal_with_args(
+        epic_id, EXTERNAL_COMPLETION_SIGNAL, [node_id, branch, provenance]
+    )
+    print(
+        "the epic takes this branch only if the node's next verdict is a failure with "
+        "no attempt left after it, and drops the hand-back otherwise"
+    )
+    if not asked:
+        # Worth sending all the same: the server keeps a signal for a worker that
+        # is down.
+        print(
+            f"ergane: epic '{epic_id}' could not be asked where node '{node_id}' is, "
+            "so it is not known whether a ladder is still there to read this",
+            file=sys.stderr,
+        )
+    return code
+
+
 def complete_node_externally_command(args: argparse.Namespace) -> int:
-    """Send `complete_node_externally` with provenance.
+    """Send `complete_node_externally` with provenance, if a ladder may read it.
 
     The signal is read only by a node whose ladder is running out, and the
     factory lands what it accepts under its own title. An operator whose node is
@@ -1799,11 +1910,7 @@ def complete_node_externally_command(args: argparse.Namespace) -> int:
     a landing must carry to be seen.
     """
     code = asyncio.run(
-        _send_signal_with_args(
-            args.epic_id,
-            EXTERNAL_COMPLETION_SIGNAL,
-            [args.node_id, args.branch, args.provenance],
-        )
+        _hand_back(args.epic_id, args.node_id, args.branch, args.provenance)
     )
     for line in hand_landing_lines(
         epic_id=store_epic_ids(args.epic_id)[0], node_id=args.node_id
@@ -2905,8 +3012,8 @@ def _forge_reset_lines(
     return lines
 
 
-async def _finished_epic_document(handle: Any) -> Mapping[str, Any]:
-    """What a closed epic still says of itself, or nothing when it cannot be asked."""
+async def _epic_document(handle: Any) -> Mapping[str, Any]:
+    """What an epic says of itself, closed or not, or nothing when it cannot be asked."""
     try:
         document = await handle.query(
             "epic_status", rpc_timeout=timedelta(seconds=STATUS_READ_TIMEOUT_S)
@@ -3054,7 +3161,7 @@ async def _reset_epic(
     if repo_is_a_guess and described is not None:
         _refuse_a_wrong_guess(
             graph,
-            await _finished_epic_document(handle) if document is None else document,
+            await _epic_document(handle) if document is None else document,
         )
 
     factory_root = select_factory_root().path
@@ -3181,10 +3288,11 @@ async def _resolve(
         now = datetime.now(timezone.utc)
         for e in escalations:
             choices = ", ".join(sorted(c.value for c in e.choices))
+            silence = (e.default_choice or EscalationChoice.KILL).value
             print(
                 f"{e.escalation_id}  {e.node_id}  "
                 f"expires {expiry_phrase(e.expires_at, now)}\n"
-                f"  choices: {choices}"
+                f"  choices: {choices}; silence applies {silence}"
             )
         return EXIT_OK
 

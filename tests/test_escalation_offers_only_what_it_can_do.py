@@ -223,8 +223,8 @@ async def test_a_node_the_ladder_will_not_run_again_is_not_offered_retry(
 ) -> None:
     """US1-S1: the launch-failure escalation offers no button that buys an attempt.
 
-    `max_launch_retries` is spent, so `_run_node` has already decided the node
-    ends KILLED and reads the resolution for `KILL_EPIC` alone. The press is
+    `max_launch_retries` is spent, so no answer can start the agent again and
+    `_run_node` reads the resolution only to end the node or park it. The press is
     `RETRY` deliberately — the button the operator was shown before this change —
     so the child refuses the reply, the hour runs out and the row expires: trap
     4's control, that `EXPIRED` is not an unoffered choice.

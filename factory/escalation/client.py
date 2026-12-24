@@ -259,6 +259,7 @@ def _as_open_escalation(document: Any) -> OpenEscalation:
             if "choices" not in document
             else tuple(document["choices"] or ())
         ),
+        default_choice=document.get("default_choice"),
     )
 
 

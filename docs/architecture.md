@@ -77,7 +77,8 @@ the lifecycle only if deferred spec 004 is reactivated.)
 
 A stuck node whose ladder is exhausted has a third exit: the operator may finish
 the work by hand and signal `complete_node_externally`. The signal is accepted only
-when the ladder has run out of road, the provenance string is recorded in the
+when the ladder has run out of road (the command that sends it refuses, and sends
+nothing, when no ladder is running to read it), the provenance string is recorded in the
 verification row, and the work then proceeds through the normal gates, judge and
 merge queue. This path is deliberately awkward — an explicit operator command,
 a required provenance, no automatic invocation — because the factory's default
@@ -204,8 +205,9 @@ imply every node passed; the run's result carries the per-node outcomes).
 finish their full ladders; `resume_epic` continues; `kill_epic` cancels every
 in-flight attempt, salvages each, tears down keys, and marks every non-terminal
 node `KILLED`. The notifier's `escalation_resolved` signal (§9) carries a human's
-answer back into the ladder — a `PAUSE_EPIC` resolution parks the node `FAILED`
-and pauses the epic. The `epic_status` query answers with the epic state plus
+answer back into the ladder — a `PAUSE_EPIC` resolution parks the node
+`WAITING_OPERATOR` and pauses the epic, also when the page was about an agent that could
+not be started. The `epic_status` query answers with the epic state plus
 per-node status keyed in declaration order, so reading it top to bottom reads the
 epic in the order it was
 authored to run.

@@ -3376,15 +3376,13 @@ class EpicWorkflow:
                         [],
                         request.config,
                         # 079-US1 (FR-002): the one ladder page a press of RETRY
-                        # buys nothing on — the launch budget is spent, the node
-                        # is already ending KILLED, and the resolution below is
-                        # read for `KILL_EPIC` alone.
+                        # buys nothing on — the launch budget is spent, so every
+                        # answer left ends this node or parks it.
                         retry_grants_work=False,
                         history_summary=launch_summary,
                     )
                     # 068-US2: `None` is a stop with the page open — nothing to
-                    # record. This node is KILLED either way, so only the
-                    # epic-level half is left to apply.
+                    # record, and the node ends KILLED.
                     if escalation is not None and not self._refuse_unoffered(
                         record, escalation.resolution
                     ):
@@ -3393,6 +3391,15 @@ class EpicWorkflow:
                             record.ending_answer = escalation.resolution
                         if escalation.resolution == EscalationChoice.KILL_EPIC:
                             self._kill_requested = True
+                        if (
+                            escalation.resolution == EscalationChoice.PAUSE_EPIC
+                            and workflow.patched("launch-failure-page-honours-pause-v1")
+                        ):
+                            # The park this page's button promises, as on the
+                            # other two (079-US4). An epic that took the press
+                            # before the marker killed the node, and replays so.
+                            self._paused = True
+                            parked = True
                     break
                 action = NextAction.RETRY
                 # Continue the loop, which increments attempt and re-dispatches.

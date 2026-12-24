@@ -2239,9 +2239,11 @@ EXPECTED_GUARDS: dict[str, dict[str, set[tuple[str, ...]]]] = {
         "_answer": {("RPCError",)},
         # 068-US2: reset's precondition queries the epic, so it guards both.
         "_reset_epic": {("RPCError",), ("QUERY_REFUSED",)},
-        # And a finished epic is asked where it was built, which is only a check
-        # on a guess: every way it cannot answer leaves the guess standing.
-        "_finished_epic_document": {("TRANSPORT_FAILED",), ("QUERY_REFUSED",)},
+        # A finished epic is asked where it was built, which is only a check on a
+        # guess, and a hand-back asks whether its node can still take one. Every
+        # way the epic cannot answer leaves the guess, or the signal, standing.
+        "_epic_document": {("TRANSPORT_FAILED",), ("QUERY_REFUSED",)},
+        "_hand_back": set(),
         "_resolve": {("RPCError",)},
         # The version a new epic would run on. A server that will not say, or a
         # client that cannot ask, falls back to the advertisement read below.
@@ -2582,7 +2584,7 @@ def test_no_temporal_call_site_catches_the_transport_failure_alone(
         ("factory/cli/nouns/__init__.py", "_open_client"),
         ("factory/cli/nouns/build.py", "_answer"),
         ("factory/cli/nouns/build.py", "_current_deployed_revision"),
-        ("factory/cli/nouns/build.py", "_finished_epic_document"),
+        ("factory/cli/nouns/build.py", "_epic_document"),
         ("factory/cli/nouns/build.py", "_live_spend"),
         ("factory/cli/nouns/build.py", "_query_status"),
         ("factory/cli/nouns/build.py", "_query_why"),

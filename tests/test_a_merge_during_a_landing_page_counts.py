@@ -146,6 +146,30 @@ async def test_a_kill_pressed_after_the_merge_leaves_the_node_merged(env):
     assert status.nodes["us2"].state == NodeState.MERGED
 
 
+@pytest.mark.parametrize("page,attempts,config", [
+    # Every page of a landing that can offer RETRY.
+    ("spent, tree still verified", [passing(), passing()], PAGED),
+    ("the recovery failed", [passing(), failing(2)], LandingConfig(
+        poll_interval_s=1, max_recovery_cycles=2)),
+    ("re-enqueueing would be futile", [passing(), passing()], ONE_CYCLE),
+])
+async def test_a_retry_pressed_after_the_merge_retries_nothing(env, page, attempts, config):
+    """RETRY used to go back to a branch and a pull request that were finished with,
+    fail there, and end a node whose code was on the target branch."""
+    script = world(env, "send_escalation", press="RETRY", us1=attempts)
+    script.script_tree_comparison("us1", identical="futile" in page)
+    status = await bounded(run_epic(env, script, graph=pair(), landing_config=config))
+
+    assert_merged(script, status)
+    assert status.nodes["us2"].state == NodeState.MERGED
+    assert len(script.escalation_requests) == 1
+    assert ("futile" in script.escalation_requests[0].history_summary) is ("futile" in page)
+    assert "RETRY" in [str(c) for c in script.escalation_requests[0].choices]
+    after_the_page = script.calls[script.calls.index("send_escalation"):]
+    assert "sync_landing_branch" not in after_the_page
+    assert [r.node_id for r in script.landing_requests] == ["us1", "us2"]
+
+
 async def test_kill_epic_pressed_after_the_merge_still_stops_the_epic(env):
     script = world(env, "send_escalation", press="KILL_EPIC")
     status = await bounded(run_epic(env, script, graph=pair(), landing_config=PAGED))

@@ -207,6 +207,10 @@ class OpenEscalation:
     not, which is what lets a list drain: a query answers for a completed
     workflow too, so the reader filters on this rather than trusting a
     visibility index that is eventually consistent.
+
+    `default_choice` is what silence applies, which differs from page to page: a
+    list that left it out showed two pages alike that would end two ways. `None`
+    is a worker from before the field.
     """
 
     escalation_id: str
@@ -216,6 +220,7 @@ class OpenEscalation:
     expires_at: str
     resolution: str | None = None
     choices: tuple[str, ...] | None = None
+    default_choice: str | None = None
 
 
 def child_correlation_id() -> str:
@@ -305,6 +310,12 @@ class EscalationWorkflow:
                 None
                 if request is None
                 else tuple(EscalationChoice(choice).value for choice in request.choices)
+            ),
+            default_choice=(
+                None
+                if request is None
+                # Unset is the ordinary default, as `_settle_unanswered` reads it.
+                else EscalationChoice(request.default_choice or EscalationChoice.KILL).value
             ),
         )
 
