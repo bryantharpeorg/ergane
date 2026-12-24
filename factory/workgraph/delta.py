@@ -14,7 +14,7 @@ provenance.  It wraps `derive_workgraph` unchanged, then:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Mapping
 
 from factory.workgraph.derive import (
@@ -90,6 +90,10 @@ def derive_delta(
     remainder graph is ordered by task-slice contention as a fresh one is. It has
     to be: a rebuild is *when* siblings race — the stories left over did not
     land, and they are dispatched together.
+
+    A kept node is the full derivation's node less its edges to landed stories,
+    and less what it consumed from them. So a contract story that has landed
+    freezes no files for the remainder: it is not in this graph to be asked.
     """
     full = derive_workgraph(
         spec_text,
@@ -224,16 +228,18 @@ def derive_delta(
             else:
                 new_depends_on_merged.append(dep)
 
+        # `replace`, so what is not an edge is carried by construction: a node
+        # rebuilt field by field silently loses the next field it is given.
         kept_nodes.append(
-            WorkNode(
-                id=node.id,
-                story_key=node.story_key,
-                persona=node.persona,
-                spec_ref=node.spec_ref,
-                requirement_keys=node.requirement_keys,
+            replace(
+                node,
                 depends_on=new_depends_on,
                 depends_on_merged=new_depends_on_merged,
-                timeout_override_s=node.timeout_override_s,
+                consumes={
+                    parent: list(artifacts)
+                    for parent, artifacts in node.consumes.items()
+                    if parent not in subtracted
+                },
             )
         )
 

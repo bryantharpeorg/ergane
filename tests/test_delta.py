@@ -8,7 +8,8 @@ the existing fixture corpus plus the banked 007/009 remainder graphs.
 from __future__ import annotations
 
 import json
-from dataclasses import asdict
+import re
+from dataclasses import asdict, fields
 from pathlib import Path
 from typing import Any
 
@@ -206,6 +207,65 @@ def test_prose_only_edit_yields_empty_delta() -> None:
         "us2": {"satisfied_by": "abc2"},
         "us3": {"satisfied_by": "abc3"},
     }
+
+
+# --- a kept node is the full derivation's node, not a copy of some of it ------
+
+
+def _contract_spec() -> str:
+    """US1 lands an interface; US2 builds against it, unchanged."""
+    text, block = _spec_text("valid_epic"), """```yaml
+US1:
+  depends_on: []
+  implements: [FR-001, FR-002]
+  consumes: {}
+  kind: contract
+US2:
+  depends_on: []
+  depends_on_merged: [US1]
+  implements: [FR-003]
+  consumes:
+    US1: ["factory/x.py::Widget"]
+US3:
+  depends_on: []
+  implements: [FR-004]
+  consumes: {}
+```"""
+    return re.sub(r"```yaml\nUS1:.*?```", lambda _: block, text, count=1, flags=re.S)
+
+
+def test_a_delta_keeps_the_contract_its_nodes_are_held_to() -> None:
+    """272 / D-086: `frozen_contract_files` reads `kind` and `consumes`, so a
+    delta that drops them leaves the contract's files open to every consumer."""
+    from factory.workgraph.contract import frozen_contract_files
+    from factory.workgraph.delta import derive_delta
+
+    spec_text = _contract_spec()
+    full = derive_workgraph(spec_text, **IDENTITY)
+    delta = derive_delta(spec_text, baseline={}, **IDENTITY).graph
+
+    assert frozen_contract_files(full, "us2") == {"factory/x.py": "US1"}
+    assert frozen_contract_files(delta, "us2") == {"factory/x.py": "US1"}
+    # Every field, by name, so the next one added cannot be dropped the same way.
+    for kept, derived in zip(delta.nodes, full.nodes, strict=True):
+        for field in fields(WorkNode):
+            assert getattr(kept, field.name) == getattr(derived, field.name), field.name
+
+
+def test_a_delta_drops_what_a_landed_story_supplied() -> None:
+    """An edge to a subtracted story goes, and so does what was consumed over it."""
+    from factory.workgraph.delta import derive_delta, fingerprint_for
+
+    spec_text = _contract_spec()
+    baseline = {
+        "US1": {"commit": "abc123", "fingerprint": fingerprint_for(spec_text, "US1")}
+    }
+
+    delta = derive_delta(spec_text, baseline=baseline, **IDENTITY).graph
+
+    us2 = next(node for node in delta.nodes if node.id == "us2")
+    assert us2.depends_on_merged == []
+    assert us2.consumes == {}
 
 
 # --- T008: identity guard ------------------------------------------------------
