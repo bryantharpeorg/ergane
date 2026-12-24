@@ -154,4 +154,30 @@ def test_bwrap_probe_argv_has_production_mount_shape() -> None:
     assert "--dev" in argv and "/dev" in argv
     assert "--tmpfs" in argv and "/tmp" in argv
     assert "--ro-bind" in argv and "/usr" in argv
+    # Both production launches pass these, and `--proc` mounts a fresh procfs
+    # only inside a PID namespace of its own.
+    assert "--unshare-pid" in argv
+    assert "--die-with-parent" in argv
     assert argv[-1] == "true"
+
+
+@pytest.mark.asyncio
+async def test_a_bwrap_that_cannot_start_is_not_called_unauthenticated() -> None:
+    """`unauthenticated` is the forge CLI's word; bwrap has nothing to log in to."""
+    probe = verify_module.HostProbe(
+        host_seam=lambda: {
+            "bwrap": {
+                "present": True,
+                "usable": False,
+                "unauthenticated_remedy": "the remedy",
+            },
+            "git": {"present": True, "usable": True},
+            "gh": {"present": True, "usable": False},
+        }
+    )
+
+    finding = probe.evaluate(await probe.gather(None))  # type: ignore[arg-type]
+
+    assert finding.passed is False
+    assert "bwrap is present but cannot start a sandbox" in finding.detail
+    assert "gh is present but unauthenticated" in finding.detail

@@ -223,6 +223,7 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable, Iterator
 
 import pytest
@@ -1027,15 +1028,19 @@ class _RecordingTelegramBot:
 
     def __init__(self, token: str) -> None:
         self.token = token
-        self.calls: list[dict[str, Any]] = []
+        self.calls: list[str] = []
+
+    async def get_me(self) -> Any:
+        self.calls.append("get_me")
+        return SimpleNamespace(username="ergane_bot")
+
+    async def get_chat(self, chat_id: Any) -> Any:
+        self.calls.append("get_chat")
+        return SimpleNamespace(id=chat_id)
 
     async def send_message(self, **kwargs: Any) -> Any:
-        self.calls.append(kwargs)
-
-        class _Message:
-            message_id = 42
-
-        return _Message()
+        self.calls.append("send_message")
+        return SimpleNamespace(message_id=42)
 
 
 def test_walkthrough_and_verify_never_write_a_credential(
@@ -1049,7 +1054,7 @@ def test_walkthrough_and_verify_never_write_a_credential(
     Credentials are genuinely in play: the LLM probe resolves its key and puts
     it on the wire (against a closed port, which is where an error message is
     most likely to echo it back), and the escalation probe resolves the bot
-    token and delivers with it.
+    token and asks Telegram about it.
     """
     credentials = {
         "ERGANE_LLM_MASTER_KEY": "sk-secret-llm-value-do-not-log",
@@ -1077,7 +1082,8 @@ def test_walkthrough_and_verify_never_write_a_credential(
 
     # The credentials really were used this session.
     assert bots and bots[0].token == credentials["ERGANE_TELEGRAM_BOT_TOKEN"]
-    assert bots[0].calls
+    # And setting up a control plane pages nobody (D-127).
+    assert bots[0].calls == ["get_me", "get_chat"]
 
     file_hits = {name: config_text.count(value) for name, value in credentials.items()}
     log_hits = {name: logs.count(value) for name, value in credentials.items()}

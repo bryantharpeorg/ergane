@@ -11,7 +11,7 @@ ergane spec list      [<specs-root>] [--json]
 ergane spec validate  <spec-dir> [--target-repo PATH] [--specs-root DIR] [--json]
 ergane spec derive    <spec-dir> --target-repo PATH [--specs-root DIR] [-o FILE] [--delta] [--json]
 ergane spec new       <slug> --target-repo PATH [--specs-root DIR] [--title TEXT] [--fixes KEY]...
-ergane spec landed    <spec-dir> [--default-branch BRANCH] [--json]
+ergane spec landed    <spec-dir> [--default-branch BRANCH] [--no-fetch] [--json]
 ```
 
 ---
@@ -74,6 +74,15 @@ not a git repository, has no readable manifest, or holds no such ref. Documents
 under the specs root are left out, because they land with the spec, and so are
 files git ignores, because they are in no commit.
 
+An edit to a story that has already landed is named by an advisory from the
+`landed_drift` layer. Changing the story's scenarios, the requirements it
+implements or its work-graph declaration (`persona` aside) reopens it: the next
+dispatch builds it again on a base that already contains its work, where no diff
+can satisfy it. The advisory gives the landing commit, which part changed and the
+two ways out: put the new work under a new story number, or restore the landed
+text. It is asked of `draft` and `ready` specs whose work graph compiles, and it
+reads the target repository as it stands, without fetching.
+
 The command speaks in three registers, and they are not interchangeable:
 
 | register | prefix | reaches the exit code |
@@ -126,6 +135,18 @@ dispatch from.
 `--delta` is what you want for a partially-landed spec: it reads the landing
 baseline and emits only the stories still outstanding.
 
+The baseline is read from the landing branch, so the spec you derive from has to
+be the branch's too. When this copy changes a story that has already landed, and
+the branch does not hold the same text of it, `--delta` refuses, names the story
+and its landing commit, and writes nothing: it would rebuild landed work from a
+text dispatch will not accept.
+If the checkout is behind, update it. If the edit is new, landing it lets the
+delta through, and each story it touches is then built again on a base that
+already holds its work; put work that is new in a new story, and restore the
+landed text. An amendment the branch does hold reopens its story, and the output
+says which part changed. The roadmap parks a spec for the same reason, in the same
+words.
+
 **Re-derive the delta at dispatch time, never reuse an older remainder file.**
 The baseline moves every time something lands, and a stale remainder re-runs
 stories that are already in git.
@@ -170,7 +191,27 @@ rather than by anyone's claim.
 | --- | --- | --- |
 | `<spec_dir>` | — | the feature directory holding `spec.md` |
 | `--default-branch` | read from the manifest, else `main` | branch to scan for landing attributions |
+| `--no-fetch` | fetch first | read the landing branch as this clone last fetched it |
 | `--json` | | print the landed facts as JSON instead of the human view |
+
+For each story with no landing it prints the pull request title and the
+`Rescue:` trailer that a landing made by hand must carry. Either one is enough
+for the landing to be read later. The title is
+`<epic>/<node>: <STORY> - <story title>`; the trailer goes in a commit message
+on the branch, because a squash merge can drop the pull request's description.
+
+A story that has landed before is not in that list, and landing it again after an
+amendment reopened it needs the trailer or the bare title `<epic>/<node>: <STORY>`.
+A title that says more never moves an existing landing, so `--delta` would build
+the story again.
+
+If the landing branch cannot be read (the fetch failed, the branch does not
+exist, the clone is shallow), the command says so, lists every story as
+`unconfirmed` and exits 3. Unconfirmed is not unlanded: no rescue is suggested,
+because a story that landed unseen would be landed twice. With `--json` the
+reason is the `degraded` field, which is `null` when the read succeeded. When
+only the remote is unreachable, `--no-fetch` answers from what the clone already
+holds.
 
 **The trap that has cost the most time here:** the default branch is *not*
 necessarily where the factory lands. When a repository's factory lands on a

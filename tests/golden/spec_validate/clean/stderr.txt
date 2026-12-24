@@ -1,5 +1,6 @@
 ergane spec validate — layer 'refinement_record' not checked: legacy absence: refinement record not checked
 ergane spec validate — layer 'anchor_resolution' not checked: none of the cited paths exist under target repository <REPO_ROOT>/tests/fixtures/spec_validate/target-repo
 ergane spec validate — layer 'landing_reachability' not checked: the target repository is not the root of a git repository
+ergane spec validate — layer 'landed_drift' not checked: landings are read for the specs in specs/, and this one is in clean-specs/
 ergane spec validate — noted, not a refusal: [sentinel] tasks.md:5: - [ ] T001 [US1-S1] Leave this trio byte-stable. ERGANE-TODO: the golden — not ready to derive
 1 ERGANE-TODO sentinel remain; ergane spec derive will refuse until they are resolved.

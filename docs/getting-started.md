@@ -50,7 +50,9 @@ to every attempt unexpiring, the registry's model bindings become a hint rather
 than a gate, and spend attribution goes away entirely, because there is no proxy
 to read per-key spend from. Two of those three are security properties rather
 than bookkeeping. Put a LiteLLM-shaped gateway in front of the provider and
-declare `llm.mode = "gateway"` unless you have decided to give them up.
+declare `llm.mode = "gateway"` unless you have decided to give them up. In
+`direct` mode `ergane install --verify` fails its `llm` check and says why: there
+is no gateway to verify, and it sends the provider nothing.
 
 ### A Temporal server
 

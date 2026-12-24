@@ -243,10 +243,11 @@ def test_the_library_form_returns_the_typed_report_over_the_clean_trio() -> None
     """T032, US3-S1. A `SpecValidation`, channels populated, verdict readable.
 
     The clean fixture trio validates clean: one information note (its
-    ERGANE-TODO sentinel), three skipped layers (no refinement record,
+    ERGANE-TODO sentinel), four skipped layers (no refinement record,
     `anchor_resolution`, whose cited path the shared fixture repository does not
-    carry, and `landing_reachability`, because that fixture is a directory in this
-    repository and not a repository of its own), and no finding. The
+    carry, `landing_reachability`, because that fixture is a directory in this
+    repository and not a repository of its own, and `landed_drift`, because it is
+    not kept under `specs/`, where landings are read), and no finding. The
     evidence layer ran — the fixture manifest declares a gate — so the report
     carries its answer too.
     """
@@ -265,6 +266,7 @@ def test_the_library_form_returns_the_typed_report_over_the_clean_trio() -> None
         "refinement_record",
         "anchor_resolution",
         "landing_reachability",
+        "landed_drift",
     ]
     assert report.judge_evidence is not None
     assert report.judge_evidence.all_provable is True

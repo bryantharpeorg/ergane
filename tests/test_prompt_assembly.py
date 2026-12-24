@@ -293,9 +293,10 @@ def test_a_well_formed_trio_reports_prompt_assembly_checked_and_no_finding(
     # 072-US1 adds a tenth, `anchor_resolution`, that opens every `path:NN`
     # citation against the target repository, and 072-US2 an eleventh,
     # `symbol_anchors`, that resolves Python symbol spans against its AST.
-    # The legacy refinement record is absent, so it belongs in `skipped`,
-    # not `checked`. So does `landing_reachability`, which compares the target's
-    # checkout with its landing branch: this target is not a repository.
+    # The legacy refinement record is absent, so it belongs in `skipped`, not
+    # `checked`. So do `landing_reachability`, which compares the target's checkout
+    # with its landing branch when the target is a repository, and `landed_drift`,
+    # which compares a spec with its landings under `specs/`. Neither is so here.
     assert document["checked"] == [
         *EXISTING_LAYERS,
         "prompt_assembly",
@@ -312,6 +313,13 @@ def test_a_well_formed_trio_reports_prompt_assembly_checked_and_no_finding(
             "reason": "legacy absence: refinement record not checked",
         },
         NO_LANDING_REF,
+        {
+            "layer": "landed_drift",
+            "reason": (
+                "landings are read for the specs in specs/, "
+                "and this one is in prompt_assembly/"
+            ),
+        },
     ]
 
 
@@ -349,6 +357,7 @@ def test_prompt_assembly_is_reported_skipped_when_there_is_no_graph_to_check(
         "slice_contention",
         "refinement_record",
         "landing_reachability",
+        "landed_drift",
     ]
     assert "US9" in result.messages
 

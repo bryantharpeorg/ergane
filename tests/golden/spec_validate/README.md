@@ -10,7 +10,7 @@ nothing" provable rather than asserted.
 | Path | Trio | Stream | What it freezes |
 | --- | --- | --- | --- |
 | `clean/stdout.txt` | `001-clean-trio` | stdout | The all-pass sentence naming every layer that ran, and the judge-evidence report. |
-| `clean/stderr.txt` | `001-clean-trio` | stderr | Three skipped-layer lines (`refinement_record`, `anchor_resolution`, `landing_reachability`) and one information note (the sentinel), plus the trailing sentinel count. |
+| `clean/stderr.txt` | `001-clean-trio` | stderr | A line per skipped layer (`refinement_record`, `anchor_resolution`, `landing_reachability`, `landed_drift`) and one information note (the sentinel), plus the trailing sentinel count. |
 | `clean/json.txt` | `001-clean-trio` | `--json` | The whole document: `checked` order, the `skipped` reasons, empty `findings`, and `judge_evidence` present. |
 | `defective/stdout.txt` | `002-defective-trio` | stdout | The judge-evidence report and **no** all-pass sentence — a run carrying a refusal never prints one. |
 | `defective/stderr.txt` | `002-defective-trio` | stderr | One `— advisory:` line (scenario_coverage), one `— refusal:` line (evidence, the string US6-S4 compares against), the skipped-layer lines and the sentinel note. |

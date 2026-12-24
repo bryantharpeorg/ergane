@@ -85,6 +85,21 @@ claim is that no production code here is written by a human. The number of times
 the hatch has been used is a durable, idempotent, queryable count; the target is
 zero, and the count surface says so.
 
+**Landing a story by hand.** A node past that point still has its branch, and an
+operator may land it with their own pull request. The factory finds that landing by
+what the merge commit says, so it has to name the story: a title of the form
+`<epic>/<node>: US1 - <text>`, or a line `Rescue: <epic>/<node>: US1` in a commit
+message on the branch. The trailer does not belong in the pull request's description
+alone, because a squash merge may not keep it. A landing that names nothing is code on
+the branch that `ergane spec landed` cannot see and a later delta rebuilds. A story that
+has landed before and was reopened needs the trailer or the bare title
+`<epic>/<node>: US1`: a title that says more fills in a story with no landing and never
+moves one that has. And because only the shape of a title is read, `US1 - <text>` and
+`US1 (<text>)` after `<epic>/<node>: ` are reserved for landings, whatever the text says.
+The exact lines are printed by the landing escalation, by `ergane build why` and
+`ergane build status` for a landing that ended KILLED, by
+`ergane build complete-node-externally`, and by `ergane spec landed`.
+
 ## 2. Intent layer: Spec Kit feature specs (D-023)
 
 The system of record is the target repo's `specs/` directory of Spec Kit feature specs
@@ -143,7 +158,7 @@ Layout, all under the single `factory` package (D-004):
 | `factory/supervision/units.py` | 042-US2: the systemd user units, generated rather than shipped, because a static file cannot name the operator's install path. `resolve_layout` → `generated_files` → `install` / `uninstall`, with `ergane worker install` as the noun (`factory/cli/nouns/worker.py`). Carries three lessons from a host outage: `KillMode=control-group` so stopping a unit takes agents and their spawned test servers with it, a slice bounding memory and tasks so a leak cannot take the host, and a bounded restart rate so a flap cannot deepen an OOM storm. The probe's own unit and timer belong to 042-US4 with the probe itself: generated ahead of it they would name a module that does not exist yet, and Python's exit 1 on `ModuleNotFoundError` sits inside the `SuccessExitStatus=0 1` such a unit declares — the timer would read green while supervising nothing. Provenance is a digest recorded at install time, so uninstall removes exactly what it wrote and reports rather than deletes a same-named unit it did not; the in-flight-epic refusal is a read through the roadmap's own capacity query, imported lazily so the probe's import graph stays free of Temporal |
 | `factory/supervision/probe.py` | 042-US4: the timer's process — unit liveness, host memory headroom, reachability, and the orphaned-test-server reap that is the one thing it does which systemd cannot. One `Host` seam carries every reading, which is what lets the 2026-08-11 orphan class be tested against a *string* rather than a seeded population of the processes that killed the host. It reports and never remediates (FR-014, asserted over its own executable source); alerts are edge-triggered under a heartbeat; an alert nobody received exits 2, outside the `SuccessExitStatus=0 1` its unit declares |
 | `factory/roadmap/cli.py` | handler for `ergane spec list` — the offline roadmap render (US1); US4 shows `amended` for drifted landed specs while remaining offline-safe (no git reads) |
-| `factory/workgraph/landed.py` | Reader side of the landing attribution contract: `landed_facts` scans default-branch history once for both the queue grammar (`_LANDING_RE`) and the historical pre-queue merge grammar (`_HISTORICAL_LANDING_RE`); `fingerprint` pins a story's judgeable content at a revision. `LandedKind` has three provenances: `OBSERVED` from the queue grammar, `ATTESTED` from `state: landed` frontmatter, and `HISTORICAL` from git's own merge subject. The regex in `_LANDING_RE` is the parse end of the contract whose render end is `factory.mergequeue.messages.pr_title`; `_HISTORICAL_LANDING_RE` is read-only history — the factory adds no writer |
+| `factory/workgraph/landed.py` | Reader side of the landing attribution contract: `landed_facts` scans default-branch history once for the queue grammar (`_LANDING_RE`), the historical pre-queue merge grammar (`_HISTORICAL_LANDING_RE`), and the two ways a person's own landing names its story: a `Rescue:` trailer in the commit body (`_RESCUE_TRAILER_RE`), or a title with ` - <text>` or a parenthetical after the story key (`_HAND_TYPED_LANDING_RE`), which only fills a story the others did not find; `fingerprint` pins a story's judgeable content at a revision. `LandedKind` has four provenances: `OBSERVED` from the queue grammar, `ATTESTED` from `state: landed` frontmatter, `HISTORICAL` from git's own merge subject, and `RESCUED` from a landing made by hand. The regex in `_LANDING_RE` is the parse end of the contract whose render end is `factory.mergequeue.messages.pr_title`; `_HISTORICAL_LANDING_RE` is read-only history — the factory adds no writer. A shallow clone is refused with `IncompleteHistoryError`, naming `git fetch --unshallow`: its boundary commit reads like a first commit, so it would credit landings to the wrong place |
 | `factory/workgraph/delta.py` | Pure delta derivation: `derive_delta` subtracts unchanged landed stories, reopens amended ones with provenance, guards identity, and emits a `WorkGraph` the existing interpreter runs unchanged |
 | `factory/activities/agent_activities.py` | `resolve_graph` / `resolve_persona` / `prepare_worktree` / `run_agent_attempt` / `read_worktree_diff` / `salvage_worktree` / `remove_worktree` |
 | `factory/worker.py` | runnable `python -m factory.worker` — registers `EpicWorkflow` + `RoadmapWorkflow` (D-031) + `EscalationWorkflow` (041-US2) plus every component's activities |

@@ -24,6 +24,10 @@
     {
       "layer": "landing_reachability",
       "reason": "the target repository is not the root of a git repository"
+    },
+    {
+      "layer": "landed_drift",
+      "reason": "landings are read for the specs in specs/, and this one is in clean-specs/"
     }
   ],
   "findings": [],
