@@ -5818,7 +5818,15 @@ class EpicWorkflow:
                     queue_detail = decision.detail
                     outcome = decision.outcome
                     if decision.needs_rearm:
-                        if decision.needs_page or record.landing.rearmed_once:
+                        # A request the forge refused after the factory withdrew
+                        # its own is not a queue that removed the pull request
+                        # twice. It is sent again within the outage window.
+                        repeats = record.landing.rearmed_once and not (
+                            record.landing.enqueue_unconfirmed
+                            and not decision.needs_page
+                            and workflow.patched("unconfirmed-rearm-is-resent-v1")
+                        )
+                        if decision.needs_page or repeats:
                             if not await self._page_forge_unavailable(
                                 graph, record, summary=queue_detail
                             ):
@@ -6516,19 +6524,26 @@ class EpicWorkflow:
             rung = "conflicted-sync recovery"
             conflicted_files = sync.conflicted_files
 
-        result = await self._recovery_attempt(
-            graph,
-            request,
-            resolved,
-            sources,
-            judge,
-            prepared,
-            persona,
-            conflicted_files,
-            failing_checks,
-            base_unmoved=base_unmoved,
-            rung=rung,
-        )
+        try:
+            result = await self._recovery_attempt(
+                graph,
+                request,
+                resolved,
+                sources,
+                judge,
+                prepared,
+                persona,
+                conflicted_files,
+                failing_checks,
+                base_unmoved=base_unmoved,
+                rung=rung,
+            )
+        except Exception:
+            # A Codex owner that could not be settled ends the landing here, and
+            # the reaper ends the node without knowing it has a pull request.
+            if record.landing.state == LandingState.KILLED:
+                await self._withdraw_ended_landing(graph, record)
+            raise
         if result is _PRE_ATTEMPT_KILL:
             return
         # The attempt took as long as an attempt takes. Merged behind it, there

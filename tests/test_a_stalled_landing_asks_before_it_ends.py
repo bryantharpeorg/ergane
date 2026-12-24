@@ -32,7 +32,8 @@ from temporalio.exceptions import ApplicationError
 from temporalio.worker import Replayer, UnsandboxedWorkflowRunner
 
 from factory.activities.merge_activities import (
-    DisableAutoMergeInput, DisableResult, FetchCheckFailureInput, PollLandingInput,
+    DisableAutoMergeInput, DisableResult, EnqueueLandingInput, FetchCheckFailureInput,
+    PollLandingInput,
 )
 from factory.mergequeue.classify import QueueDecision, QueueSignal, classify
 from factory.mergequeue.gh import GhClient
@@ -45,9 +46,9 @@ from factory.workgraph import workflow as wm
 from factory.workgraph.models import EpicState, NodeState
 from tests.fake_gh import FakeGhResult
 from tests.test_interpreter import (
-    KILL_SIGNAL, env, make_graph, make_node, merged_snapshot, one_node,  # noqa: F401
-    passing, pending_snapshot, run_epic, signal_parked, start_epic, wait_for,
-    wait_for_status,
+    KILL_SIGNAL, EnqueueOutcome, env, make_graph, make_node, merged_snapshot,  # noqa: F401
+    one_node, passing, pending_snapshot, run_epic, signal_parked, start_epic,
+    wait_for, wait_for_status,
 )
 from tests.test_landing_poller_failure_is_visible import (
     PollingWorld, _activity_name, bounded,
@@ -82,6 +83,11 @@ class WaitingWorld(PollingWorld):
         super().__init__(*args, **kwargs)
         self.evidence_fails = evidence_fails
         self.queued_meanwhile = queued_meanwhile
+        self._refused_enqueue: tuple[int, list[PrSnapshot]] | None = None
+
+    def refuse_enqueue_number(self, number: int, *then: PrSnapshot) -> None:
+        """Refuse the `number`th request to merge, and answer the next polls with `then`."""
+        self._refused_enqueue = (number, list(then))
 
     def _next_answer(self, node_id: str) -> Any:
         answer = super()._next_answer(node_id)
@@ -105,8 +111,18 @@ class WaitingWorld(PollingWorld):
             await inherited["disable_auto_merge"](request)
             return DisableResult(failed=False, reason="", still_queued=world.queued_meanwhile)
 
-        replaced = {"fetch_check_failure", "disable_auto_merge"}
-        return [fn for name, fn in inherited.items() if name not in replaced] + [fetch, disable]
+        @activity.defn(name="enqueue_landing")
+        async def enqueue(request: EnqueueLandingInput) -> EnqueueOutcome:
+            answered = await inherited["enqueue_landing"](request)
+            number, then = world._refused_enqueue or (None, [])
+            if len(world.enqueue_requests) == number:
+                world.poll_answers["us1"] = then
+                return EnqueueOutcome(rejected=True, reason="HTTP 502 (scripted)")
+            return answered
+
+        replaced = {"fetch_check_failure", "disable_auto_merge", "enqueue_landing"}
+        return [fn for name, fn in inherited.items() if name not in replaced] + [
+            fetch, disable, enqueue]
 
 
 def world(env: Any, *answers: PrSnapshot, press: str | None = None, **kwargs: Any) -> WaitingWorld:
@@ -140,6 +156,30 @@ async def test_an_armed_clean_pr_the_forge_never_queued_is_re_armed_once(env):
     node = status.nodes["us1"]
     assert node.state == NodeState.MERGED
     assert [o.outcome for o in node.landing_history] == [QueueOutcome.MERGED]
+
+
+@pytest.mark.parametrize("patched", [True, False])
+async def test_a_re_arm_the_forge_refused_once_is_sent_again(env, monkeypatch, patched):
+    """The factory withdrew the request itself, so a poll that finds none is not
+    the queue removing the pull request a second time."""
+    original = wm.workflow.patched
+    if not patched:
+        monkeypatch.setattr(wm.workflow, "patched", lambda name: (
+            False if name == "unconfirmed-rearm-is-resent-v1" else original(name)))
+    unarmed = replace(ARMED, auto_merge_requested=False, in_merge_queue=False)
+    script = world(env, ARMED, press="KILL")
+    script.refuse_enqueue_number(2, unarmed, merged_snapshot())
+    status = await bounded(run_epic(env, script, graph=one_node(), landing_config=WINDOW))
+
+    if patched:
+        assert riding(script)[:3] == ["disable_auto_merge", "enqueue_landing", "enqueue_landing"]
+        assert not script.escalation_requests
+        assert status.nodes["us1"].state == NodeState.MERGED
+    else:
+        assert "arm lost again" in script.escalation_requests[0].history_summary
+    history = await script.handle.fetch_history()
+    monkeypatch.setattr(wm.workflow, "patched", original)
+    await replays(history)
 
 
 async def test_a_pr_still_waiting_after_the_re_arm_pages_before_anything_is_removed(env):
