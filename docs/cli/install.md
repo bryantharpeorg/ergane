@@ -35,6 +35,9 @@ ergane install --non-interactive
 check. This is the command for "is my control plane actually up", and it is the
 one to run after changing anything upstream of Ergane.
 
+- The `memory` check reads the backend's data API with the key that
+  `memory.api_key_env` names. A backend that is up but refuses that key fails.
+
 **`--requirements`** — prints what the gateway must serve: the model aliases and
 the key-management endpoints. Read this *before* configuring a gateway rather
 than after, and hand it to whoever operates the gateway.

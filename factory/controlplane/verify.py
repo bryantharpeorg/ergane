@@ -109,7 +109,11 @@ class TemporalSnapshot:
 
 @dataclass(frozen=True)
 class MemorySnapshot:
-    """What the memory probe gathered: backend choice and reachability result."""
+    """What the memory probe gathered: backend choice and whether it lets us in.
+
+    `reachable` is "answered, and served us its data API" — a backend that is up
+    and refuses this factory's credential is not one it can use.
+    """
 
     backend: str
     reachable: bool
@@ -852,8 +856,19 @@ class TemporalProbe:
         )
 
 
+#: The cheapest authenticated read on the data API: a list, which writes nothing.
+_HINDSIGHT_BANKS_PATH = "/v1/default/banks"
+
+
 class MemoryProbe:
-    """Reaches the configured memory backend, or reports skipped if `none`."""
+    """Reads the configured memory backend, or reports skipped if `none`.
+
+    `/health` answers anyone, so a check that stopped there passed for a backend
+    that refused every request this factory would go on to make. The second call
+    is an authenticated read with the credential the memory adapter sends. It
+    proves access and not a write: a readiness check leaves no test memory
+    behind, and its finding claims only what it did.
+    """
 
     name = "memory"
 
@@ -878,10 +893,12 @@ class MemoryProbe:
                 client = _memory_client_factory(config.memory)
                 response = await client.get("/health")
                 response.raise_for_status()
+                refusal = await self._data_access_refusal(client, config.memory)
                 return MemorySnapshot(
                     backend="hindsight",
-                    reachable=True,
-                    detail=f"reached hindsight memory backend at {url}",
+                    reachable=refusal is None,
+                    detail=refusal
+                    or f"reached hindsight memory backend at {url} and read its bank list",
                 )
             except httpx.TimeoutException:
                 return MemorySnapshot(
@@ -904,6 +921,41 @@ class MemoryProbe:
             reachable=False,
             detail=f"memory backend `{config.memory.backend}` has no gather implementation",
         )
+
+    @staticmethod
+    async def _data_access_refusal(
+        client: httpx.AsyncClient, memory: ControlPlaneConfig.Memory
+    ) -> str | None:
+        """Why the backend will not serve this factory, or `None` when it does.
+
+        Decided on the HTTP status alone: what a bank list looks like is the
+        adapter's contract with the service, checked where it is used.
+        """
+        headers: dict[str, str] = {}
+        if memory.api_key_env:
+            # Said here because the adapter cannot say it: with the variable
+            # unset it sends no header and the refusal arrives from the server.
+            token = os.environ.get(memory.api_key_env)
+            if not token:
+                return (
+                    f"hindsight answers at {memory.url}, but memory.api_key_env "
+                    f"names {memory.api_key_env}, which is not set"
+                )
+            headers["Authorization"] = f"Bearer {token}"
+
+        response = await client.get(_HINDSIGHT_BANKS_PATH, headers=headers)
+        if response.status_code in (401, 403):
+            return (
+                f"hindsight answers at {memory.url} but refuses data access "
+                f"({response.status_code}); set memory.api_key_env to a variable "
+                f"holding its API key"
+            )
+        if not response.is_success:
+            return (
+                f"hindsight answers at {memory.url} but its data API returned "
+                f"{response.status_code} for {_HINDSIGHT_BANKS_PATH}"
+            )
+        return None
 
     def evaluate(self, snapshot: MemorySnapshot) -> Finding:
         if snapshot.backend == "none":

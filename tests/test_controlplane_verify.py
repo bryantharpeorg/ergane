@@ -285,8 +285,15 @@ async def _blackhole_listener() -> AsyncIterator[str]:
 
 
 @asynccontextmanager
-async def _loopback_memory_listener() -> AsyncIterator[str]:
-    """A tiny HTTP server that answers 200 on /health for the memory probe."""
+async def _loopback_memory_listener(
+    *, required_key: str | None = None, data_status: int = 200
+) -> AsyncIterator[str]:
+    """A tiny HTTP server for the memory probe: 200 on /health for anyone.
+
+    With `required_key`, every other path answers 401 unless the request carries
+    that key as a bearer token, which is how a tenant-keyed backend behaves.
+    `data_status` is what an authorised read of those paths returns.
+    """
     server: asyncio.Server | None = None
 
     async def _handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -303,7 +310,19 @@ async def _loopback_memory_listener() -> AsyncIterator[str]:
                     content_length = int(h.split(b":", 1)[1].strip())
             if content_length:
                 await reader.readexactly(content_length)
-            writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+            status = 200
+            if not headers.startswith(b"GET /health "):
+                authorised = required_key is None or any(
+                    h.lower() == f"authorization: bearer {required_key}".lower().encode()
+                    for h in headers.split(b"\r\n")
+                )
+                status = data_status if authorised else 401
+            # One request per connection, so say so: a client that kept this one
+            # open would find it closed under its next call.
+            writer.write(
+                f"HTTP/1.1 {status} Double\r\nConnection: close\r\n"
+                f"Content-Length: 2\r\n\r\nok".encode()
+            )
             await writer.drain()
             await asyncio.sleep(0.05)
         finally:
@@ -1646,6 +1665,82 @@ async def test_escalation_none_is_not_upgraded_when_telegram_token_present(
 
 
 # Keep additional CLI integration tests for a later commit.
+
+
+# ---------------------------------------------------------------------------
+# The memory probe reads the data API, not only the health page
+# ---------------------------------------------------------------------------
+
+
+async def _memory_finding(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    declares_key: bool,
+    key: str | None,
+    data_status: int = 200,
+) -> Finding:
+    """The memory finding against a backend that demands `sk-tenant`."""
+    if key is None:
+        monkeypatch.delenv("ERGANE_HINDSIGHT_KEY", raising=False)
+    else:
+        monkeypatch.setenv("ERGANE_HINDSIGHT_KEY", key)
+    async with _loopback_memory_listener(
+        required_key="sk-tenant", data_status=data_status
+    ) as endpoint:
+        text = _full_config_toml(memory_url=endpoint)
+        if not declares_key:
+            text = text.replace('api_key_env = "ERGANE_HINDSIGHT_KEY"\n', "")
+        probe = verify_module.MemoryProbe()
+        return probe.evaluate(await probe.gather(parse_controlplane_config(text)))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("declares_key", "key", "expected"),
+    [
+        (False, None, "refuses data access"),
+        (True, None, "ERGANE_HINDSIGHT_KEY"),
+        (True, "sk-wrong", "refuses data access"),
+    ],
+    ids=["no-key-declared", "declared-but-unset", "wrong-key"],
+)
+async def test_a_memory_backend_that_refuses_the_factory_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    declares_key: bool,
+    key: str | None,
+    expected: str,
+) -> None:
+    """All three passed on `/health` alone, for a backend that stores nothing for us."""
+    finding = await _memory_finding(monkeypatch, declares_key=declares_key, key=key)
+
+    assert finding.passed is False
+    assert expected in finding.detail
+    assert "memory.api_key_env" in finding.detail
+    assert "sk-" not in finding.detail
+
+
+@pytest.mark.asyncio
+async def test_a_memory_backend_that_accepts_the_key_passes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    finding = await _memory_finding(monkeypatch, declares_key=True, key="sk-tenant")
+
+    assert finding.passed is True, finding.detail
+    # What was proven, in those words: a read-only probe has not proven a write.
+    assert "read its bank list" in finding.detail
+    assert "sk-" not in finding.detail
+
+
+@pytest.mark.asyncio
+async def test_a_memory_backend_whose_data_api_is_broken_fails_naming_the_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    finding = await _memory_finding(
+        monkeypatch, declares_key=True, key="sk-tenant", data_status=503
+    )
+
+    assert finding.passed is False
+    assert "503" in finding.detail
 
 
 # ---------------------------------------------------------------------------
