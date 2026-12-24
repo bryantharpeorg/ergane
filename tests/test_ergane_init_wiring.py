@@ -873,9 +873,9 @@ def test_a_gate_added_later_is_not_required_before_its_job_has_landed(
 ) -> None:
     """The same lock from the other side: the file is on the branch, the job for the
     new gate is not, and by now the branch takes no direct push."""
-    client = GhClient(repo=str(tmp_path), runner=(github := FakeGitHub(workflows={
-        "main": {"ergane-gates.yml": wiring.render_gates_workflow({"test": "make"}, tmp_path)},
-    })))
+    landed = wiring.render_gates_workflow({"test": "make"}, tmp_path)
+    github = FakeGitHub(workflows={"main": {"ergane-gates.yml": landed}})
+    client = GhClient(repo=str(tmp_path), runner=github)
     wiring.wire_repo(client, landing_branch="main", gates=["test"])
     before = github.snapshot()
 

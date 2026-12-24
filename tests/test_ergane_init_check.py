@@ -113,11 +113,15 @@ def conforming_gh(
     *,
     owner_repo: str = OWNER_REPO,
     branch: str = "main",
+    landing_branch: str = "",
     visibility: str = "public",
     required_checks: Iterable[str] = ("test",),
     squash_title: str | None = "PR_TITLE",
 ) -> FakeGh:
     """A scripted `gh` describing a repo that satisfies the 003 checks.
+
+    The queue is on `landing_branch`, which is the default `branch` unless a test
+    is about a repository where the two differ.
 
     Every answer is a standing one: these are facts about a repository, true
     however many doors read it, and several tests here read it through two.
@@ -142,7 +146,7 @@ def conforming_gh(
     checks = [{"context": name} for name in required_checks]
     fake.expect_json(
         "api",
-        f"repos/{owner_repo}/rules/branches/{branch}",
+        f"repos/{owner_repo}/rules/branches/{landing_branch or branch}",
         payload=[
             {"type": "merge_queue", "parameters": {}},
             {"type": "required_status_checks", "parameters": {"required_status_checks": checks}},
