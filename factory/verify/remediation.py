@@ -132,8 +132,24 @@ _UNSATISFIABLE = re.compile(
     r"\bunsatisfiable\b|\bunprovable\b|\bnot\s+(?:provable|satisfiable)\b"
     r"|\b(?:cannot|can\s+not|can't|could\s+not|couldn't|can\s+never|impossible\s+to)"
     r"(?:\s+\w+){0,4}?\s*\b"
-    r"(?:satisf\w*|met|meet|proven|proved|prove|demonstrat\w*|eviden\w*|shown|show)\b",
+    r"(?:satisf\w*|met|meet|proven|proved|prove|demonstrat\w*|eviden\w*|shown|show)\b"
+    r"|\bno\s+(?:\w+\s+){0,2}?(?:diff|implementation|change|code)\b(?:\s+\w+){0,3}?"
+    r"\s+(?:can|could)\s+(?:\w+\s+)?(?:satisfy|meet)\b",
     re.IGNORECASE,
+)
+
+#: The same report, made about two criteria instead of one. A judge says these
+#: words of ordinary code too — flags are mutually exclusive, a docstring and its
+#: function contradict each other — so they count only in a sentence that also
+#: names a criterion. A bare "contradicts" is absent: "the diff contradicts
+#: US1-S2" is how a judge reports a plain failure.
+_CONFLICTING = re.compile(
+    r"\bcontradict(?:s|ing)?\s+(?:each\s+other|one\s+another)\b"
+    r"|\bmutually\s+exclusive\b",
+    re.IGNORECASE,
+)
+_NAMES_A_CRITERION = re.compile(
+    r"\bUS\d+-S\d+\b|\bFR-\d+\b|\bcriteri(?:on|a)\b|\bscenarios?\b", re.IGNORECASE
 )
 
 #: Sentence boundaries, and lines. Lines first, so a bulleted remediation list
@@ -185,7 +201,10 @@ def proposes_criteria_change(text: str) -> bool:
 
 def reports_unsatisfiable(text: str) -> bool:
     """Whether `text` reports that a criterion cannot be satisfied or proven."""
-    return bool(_UNSATISFIABLE.search(text))
+    return bool(
+        _UNSATISFIABLE.search(text)
+        or (_CONFLICTING.search(text) and _NAMES_A_CRITERION.search(text))
+    )
 
 
 def screen_feedback(feedback: str) -> ScreenedFeedback:

@@ -520,6 +520,18 @@ _GATE_WROTE_INTO_THE_WORKTREE = (
     "gate command, not the code it measured. Every path it wrote:"
 )
 
+#: Said under the judge's quoted feedback when it reports a criterion no diff can
+#: meet. The quote alone left the builder to spend its remaining attempts on a
+#: decision only the operator can make, while a question costs none. Conditional
+#: twice over: the report is recognised by its wording, which an ordinary failure
+#: can share, and the judge can be wrong about what is possible.
+_CRITERION_MAY_BE_UNSATISFIABLE = (
+    "The judge reported a criterion it believes cannot be satisfied as written. "
+    "If you agree that no change you could make would satisfy it, do not build "
+    "another attempt against it: ask under `## OPERATOR QUESTION`, naming the "
+    "criterion. If you can satisfy it, do so."
+)
+
 # --- section headings ---------------------------------------------------------
 
 _STORY_HEADING = "## Story"
@@ -1038,8 +1050,10 @@ def _attempt_block(position: int, evidence: AttemptEvidence) -> str:
         # remediation an agent is told to follow is a remediation an agent will
         # follow, and the criteria are the one thing it may not touch. The
         # withheld text is on the verdict still, for the operator's surfaces.
-        carried = screen_feedback(judge.feedback).carried
-        parts.append(f"Judge — {judge.outcome.value}:\n\n{_quote(carried)}")
+        screened = screen_feedback(judge.feedback)
+        parts.append(f"Judge — {judge.outcome.value}:\n\n{_quote(screened.carried)}")
+        if screened.unsatisfiable_reports:
+            parts.append(_CRITERION_MAY_BE_UNSATISFIABLE)
 
     if len(parts) == 1:
         parts.append(_NOTHING_FAILED_LOUDLY)

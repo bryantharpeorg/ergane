@@ -908,7 +908,9 @@ in a CHECK-pinned enum, so a sibling `questions` table holds it.
   dispatch while one of its nodes is parked. An answered question costs **no ladder
   slot**: the QUESTION attempt `continue`s before appending to `record.history`, so
   `_attempts_spent` naturally excludes it — the next attempt is the same attempt number,
-  now carrying the answer.
+  now carrying the answer. A retry is pointed here when the judge's feedback reports a
+  criterion no diff can satisfy: the prompt quotes the judge and says to ask instead of
+  building again, if the builder agrees.
 - **The answer path (US2).** The `CallbackBridge.handle_reply` turn threads a free-text
   reply back to the question by the Telegram `reply_to_message_id` (FR-008) — routing by
   id, never by recency — and signals `question_answered(question_id, answer_text)` to the
