@@ -81,6 +81,19 @@ def _spec_state(spec_text: str) -> str | None:
     return state if isinstance(state, str) else None
 
 
+def _numbered_body(spec_text: str) -> str:
+    """spec.md without its frontmatter, every line still at its own number.
+
+    The frontmatter is blanked and not cut off: a finding names a line for an
+    author to go to, and the other layers count from the top of the file.
+    """
+    block_text, body = _split_frontmatter(spec_text)
+    if block_text is None:
+        return body
+    # The body is lines joined by "\n", so counting those keeps a blank last line.
+    return "\n" * (len(spec_text.splitlines()) - body.count("\n") - 1) + body
+
+
 def _severity_for_state(state: str | None) -> str:
     """Refusal for dispatchable states, advisory otherwise (072 FR-010)."""
     if state in _DISPATCHABLE_STATES:
@@ -191,7 +204,7 @@ def _check_symbol_anchors(
         except (OSError, UnicodeDecodeError):
             continue
         if name == "spec.md":
-            _block, text = _split_frontmatter(text)
+            text = _numbered_body(text)
         documents.append((name, text))
 
     if not documents:
@@ -309,7 +322,7 @@ def _check_anchor_resolution(
             continue
 
     # spec.md body, not frontmatter.
-    _, body = _split_frontmatter(spec_text)
+    body = _numbered_body(spec_text)
     if body:
         docs["spec.md"] = body
 
@@ -624,7 +637,7 @@ def _check_landing_reachability(
         parents = {str(parent) for parent in PurePosixPath(path).parents}
         return None if parents & landed or corpus in parents else path
 
-    texts = {"spec.md": _split_frontmatter(spec_text)[1]}
+    texts = {"spec.md": _numbered_body(spec_text)}
     for name in ("plan.md", TASKS_DOCUMENT):
         try:
             texts[name] = (spec_dir / name).read_text(encoding="utf-8")

@@ -271,6 +271,29 @@ def test_a_name_too_long_to_be_a_file_is_left_unanswered(clone: Path) -> None:
     assert report.verdict == "pass"
 
 
+def test_every_anchor_layer_gives_the_line_an_editor_shows(clone: Path) -> None:
+    """The frontmatter is not read for citations, and its lines still count.
+
+    The file ends in a blank line, which must not move the count either.
+    """
+    _unlanded(clone)
+    spec_dir = _trio(clone, plan="Nothing cited here.")
+    spec = spec_dir / "spec.md"
+    text = spec.read_text(encoding="utf-8")
+    here = len(text.splitlines()) + 1
+    spec.write_text(
+        f"{text}`pkg/registration.py:9` and `pkg/registration.py:2` — `Missing`.\n\n",
+        encoding="utf-8",
+    )
+
+    report = _validate(clone, spec_dir)
+
+    said = {item.layer: item.message for item in report.findings if "registration" in item.message}
+    assert set(said) == {LAYER, "anchor_resolution", "symbol_anchors"}
+    for message in said.values():
+        assert message.startswith(f"spec.md:{here}: ")
+
+
 def test_a_landed_file_is_silent_and_so_are_paths_that_are_not_the_targets(clone: Path) -> None:
     """The control, beside the paths this question does not apply to.
 
