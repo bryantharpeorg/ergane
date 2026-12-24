@@ -43,6 +43,9 @@ from factory.workgraph.landed import (
     LandedKind,
     fingerprint,
     landed_facts,
+    refuse_text_the_branch_lacks,
+    rescue_recipe,
+    rescue_title,
     rescue_trailer,
 )
 from factory.workgraph.prompt import TASKS_DOCUMENT
@@ -224,8 +227,11 @@ def landed_command(args: argparse.Namespace) -> int:
     """Print every landed fact for a spec, one per line.
 
     The output is deterministic, ordered by story key, and marks observed vs
-    attested provenance so an operator can audit the baseline. Unlanded stories
-    are silent — the grammar is the contract.
+    attested provenance so an operator can audit the baseline.
+
+    A read that failed is reported as one, with the transport code: every
+    declared story is "unconfirmed", never "unlanded", and no rescue is
+    suggested, because rescuing a story that landed unseen lands it twice.
     """
     spec_dir = Path(args.spec_dir)
     spec_path = spec_dir / SPEC_NAME
@@ -239,13 +245,6 @@ def landed_command(args: argparse.Namespace) -> int:
     # Resolution order: explicit flag, then manifest declaration, then today's
     # literal "main". The parser default must be None or the manifest can never win.
     default_branch = args.default_branch or landing_branch(repo)
-    try:
-        facts = landed_facts(repo, epic_id, default_branch=default_branch)
-    except Exception as error:
-        raise _OperatorError(
-            f"cannot read landed facts for {epic_id}: {error}"
-        ) from error
-
     # FR-017: for every story this spec declares that the reader found no
     # landing for, print the exact PR title and the exact trailer line a rescue
     # must carry, ready to paste. The story list comes from the spec text already
@@ -256,15 +255,36 @@ def landed_command(args: argparse.Namespace) -> int:
         for requirement in requirements
         if requirement.kind is RequirementKind.STORY
     ]
+    no_fetch = getattr(args, "no_fetch", False)
+    try:
+        facts = landed_facts(
+            repo, epic_id, default_branch=default_branch, fetch=not no_fetch
+        )
+    except Exception as error:
+        _print_unconfirmed(
+            default_branch,
+            [story_key for story_key, _title in declared],
+            str(error),
+            as_json=getattr(args, "as_json", False),
+        )
+        raise _OperatorError(
+            f"landings on {default_branch} could not be read, so nothing is "
+            f"confirmed about {epic_id}",
+            code=EXIT_TRANSPORT,
+        ) from error
 
     if getattr(args, "as_json", False):
-        document: dict[str, Any] = {"default_branch": default_branch, "facts": {}}
+        document: dict[str, Any] = {
+            "default_branch": default_branch, "degraded": None, "facts": {},
+        }
         for story_key, fact in sorted(facts.items()):
             document["facts"][story_key] = asdict(fact)
         document["unlanded"] = [
             {
                 "story_key": story_key,
-                "pr_title": _rescue_pr_title(epic_id, story_key, title),
+                "pr_title": rescue_title(
+                    epic_id=epic_id, story_key=story_key, story_title=title
+                ),
                 "trailer": rescue_trailer(
                     epic_id=epic_id,
                     node_id=story_key.lower(),
@@ -276,7 +296,10 @@ def landed_command(args: argparse.Namespace) -> int:
         ]
         print(json.dumps(document, indent=2))
     else:
-        print(f"default branch: {default_branch}")
+        print(
+            f"default branch: {default_branch}"
+            + (" (read without fetching)" if no_fetch else "")
+        )
         for story_key, fact in sorted(facts.items()):
             line = f"{story_key} landed at {fact.commit[:12]} ({fact.kind.value})"
             if fact.external_completion:
@@ -287,24 +310,28 @@ def landed_command(args: argparse.Namespace) -> int:
                 continue
             print()
             print(f"{story_key} has no landing yet. To rescue it by hand, open a PR with:")
-            print(f"  title:   {_rescue_pr_title(epic_id, story_key, title)}")
-            print(
-                f"  trailer: {rescue_trailer(epic_id=epic_id, node_id=story_key.lower(), story_key=story_key)}"
-            )
+            for line in rescue_recipe(
+                epic_id=epic_id, story_key=story_key, story_title=title
+            ):
+                print(f"  {line}")
     return EXIT_OK
 
 
-def _rescue_pr_title(epic_id: str, story_key: str, story_title: str | None) -> str:
-    """The exact PR title a rescue of `story_key` must carry.
-
-    A rescue PR is opened by hand, so its title may be any prose; what makes it
-    attributable is the body trailer, not the title. The title printed is the one
-    the operator is expected to open — prose naming the story — so a rescue can
-    be read at a glance without the trailer doing the only work.
-    """
-    node_id = story_key.lower()
-    subject = story_title or story_key
-    return f"{epic_id}/{node_id}: {subject}"
+def _print_unconfirmed(
+    default_branch: str, story_keys: Sequence[str], reason: str, *, as_json: bool
+) -> None:
+    """What `spec landed` says when it could not read the landing branch."""
+    if as_json:
+        print(json.dumps({
+            "default_branch": default_branch,
+            "degraded": reason,
+            "facts": {},
+            "unconfirmed": list(story_keys),
+        }, indent=2))
+        return
+    print(f"landings on {default_branch} could not be read: {reason}")
+    for story_key in story_keys:
+        print(f"{story_key} unconfirmed")
 
 
 # --- derive: text in, artifact out, nothing on failure (US3-S4, SC-006) -------
@@ -395,21 +422,27 @@ def derive_command(args: argparse.Namespace) -> int:
     )
     tasks_text = _tasks_text(spec_dir)
     contention = declared_contention(target_repo, spec_text=spec_text)
+    inputs: dict[str, Any] = {
+        "epic_id": epic_id,
+        "feature": epic_id,
+        "specs_root": specs_root,
+        "target_repo": target_repo,
+        "tasks_text": tasks_text,
+        "slice_contention": contention.mode or "advise",
+    }
+    try:
+        # For a delta as well, and before its baseline: that compares this text's
+        # stories with the branch's, and a text that does not compile has none.
+        graph = derive_workgraph(spec_text, **inputs)
+    except DerivationError as error:
+        # The whole list, at the point the author can act on all of it at once.
+        raise _OperatorError(f"{spec_path}: {error}") from error
     if args.delta:
         # The caller wants the remainder graph. Build a baseline from default-branch
         # landed facts: every landed story pinned at its landing commit.
         baseline = _build_baseline(spec_text, spec_dir, epic_id)
         try:
-            result = derive_delta(
-                spec_text,
-                baseline=baseline,
-                epic_id=epic_id,
-                feature=epic_id,
-                specs_root=specs_root,
-                target_repo=target_repo,
-                tasks_text=tasks_text,
-                slice_contention=contention.mode or "advise",
-            )
+            result = derive_delta(spec_text, baseline=baseline, **inputs)
         except DerivationError as error:
             raise _OperatorError(f"{spec_path}: {error}") from error
 
@@ -422,20 +455,6 @@ def derive_command(args: argparse.Namespace) -> int:
 
         graph = result.graph
         _print_provenance(result)
-    else:
-        try:
-            graph = derive_workgraph(
-                spec_text,
-                epic_id=epic_id,
-                feature=epic_id,
-                specs_root=specs_root,
-                target_repo=target_repo,
-                tasks_text=tasks_text,
-                slice_contention=contention.mode or "advise",
-            )
-        except DerivationError as error:
-            # The whole list, at the point the author can act on all of it at once.
-            raise _OperatorError(f"{spec_path}: {error}") from error
 
     advice = []
     if contention.mode != "order" and tasks_text is not None:
@@ -534,6 +553,10 @@ def _build_baseline(
 
     Each fact carries the spec story's fingerprint as it stood at the landing
     commit, so drift is detected commit-to-current, not working-tree-to-current.
+    A text that changes a landed story in a way the landing branch does not hold is
+    refused here, before a delta is derived from it: `refuse_text_the_branch_lacks`,
+    which needs a text that compiles.
+
     The repo is the target clone of the epic (the place landings happen), which
     the CLI does not yet know at derive time; today we read it from the spec's
     sibling directory, the same convention the roadmap will use (US4).
@@ -560,6 +583,16 @@ def _build_baseline(
             "fingerprint": pinned,
             "kind": fact.kind.value,
         }
+    try:
+        refuse_text_the_branch_lacks(
+            repo,
+            epic_id,
+            spec_text,
+            {story_key: entry["fingerprint"] for story_key, entry in baseline.items()},
+            default_branch=default_branch,
+        )
+    except Exception as error:
+        raise _OperatorError(str(error)) from error
     return baseline
 
 

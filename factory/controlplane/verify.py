@@ -5,11 +5,13 @@ one subsystem, a frozen snapshot, and a pure `evaluate()` over that snapshot.
 Findings are rendered in the mergequeue `Finding(check, passed, detail)` grammar
 that FR-006 actually describes — never written to the findings ledger.
 
-The three "did not really run" cases are kept distinct:
+The four "did not really run" cases are kept distinct:
 - skipped-by-declaration: the operator set `memory = none` or left no OTLP endpoint;
 - deferred: escalation lifecycle verification belongs to 041, so today's probe
-  reports delivery only and says so;
-- not-answering: a dependency that failed within its timeout is a failed finding.
+  reports that the bot can see the chat, and says so;
+- not-answering: a dependency that failed within its timeout is a failed finding;
+- skipped-by-this-door: a caller left the probe un-run, reported as a warning
+  that names the command which runs it.
 
 All probe gathers are async coroutines so they can be driven from either sync CLI
 context (`verify_controlplane()`) or async test context (`verify_controlplane_async()`).
@@ -22,28 +24,48 @@ import os
 import shutil
 import subprocess
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Protocol
+from typing import Any, Awaitable, Callable, Mapping, Protocol
 
 import httpx
-from factory.config import EXAMPLE_ALIAS_PREFIXES, is_example_alias
+from factory.config import (
+    is_example_alias,
+    operator_registry_path,
+    registry_edit_instruction,
+)
 from factory.controlplane.config import ControlPlaneConfig
-from factory.controlplane.resolve import temporal_target_for
+from factory.controlplane.failure import describe_failure
+from factory.controlplane.resolve import (
+    ControlPlaneResolutionError,
+    llm_gateway_for,
+    temporal_target_for,
+)
+from factory.controlplane.serving_model import UNKNOWN_MODEL, ServingModelCheck
 from factory.discovery.llm_scanner import EndpointClassification
 from factory.mergequeue.gh import (
     FORGE_CAPABLE,
     ForgeCapability,
     inspect_forge_capability,
 )
-from factory.mergequeue.models import Finding
-from factory.usage.litellm_client import LiteLLMClient
+from factory.mergequeue.models import Finding, Severity
+from factory.usage.litellm_client import (
+    LiteLLMClient,
+    ModelDeployment,
+    redact_credential,
+)
 from factory.verify.sandbox_remedy import sandbox_remedy
 from factory.verify.toolchain import SystemTreeError, system_tree_argv
 
-#: What a Temporal value's source is called here. Nothing renders it: findings
-#: report the address, never where it came from.
+#: What a declared value's source is called here. The LLM finding renders it
+#: beside the gateway's address, because an exported variable outranks the file
+#: and the operator has to see which of the two was tested. The Temporal finding
+#: reports the address alone.
 _DECLARED_SOURCE = "the control-plane config"
+
+#: How long the key the LLM probe mints would outlive a failed revocation.
+_VERIFY_KEY_TTL = "5m"
 
 
 class ServiceNotAnswering(Exception):
@@ -78,13 +100,24 @@ class LLMSnapshot:
 
 @dataclass(frozen=True)
 class LLMAliasResult:
-    """One distinct alias probe outcome."""
+    """One distinct alias probe outcome.
+
+    `model` is what the gateway says the alias maps to, or `UNKNOWN_MODEL`; never
+    the alias, which would agree with itself whatever ran. `mismatch` and
+    `unconfirmed` are `ServingModel`'s.
+    """
 
     alias: str
     model: str | None
     completed: bool
     persona_names: tuple[str, ...]
     detail: str
+    mismatch: str | None = None
+    unconfirmed: str | None = None
+
+    @property
+    def passed(self) -> bool:
+        return self.completed and self.mismatch is None
 
 
 @dataclass(frozen=True)
@@ -99,7 +132,11 @@ class TemporalSnapshot:
 
 @dataclass(frozen=True)
 class MemorySnapshot:
-    """What the memory probe gathered: backend choice and reachability result."""
+    """What the memory probe gathered: backend choice and whether it lets us in.
+
+    `reachable` is "answered, and served us its data API" — a backend that is up
+    and refuses this factory's credential is not one it can use.
+    """
 
     backend: str
     reachable: bool
@@ -117,11 +154,17 @@ class TelemetrySnapshot:
 
 @dataclass(frozen=True)
 class EscalationSnapshot:
-    """What the escalation probe gathered: transport and delivery result."""
+    """What the escalation probe gathered: transport, delivery and proof.
+
+    `delivered` is whether this run sent a message that arrived. `proven` is
+    whether the channel answered everything this run asked of it, which on an
+    ordinary run asks for no message at all (D-127).
+    """
 
     adapter: str
     delivered: bool
     detail: str
+    proven: bool = False
 
 
 @dataclass(frozen=True)
@@ -159,20 +202,36 @@ def _load_personas_for_probe() -> dict[str, Any]:
 
 
 def _resolve_registry_path_for_probe() -> Path:
-    """Return the resolved registry path for LLM probe diagnostics."""
-    from factory.config import resolve_default_registry_path
-
-    return resolve_default_registry_path()
+    """The registry the LLM probe's diagnostics tell the operator to change."""
+    return operator_registry_path()
 
 
 def _llm_client_factory(config: ControlPlaneConfig.LLM) -> LiteLLMClient:
-    """Build the real LiteLLM admin client from the environment.
+    """Build the real LiteLLM admin client, under the one precedence (D-047).
 
-    `gateway` is the only mode that reaches here: the parser refuses every other
-    value before a probe is constructed (048-US2, D-048).
+    From the block the probe was handed, not `LiteLLMClient.from_env`: that
+    resolves the environment and then the *default* config path, so a probe
+    pointed at another file minted against a gateway that file never named.
+
+    Only `gateway` mode reaches here: `LLMProbe.gather` answers `direct`, which
+    has no gateway to administer, before it asks for a client.
     """
-    assert config.gateway is not None
-    return LiteLLMClient.from_env()
+    resolution = llm_gateway_for(config.gateway, source=_DECLARED_SOURCE)
+    return LiteLLMClient(
+        base_url=resolution.base_url,
+        master_key=resolution.credential.read(),
+        completion_timeout=config.timeout_s,
+    )
+
+
+#: Seconds to wait for a model server's own list. It is a small local read, and
+#: one that does not answer only leaves the serving model unconfirmed.
+_MODEL_SERVER_TIMEOUT_S = 5.0
+
+
+def _model_server_client_factory() -> httpx.AsyncClient:
+    """Build the client that asks a model server what it serves, credential-free."""
+    return httpx.AsyncClient(timeout=_MODEL_SERVER_TIMEOUT_S)
 
 
 async def _temporal_client_factory(config: ControlPlaneConfig.Temporal) -> Any:
@@ -278,7 +337,11 @@ def _bwrap_probe_argv() -> tuple[str, ...]:
 
     A minimal `--ro-bind / / true` passes on kernels where the production
     `--proc` mount is refused (findings §1, failure mode 14), so the probe
-    must mount a fresh proc, dev, tmpfs, and a read-only `/usr`. It also
+    must mount a fresh proc, dev, tmpfs, and a read-only `/usr`. The proc is
+    fresh only because of `--unshare-pid`: without a PID namespace of its own,
+    `--proc` binds the caller's `/proc`, which succeeds under a container's
+    masked one where both production launches (the agent's and the gates') are
+    refused — a host read as usable on which nothing could start. It also
     carries the same `/bin`, `/lib`, `/lib64`, `/sbin` mirroring the adapter
     uses (`factory.verify.toolchain.system_tree_argv`) so the probe fails on
     a host whose loader layout the real sandbox would not cover.
@@ -295,6 +358,8 @@ def _bwrap_probe_argv() -> tuple[str, ...]:
         "--proc", "/proc",
         "--dev", "/dev",
         "--tmpfs", "/tmp",
+        "--unshare-pid",
+        "--die-with-parent",
         "true",
     ])
     return tuple(argv)
@@ -426,20 +491,42 @@ class LLMProbe:
     name = "llm"
 
     async def gather(self, config: ControlPlaneConfig) -> LLMSnapshot:
-        # `gateway` is the only mode a parsed config can carry (048-US2).
-        gateway = config.llm.gateway
-        assert gateway is not None
-        base_url = gateway.base_url
-        api_key_env = gateway.master_key_env
-        api_key = os.environ.get(api_key_env)
-        timeout = config.llm.timeout_s
-
-        if not api_key:
+        # `direct` parses again since 055-US2 and carries no gateway block, so it
+        # is answered before anything below asks for one, and before the persona
+        # registry is read: there is nothing here to dial. An empty result set
+        # fails in `evaluate`, which is right — nothing was verified.
+        if config.llm.mode == "direct" and config.llm.direct is not None:
+            direct = config.llm.direct
             return LLMSnapshot(
                 aliases=(),
                 persona_by_alias={},
                 results=(),
-                detail=f"{api_key_env} is not set; no credential to complete a round trip",
+                detail=(
+                    f"llm.mode is `direct`, so there is no gateway to verify — key "
+                    f"management, model constraints and spend attribution are "
+                    f"unavailable in this mode; the config declares "
+                    f"{direct.base_url} and the credential in {direct.api_key_env}, "
+                    f"and nothing about them was checked: no request was sent"
+                ),
+            )
+
+        # Resolved once, and the same resolution `_llm_client_factory` builds
+        # from, so the gateway this finding names is the one that answered both
+        # the key-management calls and the completions.
+        gateway = llm_gateway_for(config.llm.gateway, source=_DECLARED_SOURCE)
+        where = f"{gateway.base_url} (from {gateway.base_url_source})"
+
+        try:
+            gateway.credential.read()
+        except ControlPlaneResolutionError:
+            return LLMSnapshot(
+                aliases=(),
+                persona_by_alias={},
+                results=(),
+                detail=(
+                    f"{gateway.master_key_env} is not set; "
+                    f"no credential to complete a round trip"
+                ),
             )
 
         alias_to_personas = gather_gateway_aliases(_load_personas_for_probe())
@@ -460,153 +547,99 @@ class LLMProbe:
                 results=(),
                 detail=(
                     f"persona registry has not been configured yet: "
-                    f"edit {registry_path} and replace the example/ placeholder aliases"
+                    f"{registry_edit_instruction(registry_path)} and replace the "
+                    f"example/ placeholder aliases"
                 ),
             )
 
         # --- key-management capability probe (US1) ----------------------------
         # Before burning alias completions, prove the gateway can actually
-        # dispatch: mint a short-TTL key, assert it is model-constrained, check
-        # that spend logs are readable, and revoke it.  The classification
-        # vocabulary is the scanner's own so the two do not drift.  Revocation
-        # runs in a `finally` so a key is never leaked on the failure path
-        # (FR-002).
-        key_probe_detail: str | None = None
-        key_probe_passed = False
-        minted_key: str | None = None
+        # dispatch: mint a short-TTL key, assert it is model-constrained and
+        # check that spend logs are readable. One client serves the key checks
+        # and the completions, and the one `finally` covers every use of it, so
+        # a key is never leaked on a failure path (FR-002) and nothing is asked
+        # of a client that is already closed.
+        minted: list[str] = []
+        results: list[LLMAliasResult] = []
+        deployments: dict[str, tuple[ModelDeployment, ...]] = {}
         client = _llm_client_factory(config.llm)
         try:
-            try:
-                minted_key = await client.issue_key(
-                    key_alias="ergane-install-verify-probe",
-                    models=list(alias_to_personas.keys()),
-                    ttl="5m",
-                )
-            except Exception as exc:
-                key_probe_detail = self._classify_key_failure(exc, base_url)
-            else:
-                try:
-                    info = await client.get_key_info(minted_key)
-                except Exception as exc:
-                    key_probe_detail = (
-                        f"gateway minted a key but /key/info could not confirm its "
-                        f"properties at {base_url}: {type(exc).__name__}: {exc}"
-                    )
-                else:
-                    constrained = self._key_is_model_constrained(
-                        info, set(alias_to_personas)
-                    )
-                    if not constrained:
-                        key_probe_detail = (
-                            f"gateway minted a key for the probe but it is not "
-                            f"model-constrained; the factory relies on per-attempt "
-                            f"model constraints to bind personas to models"
+            refusal = await self._key_management_refusal(
+                client, set(alias_to_personas), where, minted
+            )
+            if refusal is None:
+                for alias in sorted(alias_to_personas):
+                    results.append(
+                        await self._probe_one_alias(
+                            client,
+                            alias,
+                            alias_to_personas[alias],
+                            where=where,
+                            timeout=config.llm.timeout_s,
                         )
-                    else:
-                        # Spend-log reads are part of attribution; a gateway that
-                        # cannot report usage cannot support the factory's spend
-                        # tracking (constitution V).
-                        try:
-                            from datetime import datetime, timezone
-
-                            await client.fetch_spend_log_rows(
-                                minted_key,
-                                issued_at=datetime.now(timezone.utc).isoformat(),
-                            )
-                        except Exception as exc:
-                            key_probe_detail = (
-                                f"gateway minted a model-constrained key but "
-                                f"/spend/logs/v2 did not answer at {base_url}: "
-                                f"{type(exc).__name__}: {exc}"
-                            )
-                        else:
-                            key_probe_detail = (
-                                f"gateway minted, constrained and revoked a "
-                                f"short-TTL verify key; spend logs answered"
-                            )
-                            key_probe_passed = True
-        finally:
-            if minted_key is not None:
+                    )
                 try:
-                    await client.revoke_key_by_tokens([minted_key])
+                    deployments = await client.model_deployments()
                 except Exception:
+                    # Not every gateway has the endpoint. Each alias is then
+                    # reported as unconfirmed, which is what is known.
                     pass
+        finally:
+            revoked = True
+            for key in minted:
+                try:
+                    await client.revoke_key_by_tokens([key])
+                except Exception:
+                    revoked = False
             try:
                 await client.aclose()
             except Exception:
                 pass
 
-        if not key_probe_passed:
+        if refusal is not None:
             return LLMSnapshot(
                 aliases=tuple(sorted(alias_to_personas)),
                 persona_by_alias={a: tuple(sorted(p)) for a, p in alias_to_personas.items()},
                 results=(),
-                detail=key_probe_detail or f"LLM gateway key-management probe failed at {base_url}",
+                detail=refusal,
             )
 
-        # --- per-alias completion probe (054/US3) -----------------------------
-        async def _probe_one_alias(alias: str, persona_names: set[str]) -> LLMAliasResult:
-            """POST a 1-token completion for one alias and return the result."""
-            request = {
-                "model": alias,
-                "messages": [{"role": "user", "content": "ping"}],
-                "max_tokens": 1,
-            }
-            try:
-                if hasattr(client, "chat_completion"):
-                    response_data = await client.chat_completion(request)
-                    completed = bool(response_data.get("choices"))
-                else:
-                    async with httpx.AsyncClient(
-                        base_url=base_url.rstrip("/"),
-                        headers={"Authorization": f"Bearer {api_key}"},
-                        timeout=timeout,
-                    ) as http_client:
-                        response = await http_client.post("/chat/completions", json=request)
-                        response.raise_for_status()
-                        data = response.json()
-                        completed = bool(data.get("choices"))
-                detail = (
-                    f"completed a 1-token completion for alias `{alias}`"
-                    f" (personas: {', '.join(sorted(persona_names))})"
-                )
-            except httpx.TimeoutException:
-                completed = False
-                detail = (
-                    f"timed out after {timeout}s waiting for LLM completion "
-                    f"for alias `{alias}` at {base_url}"
-                )
-            except Exception as exc:
-                completed = False
-                detail = (
-                    f"LLM completion failed for alias `{alias}` at {base_url}: "
-                    f"{type(exc).__name__}: {exc}"
-                )
-            return LLMAliasResult(
-                alias=alias,
-                model=alias,
-                completed=completed,
-                persona_names=tuple(sorted(persona_names)),
-                detail=detail,
-            )
+        async with _model_server_client_factory() as model_servers:
+            check = ServingModelCheck(model_servers, gateway.base_url)
+            results = [
+                await self._with_serving_model(check, result, deployments)
+                for result in results
+            ]
 
-        results: list[LLMAliasResult] = []
-        for alias in sorted(alias_to_personas):
-            results.append(await _probe_one_alias(alias, alias_to_personas[alias]))
+        # Written after the revocation it describes.
+        key_probe_detail = (
+            f"gateway {where} minted, constrained and revoked a short-TTL verify "
+            f"key; spend logs answered"
+            if revoked
+            else f"gateway {where} minted and constrained a short-TTL verify key but "
+            f"did not revoke it, so it lasts until its {_VERIFY_KEY_TTL} expiry; "
+            f"spend logs answered"
+        )
 
-        passed_aliases = {r.alias for r in results if r.completed}
-        failed_results = [r for r in results if not r.completed]
+        passed_aliases = {r.alias for r in results if r.passed}
+        failed_results = [r for r in results if not r.passed]
         all_passed = not failed_results
 
         if all_passed:
             detail = (
                 f"completed 1-token completions for {len(results)} distinct alias"
                 f"{'es' if len(results) != 1 else ''}: "
-                + ", ".join(f"`{r.alias}`" for r in results)
+                + ", ".join(
+                    f"`{r.alias}`"
+                    if r.model == UNKNOWN_MODEL
+                    else f"`{r.alias}` (maps to `{r.model}`)"
+                    for r in results
+                )
             )
         else:
             failed = ", ".join(
-                f"`{r.alias}` (personas: {', '.join(r.persona_names)}): {r.detail}"
+                f"`{r.alias}` (personas: {', '.join(r.persona_names)}): "
+                f"{r.mismatch if r.completed else r.detail}"
                 for r in failed_results
             )
             detail = (
@@ -618,11 +651,143 @@ class LLMProbe:
             aliases=tuple(r.alias for r in results),
             persona_by_alias={r.alias: r.persona_names for r in results},
             results=tuple(results),
-            detail=f"{key_probe_detail}; {detail}" if key_probe_detail else detail,
+            detail=f"{key_probe_detail}; {detail}{self._unconfirmed_clause(results)}",
         )
 
     @staticmethod
-    def _classify_key_failure(exc: Exception, base_url: str) -> str:
+    async def _with_serving_model(
+        check: ServingModelCheck,
+        result: LLMAliasResult,
+        deployments: Mapping[str, tuple[ModelDeployment, ...]],
+    ) -> LLMAliasResult:
+        """`result`, with what stands behind its alias.
+
+        An alias that completed nothing has a failure of its own to report, and
+        is not judged on top of it.
+        """
+        if not result.completed:
+            return result
+        serving = await check.judge(result.alias, deployments.get(result.alias, ()))
+        return replace(
+            result,
+            model=serving.mapped,
+            mismatch=serving.mismatch,
+            unconfirmed=serving.unconfirmed,
+        )
+
+    @staticmethod
+    def _unconfirmed_clause(results: list[LLMAliasResult]) -> str:
+        """Which aliases' models were not compared, grouped by why."""
+        by_reason: dict[str, list[str]] = {}
+        for result in results:
+            if result.unconfirmed is not None:
+                by_reason.setdefault(result.unconfirmed, []).append(f"`{result.alias}`")
+        return "".join(
+            f"; serving model not confirmed for {', '.join(aliases)}: {reason}"
+            for reason, aliases in by_reason.items()
+        )
+
+    async def _key_management_refusal(
+        self,
+        client: LiteLLMClient,
+        aliases: set[str],
+        where: str,
+        minted: list[str],
+    ) -> str | None:
+        """Why the gateway cannot dispatch, or `None` when it can.
+
+        The key goes into `minted` the moment it exists, so the caller revokes it
+        whichever of the later checks refuses.
+        """
+        try:
+            key = await client.issue_key(
+                key_alias="ergane-install-verify-probe",
+                models=list(aliases),
+                ttl=_VERIFY_KEY_TTL,
+            )
+        except Exception as exc:
+            return self._classify_key_failure(exc, where)
+        minted.append(key)
+
+        try:
+            info = await client.get_key_info(key)
+        except Exception as exc:
+            return (
+                f"gateway minted a key but /key/info could not confirm its "
+                f"properties at {where}: {describe_failure(exc)}"
+            )
+        if not self._key_is_model_constrained(info, aliases):
+            return (
+                "gateway minted a key for the probe but it is not "
+                "model-constrained; the factory relies on per-attempt "
+                "model constraints to bind personas to models"
+            )
+
+        # Spend-log reads are part of attribution; a gateway that cannot report
+        # usage cannot support the factory's spend tracking (constitution V).
+        try:
+            await client.fetch_spend_log_rows(
+                key, issued_at=datetime.now(timezone.utc).isoformat()
+            )
+        except Exception as exc:
+            return (
+                f"gateway minted a model-constrained key but /spend/logs/v2 did "
+                f"not answer at {where}: {describe_failure(exc)}"
+            )
+        return None
+
+    @staticmethod
+    async def _probe_one_alias(
+        client: LiteLLMClient,
+        alias: str,
+        persona_names: set[str],
+        *,
+        where: str,
+        timeout: int,
+    ) -> LLMAliasResult:
+        """Complete one token on one alias and say how that went (054/US3)."""
+        completed = False
+        try:
+            response = await client.chat_completion(
+                {
+                    "model": alias,
+                    "messages": [{"role": "user", "content": "ping"}],
+                    "max_tokens": 1,
+                }
+            )
+            completed = bool(response.get("choices"))
+            detail = (
+                f"completed a 1-token completion for alias `{alias}`"
+                f" (personas: {', '.join(sorted(persona_names))})"
+                if completed
+                else f"alias `{alias}` answered at {where} but returned no choices"
+            )
+        except Exception as exc:
+            # The client raises `LiteLLMError` for every failure and keeps
+            # httpx's own exception behind it, so a timeout is recognised there.
+            # A refusal already carries the gateway's own message.
+            if isinstance(exc, httpx.TimeoutException) or isinstance(
+                exc.__cause__, httpx.TimeoutException
+            ):
+                detail = (
+                    f"timed out after {timeout}s waiting for LLM completion "
+                    f"for alias `{alias}` at {where}"
+                )
+            else:
+                detail = (
+                    f"LLM completion failed for alias `{alias}` at {where}: "
+                    f"{describe_failure(exc)}"
+                )
+        return LLMAliasResult(
+            alias=alias,
+            model=UNKNOWN_MODEL,
+            completed=completed,
+            persona_names=tuple(sorted(persona_names)),
+            detail=detail,
+        )
+
+    @staticmethod
+    def _classify_key_failure(exc: Exception, where: str) -> str:
         """Map a key-management failure to the same vocabulary the scanner uses.
 
         A config-only LiteLLM proxy (no `DATABASE_URL`) answers completions and
@@ -634,12 +799,12 @@ class LLMProbe:
             classification = EndpointClassification.INFERENCE_ONLY
             return (
                 f"LLM gateway is {classification.value}: key-management API "
-                f"(/key/generate) does not answer at {base_url}; "
+                f"(/key/generate) does not answer at {where}; "
                 f"the usual cause is a LiteLLM proxy started without DATABASE_URL"
             )
         return (
-            f"LLM gateway key-management API failed at {base_url}: "
-            f"{type(exc).__name__}: {exc}"
+            f"LLM gateway key-management API failed at {where}: "
+            f"{describe_failure(exc)}"
         )
 
     @staticmethod
@@ -662,7 +827,7 @@ class LLMProbe:
     def evaluate(self, snapshot: LLMSnapshot) -> Finding:
         # An empty result set means no aliases were probed (no credential, or an
         # unconfigured example registry).  That is a failure, not a vacuous pass.
-        passed = bool(snapshot.results) and all(r.completed for r in snapshot.results)
+        passed = bool(snapshot.results) and all(r.passed for r in snapshot.results)
         return Finding(
             check="llm",
             passed=passed,
@@ -758,14 +923,14 @@ class TemporalProbe:
                 address=address,
                 namespace=namespace,
                 namespace_exists=False,
-                detail=f"Temporal at {address} could not confirm namespace `{namespace}`: {type(exc).__name__}: {exc}{whose}",
+                detail=f"Temporal at {address} could not confirm namespace `{namespace}`: {describe_failure(exc)}{whose}",
             )
         except Exception as exc:
             return TemporalSnapshot(
                 address=address,
                 namespace=namespace,
                 namespace_exists=False,
-                detail=f"Temporal at {address} did not answer: {type(exc).__name__}: {exc}{whose}",
+                detail=f"Temporal at {address} did not answer: {describe_failure(exc)}{whose}",
             )
 
         return TemporalSnapshot(
@@ -783,8 +948,19 @@ class TemporalProbe:
         )
 
 
+#: The cheapest authenticated read on the data API: a list, which writes nothing.
+_HINDSIGHT_BANKS_PATH = "/v1/default/banks"
+
+
 class MemoryProbe:
-    """Reaches the configured memory backend, or reports skipped if `none`."""
+    """Reads the configured memory backend, or reports skipped if `none`.
+
+    `/health` answers anyone, so a check that stopped there passed for a backend
+    that refused every request this factory would go on to make. The second call
+    is an authenticated read with the credential the memory adapter sends. It
+    proves access and not a write: a readiness check leaves no test memory
+    behind, and its finding claims only what it did.
+    """
 
     name = "memory"
 
@@ -809,10 +985,12 @@ class MemoryProbe:
                 client = _memory_client_factory(config.memory)
                 response = await client.get("/health")
                 response.raise_for_status()
+                refusal = await self._data_access_refusal(client, config.memory)
                 return MemorySnapshot(
                     backend="hindsight",
-                    reachable=True,
-                    detail=f"reached hindsight memory backend at {url}",
+                    reachable=refusal is None,
+                    detail=refusal
+                    or f"reached hindsight memory backend at {url} and read its bank list",
                 )
             except httpx.TimeoutException:
                 return MemorySnapshot(
@@ -824,7 +1002,10 @@ class MemoryProbe:
                 return MemorySnapshot(
                     backend="hindsight",
                     reachable=False,
-                    detail=f"could not reach hindsight at {url}: {type(exc).__name__}: {exc}",
+                    detail=redact_credential(
+                        f"could not reach hindsight at {url}: {describe_failure(exc)}",
+                        os.environ.get(config.memory.api_key_env or ""),
+                    ),
                 )
             finally:
                 if client is not None:
@@ -835,6 +1016,41 @@ class MemoryProbe:
             reachable=False,
             detail=f"memory backend `{config.memory.backend}` has no gather implementation",
         )
+
+    @staticmethod
+    async def _data_access_refusal(
+        client: httpx.AsyncClient, memory: ControlPlaneConfig.Memory
+    ) -> str | None:
+        """Why the backend will not serve this factory, or `None` when it does.
+
+        Decided on the HTTP status alone: what a bank list looks like is the
+        adapter's contract with the service, checked where it is used.
+        """
+        headers: dict[str, str] = {}
+        if memory.api_key_env:
+            # Said here because the adapter cannot say it: with the variable
+            # unset it sends no header and the refusal arrives from the server.
+            token = os.environ.get(memory.api_key_env)
+            if not token:
+                return (
+                    f"hindsight answers at {memory.url}, but memory.api_key_env "
+                    f"names {memory.api_key_env}, which is not set"
+                )
+            headers["Authorization"] = f"Bearer {token}"
+
+        response = await client.get(_HINDSIGHT_BANKS_PATH, headers=headers)
+        if response.status_code in (401, 403):
+            return (
+                f"hindsight answers at {memory.url} but refuses data access "
+                f"({response.status_code}); set memory.api_key_env to a variable "
+                f"holding its API key"
+            )
+        if not response.is_success:
+            return (
+                f"hindsight answers at {memory.url} but its data API returned "
+                f"{response.status_code} for {_HINDSIGHT_BANKS_PATH}"
+            )
+        return None
 
     def evaluate(self, snapshot: MemorySnapshot) -> Finding:
         if snapshot.backend == "none":
@@ -906,7 +1122,7 @@ class TelemetryProbe:
             return TelemetrySnapshot(
                 mode="otlp",
                 exported=False,
-                detail=f"could not export to OTLP endpoint {endpoint}: {type(exc).__name__}: {exc}",
+                detail=f"could not export to OTLP endpoint {endpoint}: {describe_failure(exc)}",
             )
         finally:
             if client is not None:
@@ -922,14 +1138,59 @@ class TelemetryProbe:
         )
 
 
+#: Where the Bot API lives, for a report that could not reach it.
+_TELEGRAM_HOST = "api.telegram.org"
+#: Calls made before an unreachable Telegram fails the check, and the seconds
+#: between them.
+_TELEGRAM_CONNECT_ATTEMPTS = 3
+_TELEGRAM_RETRY_PAUSE_S = 1.0
+
+
+async def _call_telegram(call: Callable[[], Awaitable[Any]]) -> Any:
+    """Make one Bot API call, again if its connection never opened.
+
+    Only `httpx.ConnectError`: no connection means no request, so nothing can
+    happen twice. Any later failure — a read that broke, a server that hung up —
+    may have come after Telegram accepted a message, and repeating that would
+    page twice. A connect *timeout* is left alone for another reason: it already
+    waited the whole `escalation.timeout_s` this probe is bounded by.
+    """
+    for attempt in range(1, _TELEGRAM_CONNECT_ATTEMPTS + 1):
+        try:
+            return await call()
+        except Exception as exc:
+            if not isinstance(exc.__cause__, httpx.ConnectError):
+                raise
+            if attempt == _TELEGRAM_CONNECT_ATTEMPTS:
+                raise ServiceNotAnswering(
+                    "telegram",
+                    reason=(
+                        f"no connection to {_TELEGRAM_HOST} in {attempt} attempts "
+                        f"({describe_failure(exc)}); a network failure that may be "
+                        f"transient, so re-run `ergane install --verify`"
+                    ),
+                ) from exc
+        await asyncio.sleep(_TELEGRAM_RETRY_PAUSE_S)
+
+
 class EscalationProbe:
-    """Delivers a test message through the configured Telegram transport.
+    """Proves the bot token and the chat id, and pages nobody unless asked to.
+
+    `getMe` answers only for a good token and `getChat` only for a chat that bot
+    can see, so both facts are read without a delivery. The probe used to send a
+    message to establish them, on every run of a battery that an operator runs
+    again and again while fixing something else, over the one channel the factory
+    pages on (D-127). `send_test_message` is the explicit request; it proves the
+    one thing the reads cannot, that the bot may post there.
 
     Lifecycle verification (deliver and watch the timer expire) belongs to 041;
-    this probe reports delivery and explicitly defers lifecycle proof.
+    this probe explicitly defers it.
     """
 
     name = "escalation"
+
+    def __init__(self, *, send_test_message: bool = False) -> None:
+        self._send_test_message = send_test_message
 
     async def gather(self, config: ControlPlaneConfig) -> EscalationSnapshot:
         if config.escalation.adapter == "none":
@@ -960,35 +1221,60 @@ class EscalationProbe:
                 detail=f"{chat_id_env if not chat_id else bot_token_env} is not set; cannot deliver a test escalation",
             )
 
+        # What the failure means if the next call raises. Each names the variable
+        # to change: a bad token and a bad chat id read alike in the transport's
+        # own words.
+        failed = f"telegram did not identify a bot from {bot_token_env}"
         try:
             bot = _telegram_bot_factory(config.escalation, timeout_s=config.escalation.timeout_s)
-            message = await bot.send_message(
-                chat_id=chat_id,
-                text="ergane install --verify test message",
-            )
-            return EscalationSnapshot(
-                adapter="telegram",
-                delivered=True,
-                detail=(
-                    f"delivered a test message through telegram (message_id={message.message_id}); "
-                    "lifecycle verification (deliver + expire) is deferred to epic 041"
-                ),
-            )
+            me = await _call_telegram(bot.get_me)
+            failed = f"telegram bot @{me.username} cannot see the chat in {chat_id_env}"
+            await _call_telegram(lambda: bot.get_chat(chat_id))
+            proof = f"telegram bot @{me.username} can see the configured chat"
+            if self._send_test_message:
+                failed = "could not deliver telegram test message"
+                message = await _call_telegram(
+                    lambda: bot.send_message(
+                        chat_id=chat_id,
+                        text="ergane install --verify test message",
+                    )
+                )
+                sent = f"delivered a test message (message_id={message.message_id})"
+            else:
+                sent = (
+                    "no test message was sent (`ergane install --verify "
+                    "--send-test-message` sends one)"
+                )
         except Exception as exc:
+            # A service that did not answer has said nothing about the token or
+            # the chat, so its own sentence stands without `failed` before it.
+            reason = (
+                str(exc)
+                if isinstance(exc, ServiceNotAnswering)
+                else f"{failed}: {describe_failure(exc)}"
+            )
             return EscalationSnapshot(
                 adapter="telegram",
                 delivered=False,
-                detail=f"could not deliver telegram test message: {type(exc).__name__}: {exc}",
+                # The token is part of every URL the transport builds.
+                detail=redact_credential(reason, bot_token),
             )
+        return EscalationSnapshot(
+            adapter="telegram",
+            delivered=self._send_test_message,
+            detail=(
+                f"{proof}; {sent}; lifecycle verification (deliver + expire) is "
+                f"deferred to epic 041"
+            ),
+            proven=True,
+        )
 
     def evaluate(self, snapshot: EscalationSnapshot) -> Finding:
         if snapshot.adapter == "none":
             return Finding(check="escalation", passed=True, detail=snapshot.detail)
-        passed = snapshot.delivered
-        detail = snapshot.detail
-        if passed and "deferred" not in detail.lower():
-            detail += "; lifecycle verification is deferred to epic 041"
-        return Finding(check="escalation", passed=passed, detail=detail)
+        return Finding(
+            check="escalation", passed=snapshot.proven, detail=snapshot.detail
+        )
 
 
 class HostProbe:
@@ -1045,7 +1331,13 @@ class HostProbe:
         else:
             lines: list[str] = []
             for item in failed:
-                state = "absent" if not item.present else "present but unauthenticated"
+                if not item.present:
+                    state = "absent"
+                elif item.name == "bwrap":
+                    # Nothing to log in to: the binary is here and will not run.
+                    state = "present but cannot start a sandbox"
+                else:
+                    state = "present but unauthenticated"
                 lines.append(
                     f"{item.name} is {state} — needed for {item.purpose}; remedy: {item.detail}"
                 )
@@ -1195,13 +1487,44 @@ REGISTRY: list[Probe] = [
 # --- public entries -----------------------------------------------------------
 
 
-async def verify_controlplane_async(config_path: str | None = None) -> tuple[list[Finding], int]:
-    """Async entry: run every probe and return findings plus an exit code."""
+async def verify_controlplane_async(
+    config_path: str | None = None,
+    *,
+    skip: frozenset[str] = frozenset(),
+    send_test_message: bool = False,
+) -> tuple[list[Finding], int]:
+    """Async entry: run every probe and return findings plus an exit code.
+
+    `skip` names probes this door leaves un-run (D-127). Each still yields a
+    finding, a warning naming the command that does run it: a report that left
+    one out in silence would read as complete. A name no probe has is a refusal,
+    or a renamed probe would quietly start running again.
+
+    `send_test_message` makes the escalation probe deliver one real message. It
+    is off for every caller but `ergane install --verify --send-test-message`
+    (D-127).
+    """
     from factory.controlplane.config import load_controlplane_config
+
+    unknown = skip - {probe.name for probe in REGISTRY}
+    if unknown:
+        raise ValueError(f"no control-plane probe is named {', '.join(sorted(unknown))}")
 
     config = load_controlplane_config(config_path)
     findings: list[Finding] = []
     for probe in REGISTRY:
+        if probe.name in skip:
+            findings.append(
+                Finding(
+                    check=probe.name,
+                    passed=False,
+                    detail="not probed here; `ergane install --verify` proves it",
+                    severity=Severity.WARNING,
+                )
+            )
+            continue
+        if send_test_message and isinstance(probe, EscalationProbe):
+            probe = EscalationProbe(send_test_message=True)
         try:
             snapshot = await probe.gather(config)
         except ServiceNotAnswering as exc:
@@ -1212,25 +1535,30 @@ async def verify_controlplane_async(config_path: str | None = None) -> tuple[lis
                 Finding(
                     check=probe.name,
                     passed=False,
-                    detail=f"probe failed unexpectedly: {type(exc).__name__}: {exc}",
+                    detail=f"probe failed unexpectedly: {describe_failure(exc)}",
                 )
             )
             continue
         findings.append(probe.evaluate(snapshot))
 
-    exit_code = 0 if all(f.passed for f in findings) else 1
+    exit_code = 1 if any(f.blocking for f in findings) else 0
     return findings, exit_code
 
 
-def verify_controlplane(config_path: str | None = None) -> tuple[list[Finding], int]:
+def verify_controlplane(
+    config_path: str | None = None,
+    *,
+    skip: frozenset[str] = frozenset(),
+    send_test_message: bool = False,
+) -> tuple[list[Finding], int]:
     """Sync entry for the CLI: run every probe in a fresh event loop."""
-    return asyncio.run(verify_controlplane_async(config_path))
+    return asyncio.run(
+        verify_controlplane_async(
+            config_path, skip=skip, send_test_message=send_test_message
+        )
+    )
 
 
 def render_findings(findings: list[Finding]) -> str:
     """Render findings as a concise report for the operator."""
-    lines: list[str] = []
-    for finding in findings:
-        status = "PASS" if finding.passed else "FAIL"
-        lines.append(f"[{status}] {finding.check}: {finding.detail}")
-    return "\n".join(lines)
+    return "\n".join(f"[{f.mark}] {f.check}: {f.detail}" for f in findings)

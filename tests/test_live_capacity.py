@@ -41,7 +41,7 @@ import pytest
 from temporalio import workflow
 from temporalio.api.workflowservice.v1 import DescribeNamespaceRequest
 from temporalio.client import Client
-from temporalio.service import RPCError
+from temporalio.service import RPCError, RPCStatusCode
 from temporalio.testing import ActivityEnvironment
 from temporalio.worker import UnsandboxedWorkflowRunner, Worker
 
@@ -544,7 +544,10 @@ async def test_capacity_read_fails_under_shipped_uppercase_spelling(
     roadmap_activities._open_epics_provider = _reverted_read
     try:
         env = ActivityEnvironment(client=client)
-        with pytest.raises(RPCError, match=r"invalid ExecutionStatus value 'RUNNING'"):
+        with pytest.raises(RPCError) as refused:
             await env.run(roadmap_activities.count_open_epics, None)
+        # The server's documented code for a query it will not run, not the
+        # sentence it words that refusal with (D-098).
+        assert refused.value.status is RPCStatusCode.INVALID_ARGUMENT
     finally:
         roadmap_activities._open_epics_provider = original_provider

@@ -22,14 +22,15 @@ from __future__ import annotations
 
 import hashlib
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from typing import Mapping, Sequence
 
 import yaml
 
-from factory.verify.criteria import HEADER_RE, mask_fences, parse_spec, section_end
+from factory.verify.criteria import CriteriaParseError, HEADER_RE, mask_fences
+from factory.verify.criteria import parse_spec, section_end
 from factory.verify.models import RequirementKind
 from factory.workgraph.worktree import WorktreeError, _git, _has_remote
 
@@ -50,11 +51,10 @@ _HISTORICAL_LANDING_RE = re.compile(
 )
 
 #: The rescue trailer grammar: a line in the commit BODY naming epic, node and
-#: story. The operator writes it into a hand-opened pull request's body; the
-#: forge carries it into the squash commit body, exactly like the subject. It is
-#: the third accepted grammar (107 FR-015). The `node_id` is the story key
-#: lowercased, matching the deriver's minting invariant; the story part is named
-#: explicitly so the grammar never has to guess.
+#: story, the third accepted grammar (107 FR-015). It belongs in a commit message
+#: on the branch: under `squash_merge_commit_message: COMMIT_MESSAGES` the pull
+#: request's description never reaches git. The `node_id` is the story key
+#: lowercased, matching the deriver's minting invariant.
 #:
 #: The render end is `rescue_trailer` below; a change to either must change both,
 #: on the same contract D-034 states for `_LANDING_RE` and `messages.pr_title`.
@@ -83,7 +83,7 @@ _LOG_RECORD_SEP = "\x00"
 
 class LandedKind(StrEnum):
     """Provenance of a landing fact: observed by queue grammar, attested by spec,
-    historical git merge, or rescued by a hand-opened PR carrying the body trailer."""
+    historical git merge, or rescued: landed by hand, under a trailer or a title."""
 
     OBSERVED = "observed"
     ATTESTED = "attested"
@@ -149,12 +149,23 @@ def landed_facts(
     passes `fetch=False` and says on its own output that the answer was read
     without fetching — the staleness is then the operator's to see rather than
     the command's to hide.
+
+    A shallow clone raises `IncompleteHistoryError` rather than answering, and a
+    branch that does not hold the spec raises `SpecNotOnLandingBranch`. Neither
+    waits: this is also called once per landed spec per roadmap pass.
     """
     repo_path = Path(repo)
     epic_id = spec_dir
 
     # Ensure we read the freshest reachable default-branch head.
     head = _resolve_default_head(repo_path, default_branch, fetch=fetch)
+
+    # Asked after the fetch and before the scan, and raised from here rather than
+    # from `_attesting_commit`, whose own `except` reads a failed parent lookup
+    # as "this is the root commit".
+    incomplete = incomplete_history(repo_path)
+    if incomplete is not None:
+        raise IncompleteHistoryError(incomplete)
 
     # One batch scan over the default branch's history, newest first.
     # Two grammars are matched in the same pass: the queue's attribution subject
@@ -163,7 +174,18 @@ def landed_facts(
     # wins over an older historical merge for the same story.  If the loop order
     # ever changes, that precedence rule (FR-007) must be preserved explicitly.
     observed: dict[str, LandedFact] = {}
-    valid_story_keys = set(_story_keys(_spec_requirements_at(repo_path, head, spec_dir)))
+    # Kept apart until the scan ends: a hand-typed title fills a story no other
+    # grammar found, and never displaces one that did. Otherwise a follow-up
+    # titled like the story would move the commit its fingerprint is pinned at.
+    hand_typed: dict[str, LandedFact] = {}
+    spec_text = _spec_text_at(repo_path, head, spec_dir)
+    if spec_text is None:
+        raise SpecNotOnLandingBranch(
+            f"spec {spec_dir} is not on {default_branch} at {head[:12]}: either the "
+            "branch has not caught up, or the spec was never pushed to it"
+        )
+    story_keys = _story_keys(_requirements(spec_text))
+    valid_story_keys = set(story_keys)
     for commit, subject, body in _git_log_subjects(repo_path, head):
         # Precedence (107 FR-015, plan R11): a commit that matches a subject
         # grammar AND carries the rescue trailer is recorded by the SUBJECT
@@ -198,6 +220,21 @@ def landed_facts(
                 )
             continue
 
+        typed = _HAND_TYPED_LANDING_RE.match(subject)
+        if typed is not None and typed.group("epic_id") == epic_id:
+            story_key = typed.group("story_key")
+            if (
+                typed.group("node_id") == story_key.lower()
+                and story_key in valid_story_keys
+                and story_key not in hand_typed
+            ):
+                hand_typed[story_key] = LandedFact(
+                    story_key=story_key,
+                    commit=commit,
+                    kind=LandedKind.RESCUED,
+                )
+            # No `continue`: the same commit may carry the trailer as well.
+
         # Rescue grammar: a trailer in the body naming epic, node and story.
         # It must refuse an epic or story the spec does not declare, exactly as
         # an unrecognised subject is refused — a rescue may never mark an unbuilt
@@ -222,9 +259,12 @@ def landed_facts(
                 )
             continue
 
+    for story_key, fact in hand_typed.items():
+        observed.setdefault(story_key, fact)
+
     # Attestation fallback is per story, not per spec: gap-fill only stories that
-    # did not have a reachable attributed or historical commit. The attesting commit is the one
-    # that introduced the frontmatter `state: landed`.
+    # did not have a reachable attributed, historical or rescued commit. The
+    # attesting commit is the one that introduced the frontmatter `state: landed`.
     frontmatter = _frontmatter_at(repo_path, head, spec_dir)
     if frontmatter.get("state") == "landed":
         attesting = _attesting_commit(repo_path, head, spec_dir)
@@ -238,8 +278,7 @@ def landed_facts(
         else:
             external_completion = None
         if attesting is not None:
-            requirements = _spec_requirements_at(repo_path, head, spec_dir)
-            for story_key in _story_keys(requirements):
+            for story_key in story_keys:
                 if story_key not in observed:
                     story_external = external_completion
                     if isinstance(external_completion, list):
@@ -252,6 +291,51 @@ def landed_facts(
                     )
 
     return observed
+
+
+class IncompleteHistoryError(WorktreeError):
+    """This clone's history stops partway, so it cannot say what has landed.
+
+    In a shallow clone the boundary commit has no visible parent, which reads
+    exactly like a repository's first commit: every attested story would be
+    credited to the boundary, and every landing behind it would be missing.
+    Either answer is a wrong baseline for whoever derives from it, so the read
+    refuses, and the message carries the remedy.
+    """
+
+
+class SpecNotOnLandingBranch(WorktreeError):
+    """The landing branch, as it reads right now, does not hold this spec.
+
+    Said in those words because git's own ("exists on disk, but not in <sha>")
+    reads as a corrupt spec, and the spec is fine: either the branch was read a
+    moment too early, or nobody pushed the spec to it. It is a refusal rather
+    than an empty answer because the second case must not dispatch, and it is a
+    type because one caller can do better than report it: the roadmap reads
+    again (see `roadmap_activities._baseline_once_the_spec_arrives`).
+    """
+
+
+class SpecTextNotOnLandingBranch(SpecNotOnLandingBranch):
+    """The landing branch holds this spec, and not this text of a landed story.
+
+    The same two causes and the same remedy as its parent, so it is one: the
+    branch was read too early, or this copy of the spec is not the branch's.
+    """
+
+
+def incomplete_history(repo: str | Path) -> str | None:
+    """Why this clone cannot answer what landed, or None when it can.
+
+    True of any shallow clone, one deep enough to hold every landing included:
+    from inside it nothing says that it is deep enough.
+    """
+    if _git(Path(repo), "rev-parse", "--is-shallow-repository").strip() != "true":
+        return None
+    return (
+        f"{repo} is a shallow clone, so its landing history is incomplete and "
+        "cannot say which stories have landed; run `git fetch --unshallow` in it"
+    )
 
 
 def _resolve_default_head(repo: Path, default_branch: str, *, fetch: bool = True) -> str:
@@ -338,7 +422,7 @@ def _rescue_trailer_match(body: str):
 
 def _frontmatter_at(repo: Path, rev: str, spec_dir: str) -> dict:
     """The parsed YAML frontmatter of the spec at `rev`, or {} if absent."""
-    text = _spec_text_at(repo, rev, spec_dir, missing_ok=True)
+    text = _spec_text_at(repo, rev, spec_dir)
     if text is None:
         return {}
     lines = text.splitlines()
@@ -381,13 +465,10 @@ def _attesting_commit(repo: Path, head: str, spec_dir: str) -> str | None:
     return None
 
 
-def _spec_requirements_at(repo: Path, rev: str, spec_dir: str) -> list:
-    """`parse_spec` over the spec file at `rev`."""
-    text = _spec_text_at(repo, rev, spec_dir, missing_ok=False)
-    if text is None:
-        return []
+def _requirements(spec_text: str) -> list:
+    """`parse_spec`, answering nothing for a spec it cannot parse."""
     try:
-        return parse_spec(text)
+        return parse_spec(spec_text)
     except Exception:
         return []
 
@@ -401,7 +482,90 @@ def _story_keys(requirements: Sequence) -> list[str]:
     ]
 
 
+# --- a landing made by hand ---------------------------------------------------
+
+#: A title a person typed: the landing subject, and then something more. Two
+#: shapes only: ` - <text>`, which is what `rescue_title` below renders, and
+#: parentheticals, which is how operators have annotated a landing by hand. Any
+#: other words after the story key ("US1 criteria fix") are a change *about* the
+#: story, not its landing, and stay unattributed (107 FR-015). The shape is all
+#: that is read, so both are reserved for landings: "US1 - criteria fix" is one.
+#:
+#: It is weaker evidence than the three grammars at the top, so it only fills a
+#: story none of them found: see `landed_facts`.
+_HAND_TYPED_LANDING_RE = re.compile(
+    r"^(?P<epic_id>[^/\s]+)/(?P<node_id>[^:\s]+):\s*(?P<story_key>US\d+)\s+"
+    r"(?:-\s+\S.*|\([^()]*\)(?:\s*\([^()]*\))*)\s*$"
+)
+
+
+def rescue_title(*, epic_id: str, story_key: str, story_title: str | None = None) -> str:
+    """The pull request title a landing made by hand must carry.
+
+    It names the story key first, so the title attributes the landing by itself:
+    the trailer rides in a commit body, and a squash merge decides what of that
+    is kept. With a story title it is parsed by `_HAND_TYPED_LANDING_RE`; without
+    one it is the queue's own subject, which `_LANDING_RE` reads.
+    """
+    subject = f"{epic_id}/{story_key.lower()}: {story_key}"
+    return f"{subject} - {story_title}" if story_title else subject
+
+
+def rescue_recipe(
+    *, epic_id: str, story_key: str, story_title: str | None = None
+) -> tuple[str, ...]:
+    """How to land one story by hand so that `landed_facts` can see it, as lines.
+
+    Either line is enough on its own. Both are given because they fail
+    differently: a title gets edited, and a commit body gets dropped.
+    """
+    trailer = rescue_trailer(
+        epic_id=epic_id, node_id=story_key.lower(), story_key=story_key
+    )
+    return (
+        f"title:   {rescue_title(epic_id=epic_id, story_key=story_key, story_title=story_title)}",
+        f"trailer: {trailer}",
+        "Put the trailer in a commit message on the branch: a squash merge can "
+        "drop the pull request's description.",
+    )
+
+
+def hand_landing_lines(*, epic_id: str, node_id: str) -> tuple[str, ...]:
+    """The recipe, said to an operator who holds a node's branch and not its spec.
+
+    `ergane spec landed` prints the recipe once a landing has been looked for and
+    missed. These lines go where the operator is *before* landing the branch: a
+    landing's escalation page, the epic's own account of a landing that died, and
+    the external-completion verb. Those know the node and not the story's title,
+    so the title is the bare subject, which is the queue's own.
+
+    Empty for a node id that is not a story's, which no landing can be read for.
+    """
+    story_key = node_id.upper()
+    if re.fullmatch(r"US\d+", story_key) is None:
+        return ()
+    return (
+        "To land this branch by hand instead, open a PR with:",
+        *(f"  {line}" for line in rescue_recipe(epic_id=epic_id, story_key=story_key)),
+    )
+
+
 # --- fingerprints ------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class StoryFingerprint(Fingerprint):
+    """A fingerprint with per-component digests, so a reader can say what changed."""
+
+    components: dict[str, str] = field(default_factory=dict)
+
+
+#: Each component of a fingerprint, in the words an author would use for it.
+COMPONENT_NAMES: Mapping[str, str] = {
+    "scenarios": "title or scenarios",
+    "fr_bodies": "requirements",
+    "declaration": "work-graph declaration",
+}
 
 
 def fingerprint(
@@ -409,30 +573,126 @@ def fingerprint(
     rev: str,
     spec_dir: str,
     story_key: str,
-) -> Fingerprint:
+) -> StoryFingerprint:
     """Structural fingerprint of one story at an exact revision.
 
     Reads `git show <rev>:specs/<dir>/spec.md`. The result is pure against that
     revision's content; any working-tree edit is invisible. When the spec file
-    is absent at the revision, returns a sentinel ``Fingerprint`` whose
-    ``digest`` is ``None`` so the caller can treat the fact as having no
-    baseline (US1 FR-001).  Other git failures still raise `WorktreeError`.
+    is absent at the revision, returns a sentinel whose ``digest`` is ``None``
+    so the caller can treat the fact as having no baseline (US1 FR-001).  Other
+    git failures still raise `WorktreeError`.
     """
-    repo_path = Path(repo)
-    text = _spec_text_at(repo_path, rev, spec_dir, missing_ok=True)
+    text = _spec_text_at(Path(repo), rev, spec_dir)
     if text is None:
-        return Fingerprint(story_key=story_key, revision=rev, digest=None)
+        return StoryFingerprint(story_key=story_key, revision=rev, digest=None)
+    return fingerprint_for(text, story_key, revision=rev)
 
-    scenarios, fr_bodies, declaration = _story_parts(text, story_key)
-    digest = _structural_digest(
-        {
-            "story_key": story_key,
-            "scenarios": scenarios,
-            "fr_bodies": fr_bodies,
-            "declaration": declaration,
-        }
+
+def fingerprint_for(
+    spec_text: str, story_key: str, *, revision: str = "current"
+) -> StoryFingerprint:
+    """Structural fingerprint of one story in a spec text already in hand.
+
+    The one place a digest is computed, so a story read from git and the same
+    story read from disk cannot come to differ by how they were read.
+    """
+    scenarios, fr_bodies, declaration = _story_parts(spec_text, story_key)
+    parts = {
+        "scenarios": scenarios,
+        "fr_bodies": fr_bodies,
+        "declaration": declaration,
+    }
+    return StoryFingerprint(
+        story_key=story_key,
+        revision=revision,
+        digest=_structural_digest({"story_key": story_key, **parts}),
+        components={
+            name: _structural_digest({"value": part}) for name, part in parts.items()
+        },
     )
-    return Fingerprint(story_key=story_key, revision=rev, digest=digest)
+
+
+def changed_components(current: Fingerprint, pinned: Fingerprint) -> list[str]:
+    """Which parts of a story differ, as keys of `COMPONENT_NAMES`.
+
+    Empty when either side carries no components, which a caller must not read as
+    "nothing changed": the digests answer that.
+    """
+    if not isinstance(current, StoryFingerprint) or not current.components:
+        return []
+    if not isinstance(pinned, StoryFingerprint) or not pinned.components:
+        return []
+    return [
+        name
+        for name in COMPONENT_NAMES
+        if pinned.components.get(name) != current.components.get(name)
+    ]
+
+
+def refuse_text_the_branch_lacks(
+    repo: str | Path,
+    spec_dir: str,
+    spec_text: str,
+    pinned: Mapping[str, Fingerprint],
+    *,
+    default_branch: str,
+) -> None:
+    """Refuse a delta that would reopen landed work over text only this copy has.
+
+    `pinned` is each landed story's fingerprint at its landing commit. A story
+    reopens when the text in hand differs from that. When the landing branch
+    holds the same text of it, the amendment is real and the story reopens as it
+    always has. When it does not, the difference belongs to this copy alone: an
+    edit nobody pushed, or a checkout that is behind. The digests cannot tell
+    those apart, so the sentence covers both. Building from either is refused at
+    dispatch, which wants the base to hold these very bytes, so refusing here
+    costs nothing but the wasted epic.
+
+    `spec_text` must compile, so the caller derives from it first: a story of a
+    text that does not is the deriver's to refuse, by name. The branch's text has
+    been through no such check, and one that does not parse holds no story of
+    this one. A story `spec_text` does not declare is left to the delta's own
+    identity guard.
+
+    Reads the branch without fetching: `landed_facts` has just done so.
+    """
+    reopened = {
+        story_key: current
+        for story_key, landed in sorted(pinned.items())
+        if landed.digest is not None
+        and _declaration_text(spec_text, story_key) is not None
+        and (current := fingerprint_for(spec_text, story_key).digest) != landed.digest
+    }
+    if not reopened:
+        return
+    head = _resolve_default_head(Path(repo), default_branch, fetch=False)
+    try:
+        held = {
+            story_key: fingerprint(repo, head, spec_dir, story_key).digest
+            for story_key in reopened
+        }
+    except CriteriaParseError:
+        held = {}
+    only_here = [
+        story_key
+        for story_key, current in reopened.items()
+        if held.get(story_key) != current
+    ]
+    if not only_here:
+        return
+    stories = ", ".join(
+        f"{story_key} (landed at {pinned[story_key].revision[:12]})"
+        for story_key in only_here
+    )
+    raise SpecTextNotOnLandingBranch(
+        f"this copy of specs/{spec_dir}/spec.md differs from {default_branch} on "
+        f"{stories}, so a delta would build landed work again, from text that "
+        f"dispatch refuses because {default_branch} does not hold it. If this "
+        f"checkout is behind {default_branch}, update it. If the edit is new, land "
+        f"it on {default_branch} and derive again, but that builds each story named "
+        "here again on a base that already holds its work; for work that is new, "
+        "restore the landed text and write a new story"
+    )
 
 
 def _story_parts(
@@ -472,9 +732,14 @@ def _story_parts(
             if isinstance(body, dict):
                 implements = body.get("implements", [])
 
-    implemented_bodies = {
-        key: body for key, body in functional.items() if key in implements
-    }
+    try:
+        implemented_bodies = {
+            key: body for key, body in functional.items() if key in implements
+        }
+    except TypeError as error:
+        raise CriteriaParseError(
+            story_key, f"its 'implements' must be a list of ids, got {implements!r}"
+        ) from error
     return [title, *scenarios], implemented_bodies, declaration
 
 
@@ -485,6 +750,10 @@ def _declaration_text(spec_text: str, story_key: str) -> str | None:
     content.  A change to which persona builds a landed story must not reopen
     it, so persona is stripped before the declaration text enters the
     fingerprint (US1-S7, trap 16).
+
+    A body that is not a mapping raises `CriteriaParseError`, like any other text
+    that cannot be read: the deriver refuses one, and a landing commit's text or
+    the branch's is read here without having been through it.
     """
     try:
         block = _work_graph_block(spec_text)
@@ -495,6 +764,11 @@ def _declaration_text(spec_text: str, story_key: str) -> str | None:
     body = block.get(story_key)
     if body is None:
         return None
+    if not isinstance(body, dict):
+        raise CriteriaParseError(
+            story_key,
+            f"its work-graph declaration must be a mapping, got {type(body).__name__}",
+        )
     # Routing is not part of what the story means; keep it out of the digest.
     filtered = {key: value for key, value in body.items() if key != "persona"}
     try:
@@ -573,20 +847,21 @@ def _normalize(text: str) -> str:
 # --- git helpers -------------------------------------------------------------
 
 
-def _spec_text_at(repo: Path, rev: str, spec_dir: str, *, missing_ok: bool) -> str | None:
-    """The spec file's text at `rev`, or None if missing and `missing_ok`."""
+def _spec_text_at(repo: Path, rev: str, spec_dir: str) -> str | None:
+    """The spec file's text at `rev`, or None if the file is absent there.
+
+    Whether a refused `git show` meant "no such file at this revision" is asked
+    of git's tree listing, never read out of the sentence it printed: that
+    wording is git's own and moves between releases (D-098). `ls-tree` exits 0
+    with nothing to say about an absent path, and refuses a revision it cannot
+    read, so an unreachable commit still raises rather than passing for a spec
+    with no baseline. It is asked only after a refusal, because the attestation
+    walk reads one revision per commit and the ordinary read is a hit.
+    """
     path = f"specs/{spec_dir}/spec.md"
     try:
         return _git(repo, "show", f"{rev}:{path}")
-    except WorktreeError as exc:
-        text = str(exc)
-        # Git phrases a missing path at a valid revision two ways:
-        #   - "does not exist in '<rev>'"
-        #   - "exists on disk, but not in '<rev>'"
-        # Both mean "the file is absent at this revision" (US1 FR-001).
-        if missing_ok and (
-            "does not exist" in text or "exists on disk, but not in" in text
-        ):
-            return None
-        # If the commit itself is unreachable, re-raise with the original detail.
+    except WorktreeError:
+        if not _git(repo, "ls-tree", "--full-tree", "--name-only", "-z", rev, "--", path):
+            return None  # absent at this revision (US1 FR-001)
         raise

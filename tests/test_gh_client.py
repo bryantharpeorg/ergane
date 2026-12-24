@@ -154,6 +154,31 @@ def test_nonzero_exit_is_classified_not_crashed(
     assert excinfo.value.kind == expected_kind
 
 
+@pytest.mark.parametrize(
+    ("stderr", "unanswered"),
+    [
+        ('Post "http://127.0.0.1:40443/x": dial tcp 127.0.0.1:40443: connect: connection refused', True),
+        ("dial tcp: lookup api.github.com: host not found, no such host", True),
+        ("gh: Pull request #1404 is not mergeable (HTTP 422)", False),
+        ("gh: commit 401404aa is not authorized for this author (HTTP 422)", False),
+    ],
+    ids=["port", "lookup", "pull-request-number", "commit-hash"],
+)
+def test_digits_that_are_not_a_status_do_not_make_something_missing(
+    stderr: str, unanswered: bool
+) -> None:
+    """"Not found" is believed: a caller goes on as if the thing were not there. A
+    port of 40443 in a refused connection read that way, and failed a merge run."""
+    gh = FakeGh()
+    gh.expect("pr", "merge", "7", "--auto", stderr=stderr, returncode=1)
+    client = GhClient(runner=gh, repo=TARGET_CLONE)
+
+    with pytest.raises(GhError) as excinfo:
+        client.enqueue_pr(7, merge_method="squash")
+
+    assert (excinfo.value.kind, excinfo.value.unanswered) == (GH_REFUSED, unanswered)
+
+
 def test_refused_carries_the_stderr_tail() -> None:
     """GH_REFUSED is actionable — it quotes the last of what `gh` refused with."""
     gh = FakeGh()
