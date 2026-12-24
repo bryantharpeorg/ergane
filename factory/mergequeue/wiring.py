@@ -128,11 +128,13 @@ def manual_steps(
     return [
         f"1. gh api -X PATCH repos/{owner_repo} -f squash_merge_commit_title={SQUASH_TITLE}",
         f"2. gh api -X PATCH repos/{owner_repo} -f allow_auto_merge=true",
-        f"3. add a branch ruleset targeting '{landing_branch}' with the Merge queue",
+        f"3. commit {WORKFLOW_PATH} and push it to '{landing_branch}', so CI",
+        f"   produces a check named after each gate: {names}. A queue that",
+        f"   requires a check nothing produces lets no commit in, this one included",
+        f"4. add a branch ruleset targeting '{landing_branch}' with the Merge queue",
         f"   rule (Settings -> Rules -> Rulesets), merging by squash",
-        f"4. in that same ruleset, require exactly these checks and no others:",
+        f"5. in that same ruleset, require exactly these checks and no others:",
         f"   {names}",
-        f"5. commit {WORKFLOW_PATH}, so CI produces a check named after each of them",
     ]
 
 
@@ -408,7 +410,8 @@ def scaffold_gates_workflow(repo_root: Path, gates: Mapping[str, str]) -> Wiring
     target.write_text(desired, encoding="utf-8")
     detail = (
         f"wrote {WORKFLOW_PATH}, one job per declared gate ({declared}); commit it "
-        f"— the queue cannot require a check nothing produces"
+        f"and push it to the landing branch — the queue is not enabled before it is "
+        f"there, because it cannot require a check nothing produces"
     )
     bare = [gate for gate in gates if not _setup_steps(gates[gate], repo_root)]
     if bare:
@@ -771,11 +774,18 @@ def _auto_merge_step(client: Any, owner_repo: str) -> WiringStep:
 def _queue_step(
     client: Any, owner_repo: str, landing_branch: str, gates: Sequence[str]
 ) -> WiringStep:
-    """Enable the queue on the landing branch and require exactly the declared gates."""
+    """Enable the queue on the landing branch and require exactly the declared gates.
+
+    Not before the branch has a job for each of them. A required check nothing
+    produces refuses every landing, and so the one that would add the job. No
+    bypass is granted to get round that: a bypass outlives the bootstrap, and
+    lets an ungated push onto the branch every build starts from.
+    """
     desired = _ruleset_payload(landing_branch, gates)
     names = ", ".join(gates) or "(none declared)"
 
     existing_id = None
+    current: Mapping[str, Any] = {}
     for summary in client.list_rulesets(owner_repo):
         if str(summary.get("name") or "") == RULESET_NAME:
             existing_id = summary.get("id")
@@ -790,6 +800,20 @@ def _queue_step(
                 f"ruleset '{RULESET_NAME}' already queues '{landing_branch}' "
                 f"requiring exactly: {names}",
             )
+
+    produced: set[str] = set()
+    for workflow in client.workflow_files(owner_repo, landing_branch).values():
+        produced.update(_jobs_by_check_name(workflow))
+    absent = [gate for gate in gates if gate not in produced]
+    if absent:
+        return _queue_waits_step(
+            client.clone,
+            landing_branch,
+            absent,
+            queued=current.get("conditions") == desired["conditions"],
+        )
+
+    if existing_id is not None:
         client.update_ruleset(owner_repo, int(existing_id), desired)
         return WiringStep(
             "merge queue",
@@ -804,6 +828,29 @@ def _queue_step(
         APPLIED,
         f"created ruleset '{RULESET_NAME}': '{landing_branch}' is queued, "
         f"requiring exactly: {names}",
+    )
+
+
+def _queue_waits_step(
+    clone: str, landing_branch: str, absent: Sequence[str], *, queued: bool
+) -> WiringStep:
+    """The queue is left as it is until the branch can satisfy what it would ask."""
+    if queued:
+        state = f"ruleset '{RULESET_NAME}' was left as it is"
+        how = "through a pull request, because the branch is queued already"
+        land = f"# land that commit on '{landing_branch}' {how}"
+    else:
+        state = f"'{landing_branch}' is NOT queued yet"
+        how = "with a push"
+        land = f"git -C {clone} push origin {landing_branch}"
+    return WiringStep(
+        "merge queue",
+        ATTENTION,
+        f"{state}: no workflow on that branch has a job named {', '.join(absent)}, and "
+        f"a queue that requires a check nothing produces would refuse every landing, "
+        f"the one that adds the job included. Commit the workflow, land it there "
+        f"{how}, then run `ergane init --wire` again",
+        follow_up=(land, f"ergane init --wire {clone}"),
     )
 
 

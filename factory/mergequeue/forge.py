@@ -116,11 +116,16 @@ ATTENTION = "attention"
 
 @dataclass(frozen=True)
 class WiringStep:
-    """One wiring act: what it was, what happened, and what the operator should know."""
+    """One wiring act: what it was, what happened, and what the operator should know.
+
+    `follow_up` is for an act that waits for a commit to land before it can be
+    done: the shell lines that finish it, to run after that commit is made.
+    """
 
     name: str
     status: str
     detail: str
+    follow_up: tuple[str, ...] = ()
 
 
 class WiringRefused(Exception):

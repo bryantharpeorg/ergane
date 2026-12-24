@@ -255,6 +255,18 @@ workflow that produces them:
 ergane init --wire
 ```
 
+A repository whose landing branch has no such workflow yet needs two passes. The
+first writes the file and leaves the queue off, because a queue that requires a
+check nothing produces refuses every landing, the one that adds the file
+included. Commit and push what it wrote, then run the same command again:
+
+```bash
+git push origin <landing-branch>
+ergane init --wire
+```
+
+The first pass prints both lines when they are needed.
+
 ## Onboarding a target repository
 
 Register the repository with the engine:

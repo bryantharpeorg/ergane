@@ -331,9 +331,10 @@ def test_nothing_the_seam_declares_spells_a_reserved_word() -> None:
     ]
     # 25 until 069-US3 added the cleanup half's two operations; 28 until 274-US2
     # added the evidence half's two operations and their three records' sixteen
-    # fields. Pinned as a literal so a seam that quietly stopped declaring names
-    # fails here rather than passing over an empty list.
-    assert len(declared) == 46, sorted(declared)
+    # fields; 46 until a wiring step could name what finishes it. Pinned as a
+    # literal so a seam that quietly stopped declaring names fails here rather than
+    # passing over an empty list.
+    assert len(declared) == 47, sorted(declared)
 
     spoken = sorted(
         {
