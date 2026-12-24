@@ -42,6 +42,7 @@ from typing import Callable
 
 import pytest
 
+from factory.verify.factory_yaml import MANIFEST_NAME
 from factory.workgraph.worktree import (
     WorktreeError,
     WorktreeOwnershipError,
@@ -237,12 +238,18 @@ def test_push_branch_still_pushes_a_correctly_owned_worktree(
 
     worktree = _prepare(repo_a, factory_root)
 
-    # The trunk guard still fires on its own terms — a branch named the landing
-    # branch is refused even in an owned worktree.
-    default = git(repo_a, "symbolic-ref", "--short", "HEAD").strip()
+    # The trunk guard still fires on its own terms: while the target declares this
+    # node's branch as its landing branch, the push is refused even in an owned
+    # worktree, and nothing reaches origin.
+    manifest = repo_a / MANIFEST_NAME
+    declared = manifest.read_text(encoding="utf-8")
+    manifest.write_text(f"{declared}landing_branch: {BRANCH}\n", encoding="utf-8")
     with pytest.raises(WorktreeError) as trunk:
-        push_branch(repo_a, EPIC, default, factory_root=factory_root)
-    assert default in str(trunk.value)
+        push_branch(repo_a, EPIC, NODE, factory_root=factory_root)
+    assert f"refusing to push branch '{BRANCH}'" in str(trunk.value)
+    assert f"landing branch '{BRANCH}'" in str(trunk.value)
+    assert git(bare, "for-each-ref", f"refs/heads/{BRANCH}") == ""
+    manifest.write_text(declared, encoding="utf-8")
 
     # The push itself succeeds and returns the worktree's head.
     pushed = push_branch(repo_a, EPIC, NODE, factory_root=factory_root)

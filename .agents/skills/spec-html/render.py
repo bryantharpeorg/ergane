@@ -26,6 +26,8 @@ import sys
 import tempfile
 from dataclasses import dataclass, field
 
+import yaml
+
 from factory.spec import SpecValidation, validate_spec
 from factory.workgraph.landed import landed_facts
 from factory.workgraph.worktree import WorktreeError
@@ -34,6 +36,13 @@ STORY_RE = re.compile(r"^### User Story (\d+)\s*[-–]\s*(.+?)\s*\(Priority:\s*(
 FR_RE = re.compile(r"^- \*\*(FR-\d+)\*\*:\s*(.+)$", re.M)
 SC_RE = re.compile(r"^- \*\*(SC-\d+)\*\*:\s*(.+)$", re.M)
 TASK_RE = re.compile(r"^- \[([ x])\]\s+(T\d+[a-z]?)\s*(.*)$", re.M)
+#: Where a task entry stops: the next task, the next heading, or an unindented
+#: paragraph. Wrapped lines and nested bullets before that belong to the task.
+TASK_END_RE = re.compile(r"^(?:- \[[ x]\]\s+T\d|#{1,6} )|\n[ \t]*\n(?=\S)", re.M)
+#: The first yaml block of the Work Graph section, past any prose above it.
+GRAPH_RE = re.compile(
+    r"^## Work Graph[ \t]*\n(?:(?!#{1,2} |```)[^\n]*\n)*```ya?ml\n(.*?)\n```", re.S | re.M
+)
 TRAP_RE = re.compile(r"^\*\*(\d+[a-z]?)\.\s+(.+?)\*\*", re.M)
 
 
@@ -68,27 +77,45 @@ def split_frontmatter(text: str) -> tuple[list[str], str, int]:
     return [], text, 0
 
 
+def _ids(value: object) -> list[str]:
+    """A declared id list, whichever way YAML spelled it."""
+    if value is None:
+        return []
+    return [str(item) for item in value] if isinstance(value, list) else [str(value)]
+
+
 def parse_graph(body: str) -> dict:
-    """The `## Work Graph` yaml block, without a yaml dependency."""
-    m = re.search(r"^## Work Graph\s*\n+```ya?ml\n(.*?)\n```", body, re.S | re.M)
+    """The `## Work Graph` yaml block as story id to declaration, or {} for none."""
+    m = GRAPH_RE.search(body)
     if not m:
         return {}
+    try:
+        declared = yaml.safe_load(m.group(1))
+    except yaml.YAMLError:
+        return {}
+    if not isinstance(declared, dict):
+        return {}
     graph: dict = {}
-    current = None
-    for raw in m.group(1).splitlines():
-        if not raw.strip():
-            continue
-        if not raw.startswith((" ", "\t")):
-            current = raw.split(":")[0].strip()
-            graph[current] = {"depends_on": [], "depends_on_merged": [], "implements": [], "persona": None}
-        elif current:
-            key, _, val = raw.strip().partition(":")
-            val = val.strip()
-            if key in ("depends_on", "depends_on_merged", "implements"):
-                graph[current][key] = [v.strip() for v in val.strip("[]").split(",") if v.strip()]
-            elif key == "persona":
-                graph[current]["persona"] = val
+    for story, node in declared.items():
+        node = node if isinstance(node, dict) else {}
+        persona = node.get("persona")
+        graph[str(story)] = {
+            "depends_on": _ids(node.get("depends_on")),
+            "depends_on_merged": _ids(node.get("depends_on_merged")),
+            "implements": _ids(node.get("implements")),
+            "persona": None if persona is None else str(persona),
+        }
     return graph
+
+
+def parse_tasks(body: str) -> list[tuple[str, str, str]]:
+    """Every task as (id, its whole text, done or todo)."""
+    tasks = []
+    for m in TASK_RE.finditer(body):
+        stop = TASK_END_RE.search(body, m.end())
+        text = body[m.start(3): stop.start() if stop else len(body)].strip()
+        tasks.append((m.group(2), text, "done" if m.group(1) == "x" else "todo"))
+    return tasks
 
 
 def read_landing(spec_dir: pathlib.Path, tree: pathlib.Path, branch: str | None):
@@ -143,8 +170,7 @@ def load(
     s.scs = SC_RE.findall(spec_body)
     s.graph = parse_graph(spec_body)
     s.traps = TRAP_RE.findall(bodies.get("plan.md", ""))
-    s.tasks = [(tid, txt, "done" if mark == "x" else "todo")
-               for mark, tid, txt in TASK_RE.findall(bodies.get("tasks.md", ""))]
+    s.tasks = parse_tasks(bodies.get("tasks.md", ""))
     s.sections = bodies
     s.validation = validate_spec(spec_dir, target_repo=str(tree), specs_root=str(specs_root))
     state, landing, detail = read_landing(spec_dir, tree, branch)
@@ -473,9 +499,10 @@ def validation_html(report: SpecValidation) -> str:
 def build(s: Spec, tree_label: str, validation: SpecValidation | None = None) -> str:
     report = validation if validation is not None else (s.validation or SpecValidation())
     story_ids = {sid for sid, _, _ in s.stories}
+    # A story claims requirements in the Work Graph; a task may also cite one.
     covered_fr = set(re.findall(r"FR-\d+", "\n".join(t[1] for t in s.tasks)))
+    covered_fr.update(fr for node in s.graph.values() for fr in node["implements"])
     declared_fr = {f for f, _ in s.frs}
-    covered_sc = set(re.findall(r"US\d+-S\d+", "\n".join(t[1] for t in s.tasks)))
 
     def chip(cls, label):
         return f'<span class="chip {cls}">{html.escape(label)}</span>'

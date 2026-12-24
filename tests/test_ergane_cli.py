@@ -434,15 +434,72 @@ def test_import_failure_is_named_and_non_fatal(invoke: Callable[..., Run], noun_
     assert "Traceback" not in result.stderr
 
 
+#: Every noun the CLI registers, read from the package that registers them.
+NOUN_NAMES = frozenset(
+    path.stem for path in (CLI_ROOT / "nouns").glob("*.py") if path.stem != "__init__"
+)
+
+#: How many distinct nouns one literal holds before it is a list *of nouns*. Many
+#: of them are ordinary words (`status`, `usage`, `repo`), so an argv or a JSON
+#: document can hold two; a fallback list that any verb could use holds more.
+NOUN_LIST_THRESHOLD = 3
+
+
+def _literal_noun_lists(source: str) -> list[str]:
+    """`line N: names` for each list, tuple, set or dict literal that lists nouns."""
+    offences = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+            items = node.elts
+        elif isinstance(node, ast.Dict):
+            items = node.keys
+        else:
+            continue
+        held = {item.value for item in items if isinstance(item, ast.Constant)}
+        named = sorted(NOUN_NAMES & held)
+        if len(named) >= NOUN_LIST_THRESHOLD:
+            offences.append(f"line {node.lineno}: {', '.join(named)}")
+    return offences
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param('section = config["roadmap"]', id="manifest-key"),
+        pytest.param('spend = row.get("usage")', id="call-argument"),
+        pytest.param('argv = ["build", "status", "epic-1"]', id="argv"),
+        pytest.param('document = {"usage": 1, "findings": 2}', id="json-document"),
+    ],
+)
+def test_a_noun_used_as_an_ordinary_word_is_not_a_noun_list(source: str) -> None:
+    """A manifest key, an argv or a JSON document may share words with the CLI."""
+    assert _literal_noun_lists(source) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param('NOUNS = ["findings", "spec", "build"]', id="list"),
+        pytest.param('NOUNS = ("spec", "build", "roadmap")', id="tuple"),
+        pytest.param('NOUNS = {"spec", "build", "roadmap"}', id="set"),
+        pytest.param('NOUNS = {"spec": 1, "build": 2, "roadmap": 3}', id="dict"),
+        pytest.param(
+            'for noun in ("spec", "build", "roadmap"):\n    load(noun)', id="unnamed"
+        ),
+    ],
+)
+def test_a_literal_noun_list_is_refused_in_every_shape_it_can_take(source: str) -> None:
+    assert _literal_noun_lists(source) != []
+
+
 def test_no_literal_list_of_noun_names() -> None:
     """A fallback list would put US2/3/4 back on one file; assert there is none."""
-    for path in CLI_ROOT.rglob("*.py"):
-        text = path.read_text(encoding="utf-8")
-        # Heuristic: reject any list/dict/set literal containing the known noun
-        # names. This test will be run against the real dispatcher, so we use
-        # a conservative pattern that flags a sequence of quoted names.
-        if re.search(r"\[\s*['\"](spec|build|roadmap|doctor|usage|repo|env|completion)['\"]", text):
-            assert False, f"{path} contains a literal list of noun names"
+    offences = [
+        f"{path.relative_to(REPO_ROOT)}: {offence}"
+        for path in sorted(CLI_ROOT.rglob("*.py"))
+        for offence in _literal_noun_lists(path.read_text(encoding="utf-8"))
+    ]
+    assert offences == [], "literal list of noun names; ask the registry instead"
 
 
 # T006: --version --------------------------------------------------------------

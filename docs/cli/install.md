@@ -61,6 +61,14 @@ of those configure only and never reach an engine step.
 stray export, and why [`ergane env --sources`](env.md) reports the route not
 taken.
 
+## Which Temporal server
+
+The interview asks for a Temporal mode. `external` uses a server you already run
+and needs its address and an existing namespace; `managed` has
+`ergane worker install` run a local one under your systemd user session. Ergane
+does not work without one of them: see
+[a Temporal server](../getting-started.md#a-temporal-server).
+
 ## Agent runner and credential route
 
 The control-plane LLM mode is not an agent selector. Builder entries in the

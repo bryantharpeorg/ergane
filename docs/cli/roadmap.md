@@ -12,6 +12,7 @@ ergane roadmap pause   <specs-root>
 ergane roadmap resume  <specs-root>
 ergane roadmap promote <specs-root> --spec DIR
 ergane roadmap unpark  <specs-root> --spec DIR
+ergane roadmap rescan  <specs-root>
 ```
 
 Every verb takes the specs root as its positional argument, because that is what
@@ -43,6 +44,10 @@ rescanning at that interval and stays up.
 The two concurrency dials multiply. `--max-concurrent-epics 2` with
 `--max-concurrent-nodes 2` is four agents, not two.
 
+`--max-concurrent-epics` is a rolling limit. When one epic ends, its slot goes to
+the next dispatchable spec while the others keep running, and a spec that parks
+uses no slot at all.
+
 ---
 
 ## `ergane roadmap status`
@@ -56,7 +61,24 @@ roadmap run for the corpus regardless of whether that run failed, so one failed
 run can break the answer until it ages out of the retention window. When it
 reports something implausible, check Temporal's Web UI before believing it.
 
-`--json` prints the query result verbatim.
+**`last run: closed FAILED`** (or `TERMINATED`, `TIMED_OUT`, `CANCELED`) above
+the `dispatch:` line means the run being quoted is dead. A closed run still
+answers, with the last thing it knew, so everything below that line is history.
+A schedule starts a fresh run at its next tick; a roadmap started by hand has to
+be started again.
+
+**`no free slot: held by epic-042-…`** means a spec was ready to dispatch and
+open epics had taken every slot. They may be epics this roadmap did not start,
+which `running` does not list. If one of them has outlived its spec,
+[`ergane status`](status.md) says so and names the command that ends it.
+
+**A run that fails with `specs root … does not exist on this worker's host`** was
+started by a schedule made on another host, or before the repository moved. See
+[`ergane repo forget`](repo.md). A repository that merely has no `specs/` yet is
+an empty corpus, and not an error.
+
+`--json` prints the query result verbatim, which does not say whether the run is
+still open. `ergane status --json` does, as `roadmap.last_run_closed`.
 
 ---
 
@@ -89,7 +111,37 @@ parked count; `roadmap status` names them.
 
 ---
 
-## Two behaviours that surprise operators
+## `ergane roadmap rescan <specs-root>`
+
+Read the corpus again now, and fill any free slot with what it finds.
+
+A roadmap with an epic running reads the corpus when that epic ends. A spec you
+make ready in the meantime waits for it, even with a slot free, until you say
+`rescan`. While an epic is running, `promote`, `unpark` and `resume` need no
+`rescan` after them: each asks for the same pass itself. An idle roadmap started
+with `--idle-rescan-s` does need one, or the change waits for the interval. With
+every slot taken there is nothing to fill and the signal costs nothing.
+
+With no run open there is nothing to wake. A scheduled roadmap reads the corpus
+at the start of its next run, and the verb says so and exits 0.
+
+---
+
+## Behaviours that surprise operators
+
+**Ending an epic does not end the roadmap, and does not retire the spec.** When
+an epic the roadmap started is terminated or fails, the roadmap reports it, does
+not start that spec again, and goes on with the rest. Whether the spec landed is
+still read from the landing branch: if its stories are all there, the specs that
+depend on it go ahead, and if not they stay blocked. The roadmap remembers the
+ended epic for as long as the run and the runs that continue it. The next run a
+schedule starts begins without that memory, so a spec that is still `ready` will
+be dispatched again; change its state first if that is not what you want.
+`ergane build kill` is different: a killed epic reports its spec as not landed,
+and the specs that depend on it wait. If the spec has landed, mark it `landed`
+before you kill its epic. An
+epic that fails the same way at every tick is reported at the first, third and
+ninth, and so on.
 
 **A ready spec is not inert just because it has not been promoted.** The roadmap
 dispatches ready specs on its own, with its own dials. Marking a spec `ready`
@@ -102,6 +154,28 @@ work* from the committed state of the target repo clone. A spec edited but not
 committed can therefore be seen as ready and still have nothing to dispatch.
 When a spec parks for no visible reason, check whether its edits are committed
 and pushed.
+
+**The corpus follows the landing branch, if nothing is in the way.** Before each
+read the roadmap fetches the landing branch and fast-forwards the checkout it
+reads from, so a spec marked `ready` or `landed` there counts at the next tick
+without a pull. It does this only when all of these hold:
+
+- the specs root is inside the roadmap's own target repo checkout;
+- the manifest declares a `landing_branch`, and that branch is checked out;
+- no tracked file has uncommitted changes, and no commit is missing from the
+  remote.
+
+Otherwise it reads the files as they stand and logs why. It also stays put when
+the branch adds a file you already have there untracked or ignored, because
+moving would replace yours. To keep an edit of yours in force, leave it
+uncommitted or work on another branch.
+
+**An amended spec can change under an epic that is already building it.** An
+epic reads its prompt documents once, when it starts, but takes each story's
+acceptance criteria from the checkout when that story is dispatched. Because the
+checkout now follows the branch, an amendment merged while the epic runs reaches
+the judge of its later stories, while their prompts still carry the old text.
+Land the amendment after the epic ends, or end the epic first.
 
 ## See also
 

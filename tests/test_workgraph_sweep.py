@@ -103,11 +103,13 @@ from factory.workgraph.adapter import (
 from factory.workgraph.models import (
     AdapterResult,
     AttemptContext,
+    NodeRecord,
     NodeState,
     WorkGraph,
     WorkNode,
 )
 from factory.workgraph.prompt import OperatorAnswer, build_attempt_prompt
+from factory.workgraph.workflow import EpicWorkflow
 from factory.workgraph.worktree import branch_name, worktree_path
 from tests.stub_agent import STUB_AGENT_PATH, install_as, write_control
 from tests.target_repo import git
@@ -1588,6 +1590,58 @@ def test_readiness_is_every_dependency_in_the_passed_state() -> None:
         ), f"readiness is decided by {source}"
 
 
+def _readiness(node: WorkNode, *dependencies: NodeRecord) -> bool:
+    """What the real `_edges_satisfied` says about `node`, given these records."""
+    epic = EpicWorkflow()
+    for record in dependencies:
+        epic._nodes[record.node_id] = record
+    return epic._edges_satisfied(node)
+
+
+def _record(node_id: str, state: NodeState, *, verified: bool) -> NodeRecord:
+    return NodeRecord(
+        node_id=node_id,
+        branch=branch_name(EPIC_ID, node_id),
+        state=state,
+        verified=verified,
+    )
+
+
+@pytest.mark.parametrize("verified", [False, True])
+@pytest.mark.parametrize("state", list(NodeState))
+def test_an_edge_opens_on_its_own_fact_whatever_state_the_dependency_is_in(
+    state: NodeState, verified: bool
+) -> None:
+    """The readiness predicate, *executed* over every record a dependency can have.
+
+    The source-text guard above accepts any predicate that spells the right
+    names, `.verified or not .verified` included, and the epic sweep below runs
+    one node at a time, so it never offers a dependent whose dependency is still
+    open. This is the test that goes red when either edge is weakened.
+    """
+    dependency = _record("us1", state, verified=verified)
+
+    on_verified = make_node("us2", "US2", depends_on=["us1"])
+    assert _readiness(on_verified, dependency) is verified
+
+    on_merged = make_node("us2", "US2", depends_on_merged=["us1"])
+    assert _readiness(on_merged, dependency) is (state is NodeState.MERGED)
+
+
+@pytest.mark.parametrize("edge", ["depends_on", "depends_on_merged"])
+@pytest.mark.parametrize("open_edge", ["us1", "us2"])
+def test_one_open_edge_does_not_answer_for_the_other(edge: str, open_edge: str) -> None:
+    """A node with two dependencies waits for both, whichever comes first."""
+    node = make_node("us3", "US3", **{edge: ["us1", "us2"]})
+    done = {
+        name: _record(name, NodeState.MERGED, verified=True) for name in ("us1", "us2")
+    }
+    assert _readiness(node, *done.values()) is True
+
+    waiting = _record(open_edge, NodeState.RUNNING, verified=False)
+    assert _readiness(node, *(done | {open_edge: waiting}).values()) is False
+
+
 def _diamond() -> list[WorkNode]:
     """`us1 → us2 → us3`, with `us3` also depending directly on `us1`.
 
@@ -1724,6 +1778,11 @@ def _epics(client: Any) -> list[_Epic]:
 #: considered for dispatch while its dependency is still unverified. The cap=2
 #: override makes the defect observable. The override is part of the mutation
 #: procedure only; the committed test keeps `max_concurrent_nodes=1` for every epic.
+#:
+#: So this sweep is not the guard on the edge predicate. The committed test that goes
+#: red when either edge is weakened is
+#: `test_an_edge_opens_on_its_own_fact_whatever_state_the_dependency_is_in` above, which
+#: runs `_edges_satisfied` over every node state. This one proves where the epics end.
 #:
 #: Mutation run (red):
 #:   env -u TELEGRAM_BOT_TOKEN -u TELEGRAM_CHAT_ID FACTORY_ROOT="$(mktemp -d)" uv run pytest tests/test_workgraph_sweep.py -k "no_epic_ever_dispatches" -q --durations=5
