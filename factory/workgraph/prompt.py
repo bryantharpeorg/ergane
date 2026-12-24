@@ -111,11 +111,13 @@ class AttemptEvidence:
     answer different questions: an attempt that hit its deadline left different
     wreckage than one that ran to the end and failed its gates. `result` is None
     only when an attempt ended before verification could record anything — the
-    block then says so rather than implying a clean run.
+    block then says so rather than implying a clean run. `usage_window_spent` is
+    why, when the reason was the provider account and not the work.
     """
 
     termination: Termination
     result: VerificationResult | None = None
+    usage_window_spent: bool = False
 
 
 @dataclass(frozen=True)
@@ -368,29 +370,46 @@ the spec does not settle, a dependency the constitution has not approved, a
 constraint you cannot satisfy and cannot safely relax — you may ask the operator
 one kind of question, in one place, and the bar is high.
 
-There are two ways to ask, and you should prefer the in-flight ferry when you
-can keep working until the answer arrives: write your question to the file
-`$ATTEMPT_ARCHIVE/question` (the attempt's archive directory, never the worktree —
-salvage would commit a file you left in the worktree), then poll for an answer in
-`$ATTEMPT_ARCHIVE/answer`. The monitor loop ferries your question to the operator
-and the answer back, so your process and context stay alive while the answer
-travels and you pay seconds of resumed work rather than a fresh dispatch and a
-cold re-read of the worktree. Do not wait forever: if no answer arrives within
-a bounded window you set yourself (a few minutes is right for a blocking fork —
-long enough for a human to read and type, short enough not to stall the attempt),
-give up the ferry and fall back to the marker path below, so a question never
-becomes a hang. Never write ferry files anywhere but `$ATTEMPT_ARCHIVE`.
+Whichever way you ask, the question names the fork you are at, the options you
+considered, and your lean. It is for a genuinely blocking fork only: not a check
+you could run yourself, not a doubt the spec or plan already answers, and not a
+preference. Ask only when proceeding without the answer would be wrong;
+otherwise keep working.
 
-When the ferry is not right — you have no work to keep doing, or the window has
-elapsed with no answer — write your question as a level-2 heading, exactly
-`## OPERATOR QUESTION`, in your final message, followed by its body. The body
-names the fork you are at, the options you considered, and your lean; it is for a
-genuinely blocking fork only — not a check you could run yourself, not a doubt
-the spec or plan already answers, and not a preference. A marker is not a
-verdict and never passes your node: the work you committed is salvaged either
-way, and the gates and judge are not consulted for a question because there is
-nothing to grade. Ask only when proceeding without the answer would be wrong;
-otherwise keep working."""
+Ask through the ferry first. Your process and context stay alive while the
+answer travels, so you pay seconds of resumed work rather than a fresh dispatch
+and a cold re-read of the worktree. Write the question to
+`$ATTEMPT_ARCHIVE/ferry/question.tmp`, then rename it to
+`$ATTEMPT_ARCHIVE/ferry/question`, because the monitor loop sends that file to
+the operator as soon as it has text. Only the `ferry/` directory reaches the
+host. Anything else you write under `$ATTEMPT_ARCHIVE` is lost, and salvage
+would commit a file you left in the worktree. The operator's reply arrives as
+`$ATTEMPT_ARCHIVE/ferry/answer`. The ferry carries one question per attempt.
+
+Wait at most {window_minutes} minutes in all, in a command that blocks rather
+than by checking on each turn:
+`timeout 290 sh -c 'until [ -s "$ATTEMPT_ARCHIVE/ferry/answer" ]; do sleep 5; done'`.
+If your shell tool limits how long a command may run, or how long it waits for
+output, let it wait for the whole command: where the tool you wait with takes
+`yield_time_ms`, pass 300000. If it hands control back before the command ends,
+wait on that same command again instead of starting a new one, because each return
+costs you a turn. Run the command again until the answer is there or the window is
+spent. If you have work that the answer cannot change, do that instead, and look
+for the file between its steps.
+
+If the window is spent with no answer, use the marker, so a question never
+becomes a hang. In your final message, write a level-2 heading, exactly
+`## OPERATOR QUESTION`, and under it the same question, word for word: the factory
+then knows it for the one the operator already has. The marker ends this attempt,
+and the answer reaches the next one. Ask a different question with the marker only
+when the ferry's answer has arrived, because it closes a question that is still
+waiting. A marker is not a verdict and never passes your node: the work you
+committed is salvaged either way, and the gates and judge are not consulted for a
+question because there is nothing to grade."""
+
+#: How long an agent waits for a ferried answer before it falls back to the
+#: marker, which costs a fresh attempt (D-134).
+FERRY_WINDOW_MINUTES = 30
 
 _STANDARDS = """## Standards
 
@@ -452,6 +471,15 @@ _EVIDENCE_PREAMBLE = (
 _NO_EVIDENCE_RECORDED = (
     "No verification evidence was recorded for this attempt: it ended before "
     "verification ran."
+)
+
+#: An attempt the provider account stopped. Its work is sound as far as anybody
+#: knows, and an agent told only that it did not pass would doubt it or redo it.
+_USAGE_WINDOW_STOP = (
+    "This attempt did not fail. The provider account's usage window ran out and "
+    "stopped it before it was finished, so nothing was graded and it was not "
+    "charged. Whatever it had done is committed in this worktree. Read that work "
+    "and carry on from it."
 )
 
 _LANDING_PREAMBLE = (
@@ -838,7 +866,7 @@ def build_attempt_prompt(
         )
     elif output_check_command is not None:
         parts.append(_OUTPUT_PREFLIGHT.format(command=output_check_command))
-    parts.append(_OPERATOR_QUESTION)
+    parts.append(_OPERATOR_QUESTION.format(window_minutes=FERRY_WINDOW_MINUTES))
     if standards:
         parts.append(_STANDARDS.format(standards=standards))
         if standards_resolution is not None:
@@ -1157,6 +1185,8 @@ def _attempt_block(position: int, evidence: AttemptEvidence) -> str:
     attempt = position if result is None else result.attempt
 
     head = f"### Attempt {attempt} — terminated `{evidence.termination.value}`"
+    if evidence.usage_window_spent:
+        return f"{head}\n\n{_USAGE_WINDOW_STOP}"
     if result is None:
         return f"{head}\n\n{_NO_EVIDENCE_RECORDED}"
 

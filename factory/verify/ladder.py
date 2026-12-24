@@ -76,6 +76,7 @@ from typing import Sequence
 
 from factory.verify.models import (
     UNCHARGED_BOUNDARY_REFUSED,
+    UNCHARGED_USAGE_WINDOW,
     AttemptRecord,
     EscalationChoice,
     GateResult,
@@ -95,6 +96,13 @@ DEBUGGER_PERSONA = "debugger"
 #: is operator-configured; this constant is only used as a placeholder when no name
 #: has been configured.  It must not collide with any real registry name.
 PROMOTION_PERSONA = "__promotion__"
+
+
+#: How many attempts in a row a spent usage window may stop before an operator is
+#: asked. Each stop but the last is waited out for up to six hours, so four of
+#: them outlast every window that resets within a day; a weekly one, or a refusal
+#: that is not really a window, reaches a person instead of looping.
+MAX_USAGE_WINDOW_STOPS = 4
 
 
 def rung_personas(config: VerificationConfig | None) -> list[str]:
@@ -266,6 +274,11 @@ def next_action(
     if boundary_bound_spent(history, config, grants):
         return NextAction.ESCALATE
 
+    # The same shape again for an account whose usage window is spent: each stop
+    # is uncharged and waited out, so only this bound ends a run of them.
+    if usage_window_bound_spent(history, grants):
+        return NextAction.ESCALATE
+
     if attempts_left and not _judge_vetoes_a_retry(history, config, grants):
         return NextAction.RETRY
 
@@ -330,6 +343,8 @@ def exhausted_bound(
     - **The boundary bound** is the same kind of ending for a gate boundary that
       refused every gate before any command started (142-US2): no rung ran, and
       the remedy is the host's sandbox, not a credential.
+    - **The usage-window bound**: the provider keeps refusing the account, and the
+      remedy is waiting or more usage. It is fixed, so it has no key to edit.
     - **The debugger's cycles**, when that rung is configured and spent. It is
       the last rung the ladder has, so it is the ending even though the ordinary
       attempts were spent before it — granting more attempts does not buy
@@ -376,6 +391,18 @@ def exhausted_bound(
                 f"the work and no rung of the ladder ran{granted}. The worker host's "
                 "sandbox cannot start a gate; another attempt is refused the same way "
                 "until the sandbox backend or the toolchain the gates need is repaired"
+            ),
+        )
+
+    if usage_window_bound_spent(history, grants):
+        return ExhaustedBound(
+            dial="usage window stops in a row",
+            value=MAX_USAGE_WINDOW_STOPS,
+            note=(
+                f"the provider stopped {usage_window_stops(history)} attempts in a row "
+                "because the account's usage window is spent, and the factory waited "
+                f"after each of them but the last{granted}. No rung of the ladder was "
+                "spent. Another attempt works once the account has usage left"
             ),
         )
 
@@ -546,15 +573,52 @@ def _charged(record: AttemptRecord) -> bool:
     return not record.pre_agent and not record.uncharged_reason
 
 
+def usage_window_stops(history: Sequence[AttemptRecord]) -> int:
+    """How many attempts a spent usage window stopped at the end of the history.
+
+    Counted the way `boundary_refusals_spent` counts: the other uncharged kinds are
+    stepped over, so two of them taking turns cannot run forever, and the first
+    charged record ends the run.
+    """
+    count = 0
+    for record in reversed(history):
+        if record.uncharged_reason == UNCHARGED_USAGE_WINDOW:
+            count += 1
+        elif _charged(record):
+            break
+    return count
+
+
+def usage_window_bound_spent(history: Sequence[AttemptRecord], grants: int = 0) -> bool:
+    """Whether a run of usage-window stops must reach an operator now.
+
+    A grant lifts the bound by one, the way it lifts the other two.
+    """
+    return usage_window_stops(history) >= MAX_USAGE_WINDOW_STOPS + grants
+
+
+def _cycles_run(
+    history: Sequence[AttemptRecord], persona: str, charged_only: bool
+) -> int:
+    """How many attempts a persona that is a rung of its own has had.
+
+    One that a spent usage window stopped is never among them: the same rung starts
+    again after the wait, and counting it here would skip that rung's only cycle.
+    """
+    return sum(
+        1
+        for record in history
+        if record.persona == persona
+        and record.uncharged_reason != UNCHARGED_USAGE_WINDOW
+        and (_charged(record) or not charged_only)
+    )
+
+
 def _debugger_cycles_spent(
     history: Sequence[AttemptRecord], charged_only: bool = False
 ) -> int:
     """How many debugger cycles have already run."""
-    return sum(
-        1
-        for record in history
-        if record.persona == DEBUGGER_PERSONA and (_charged(record) or not charged_only)
-    )
+    return _cycles_run(history, DEBUGGER_PERSONA, charged_only)
 
 
 def _promotion_cycles_spent(
@@ -568,11 +632,8 @@ def _promotion_cycles_spent(
     is counted by matching that persona name.  When no persona is configured we
     fall back to the synthetic placeholder, which never appears in real history.
     """
-    target = config.promotion_persona or PROMOTION_PERSONA
-    return sum(
-        1
-        for record in history
-        if record.persona == target and (_charged(record) or not charged_only)
+    return _cycles_run(
+        history, config.promotion_persona or PROMOTION_PERSONA, charged_only
     )
 
 

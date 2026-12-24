@@ -182,6 +182,10 @@ logger = logging.getLogger(__name__)
 BWRAP_BACKEND_BINARY = Path("/usr/bin/bwrap")
 
 
+#: The directory under a runtime root that holds one home per node.
+NODE_HOMES_DIRNAME = "homes"
+
+
 def ordered_binds(binds: Sequence[tuple[str, str, str]]) -> list[str]:
     """Flatten filesystem binds into argv, shallowest path first.
 
@@ -217,6 +221,51 @@ def ordered_binds(binds: Sequence[tuple[str, str, str]]) -> list[str]:
         else:
             argv.extend([flag, source, dest])
     return argv
+
+
+def node_home_masks(
+    trees: Sequence[Path], *, runtime_root: Path | None = None
+) -> list[tuple[str, str, str]]:
+    """An empty mount over each set of node homes that these exposed trees show.
+
+    A node's home can hold a copied login, and a sandbox that binds a tree for
+    another reason shows every home inside it. The runtime root is one such tree,
+    and so is a target clone that the factory once ran from. Only a directory
+    that is there is masked: bwrap cannot create a mount point in a read-only
+    tree. For the same reason a mask goes on the real directory and never on a link
+    to it: bwrap cannot reach a mount point through an absolute link. Pair this with
+    `sealed`, after every other mount.
+    """
+    from factory.workgraph.worktree import DEFAULT_RUNTIME_ROOT, LEGACY_FACTORY_ROOT
+
+    roots = [(runtime_root, runtime_root)] if runtime_root is not None else []
+    for tree in trees:
+        roots += [(tree, tree / name) for name in (DEFAULT_RUNTIME_ROOT, LEGACY_FACTORY_ROOT)]
+    masks: list[tuple[str, str, str]] = []
+    for tree, root in roots:
+        homes, shown = (root / NODE_HOMES_DIRNAME).resolve(), tree.resolve()
+        # A link out of the tree dangles in the sandbox. Nothing is shown through
+        # it, and there is no place to mount.
+        if not homes.is_dir() or not homes.is_relative_to(shown):
+            continue
+        mask = ("--tmpfs", "", str(tree / homes.relative_to(shown)))
+        if mask not in masks:
+            masks.append(mask)
+    return masks
+
+
+def sealed(masks: Sequence[tuple[str, str, str]]) -> list[str]:
+    """Make each empty directory mount read-only, once everything inside it is mounted.
+
+    Last, because bwrap creates the mount points inside a mask itself: the node's
+    own home, and an interpreter that uv installed there. Left writable, a mask
+    would accept a write and lose it, which reads to an agent as success.
+    """
+    return [
+        token
+        for flag, _, dest in masks if flag == "--tmpfs"
+        for token in ("--remount-ro", dest)
+    ]
 
 
 class GitLinkError(ToolchainError):
@@ -1242,6 +1291,13 @@ class BwrapGateExecutor:
                 )
             binds.extend(git_binds)
 
+        # No gate needs a node's home, and these trees may contain some.
+        exposed = [worktree.parent]
+        if target_git_dir is not None:
+            exposed.append(target_git_dir.parent)
+        masks = node_home_masks([tree for tree in exposed if tree != Path("/")])
+        binds.extend(masks)
+
         # Read-only toolchain leaves (trap 13), collected with the rest so a
         # leaf inside the worktree could not be overlaid by it either, plus the
         # interpreter the worktree's venv points at. The toolchain is resolved
@@ -1269,6 +1325,7 @@ class BwrapGateExecutor:
 
         # A factory-owned home for the gate, writable but not the operator's.
         argv.extend(["--tmpfs", str(home)])
+        argv.extend(sealed(masks))
         # Everything above is mounted, so seal the root they are mounted on. It
         # is a tmpfs the gate could otherwise write to at any absolute path, and
         # CI runs the same suite unprivileged: a test that creates /srv/factory

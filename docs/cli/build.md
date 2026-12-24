@@ -140,6 +140,14 @@ A completed epic that left a story parked or never started names it on an
 `unfinished` line above the table. `COMPLETED` alone says only that the epic
 stopped scheduling.
 
+A running node's line says `agent STARTED`, which means only that its process
+exists. When nothing of the attempt has moved for 15 minutes, the line adds
+`no output, transcript or CPU activity for 36m` and since when. The agent may be
+hung. It is not ended for that. To end only that attempt, end its process where
+the worker runs: the message sent to the operator after 30 minutes names the
+process id. `ergane build kill` ends the whole epic. In `--json` the node's `live_spend`
+entry carries `last_progress_at` and `inactive_s`.
+
 Per-node status includes the current `persona` and `model_alias` when available.
 Use the epic's frozen workflow input and recorded dispatch for its runner and
 credential-route provenance; do not infer either from your operator client's
@@ -232,8 +240,14 @@ a credential value or contact the provider.
 
 ### `ergane build answer <epic-id> [<question-id> <text>]`
 
-With no question id, list the epic's pending questions. With one, answer it; the
-text is carried into the next attempt verbatim.
+With no question id, list the epic's pending questions. With one, answer it. The
+text reaches an agent verbatim. The agent that asked reads it at once if it is
+still running. If it ended its attempt on the question, the next attempt's prompt
+carries it.
+
+A question is closed when its window runs out, and also when the attempt that asked
+it ends any other way, because then no agent is left to read the answer. Answering a
+closed question is refused, and nothing is recorded.
 
 Questions from agents are yours to answer — that is the whole point of the
 operator channel. An unanswered question holds the epic for its window and then

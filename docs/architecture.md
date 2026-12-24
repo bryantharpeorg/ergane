@@ -147,6 +147,8 @@ Layout, all under the single `factory` package (D-004):
 | `factory/workgraph/prompt.py` | pure two-loop attempt-prompt assembly (inner ralph contract advisory, outer 002 ladder authoritative) |
 | `factory/workgraph/worktree.py` | one worktree per node: ensure / salvage / remove / diff |
 | `factory/workgraph/adapter.py` | the D-018 seam — `AgentAdapter` + `ClaudeCodeAdapter` (§8) |
+| `factory/workgraph/progress.py` | whether a running attempt's output, session files or CPU time moved, read beside the heartbeat (§5.2) |
+| `factory/workgraph/provider_limits.py` | whether a CLI's own session file says its provider refused it for a limit, and when that limit resets |
 | `factory/workgraph/workflow.py` | `EpicWorkflow`: the interpreter itself, pure decisions only |
 | `factory/workgraph/cli.py` | handlers for `ergane spec derive` and `ergane build start/status` (§3.2) |
 | `factory/roadmap/models.py` | `SpecState` / `LandedKind` / `LandedStatus` / `SpecReadiness`, pure frontmatter reader (`read_roadmap`) and readiness (`compute_readiness`) with the attested/observed seam (FR-003) and US4's read-only `amended` drift signal |
@@ -476,6 +478,14 @@ Snapshots are retained as latest-known state — the teardown fallback when the 
 read fails — and power live inspection. **No threshold triggers anything** (D-021):
 no warnings, no kills. No proxy-side config changes (D-016).
 
+A beat proves that the agent's process exists, not that it works. So about once a
+minute the activity also reads whether the attempt's output, its session files or
+the CPU time of its processes moved, and sends when they last did as a second
+heartbeat detail (`factory/workgraph/progress.py`). After 15 quiet minutes
+`ergane build status` says so beside the agent, and after 30 the operator gets one
+message for that attempt. An agent is never ended for being quiet: it runs until
+its own time limit, or until the operator ends it.
+
 ### 5.3 Ledger (SQLite)
 
 One row per attempt teardown in a SQLite database (stdlib `sqlite3`, WAL mode,
@@ -595,7 +605,11 @@ The pipeline, cheapest signal first:
    recorded attempts: retry-with-feedback within `max_attempts` (default 3, with the 2
    judge retries bounded *inside* that total), then the `debugger` persona once, then
    Telegram escalation (§9). Escalation `RETRY` grants exactly one further attempt;
-   `KILL`, `PAUSE_EPIC`, and the configured timeout end the node.
+   `KILL`, `PAUSE_EPIC`, and the configured timeout end the node. An attempt that a
+   spent account usage window stopped is not graded and spends no rung: its work is
+   committed, its key and lease are closed, and the same rung starts again when the
+   window resets (at most six hours per wait, one hour where the CLI recorded no
+   reset). The fourth such stop in a row escalates with `PAUSE_EPIC` as its default.
 
 ### 6.1 Evidence store (SQLite)
 
@@ -983,10 +997,17 @@ factory owns rather than from the operator's home. The home is seeded only with 
 identity from the factory's salvage constants; the CLI writes its own `.claude.json`,
 `plugins/`, `projects/`, `sessions/` and `backups/` from fresh defaults.
 
-This boundary isolates what an agent *loads*, not what it *can reach*: there is no
-filesystem sandbox, `--dangerously-skip-permissions` is unchanged, and an agent that
-goes looking can still read anything the worker user can. Filesystem confinement remains
-the open scope of `hardening/agent-sandbox`.
+The environment decides what an agent *loads*. What it can *reach* is the sandbox's
+job, chosen by `runtime:` in the target's manifest. Under `bwrap` the agent and its
+gates write only to the worktree, the node's own home, the target's git stores and the
+declared caches. The runtime root and the target clone are bound read-only, and every
+node home inside them except the agent's own is covered by an empty mount, because a
+home can hold a copied login. Where the worktree is inside the target clone, the
+clone's own `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` and `.claude/` are hidden from the
+agent too, so it loads the committed copies in its worktree and not the operator's
+live ones. bwrap reads its options from memory, so the attempt's
+key is on no command line. The host runtime has no such boundary: an agent there can
+read anything the worker user can.
 
 ## 9. Escalation: Telegram notifier
 
@@ -1070,6 +1091,14 @@ in a CHECK-pinned enum, so a sibling `questions` table holds it.
   next attempt's prompt with a dedicated `## Operator answer` section distinct from the
   `## Prior attempt evidence` the marker rode in on, and re-dispatches — same attempt
   number, full ceiling intact.
+- **The ferry (US3, D-134).** An agent can also ask while it keeps working: it writes the
+  question into the one directory of its archive that the sandbox shows, the adapter's
+  monitor loop sends it and writes the answer beside it. The row names the epic, no
+  workflow waits on it, and only that agent reads it. If the attempt ends on the marker
+  with the same question, the question's workflow adopts the row and nobody is paged
+  twice. Another question under the marker is sent as its own, and the ferried one is
+  closed. Any other ending closes it too: the attempt itself does that, a new execution
+  of the attempt for one whose worker died, and teardown for whatever is left.
 - **Expiry as FAIL (FR-004).** A question nobody answers does not park the node forever:
   the 8h `wait_condition` timeout fires, `expire_question` makes the store transition,
   and the workflow appends a FAIL `AttemptRecord` to `record.history` so the expired

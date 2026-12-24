@@ -2080,6 +2080,28 @@ def expire_question(conn: sqlite3.Connection, question_id: str, *, resolved_at: 
     return cursor.rowcount == 1
 
 
+def expire_attempt_questions(
+    conn: sqlite3.Connection,
+    *,
+    epic_id: str,
+    node_id: str,
+    attempt: int,
+    resolved_at: str,
+) -> int:
+    """Expire every question one attempt still has open. How many there were.
+
+    Only the agent that asked in flight reads such a row. Once it is gone, a
+    pending row would take an answer that nobody reads.
+    """
+    cursor = conn.execute(
+        "UPDATE questions SET resolution = ?, resolved_at = ? "
+        "WHERE epic_id = ? AND node_id = ? AND attempt = ? AND resolution IS NULL",
+        (EXPIRED, resolved_at, epic_id, node_id, attempt),
+    )
+    conn.commit()
+    return cursor.rowcount
+
+
 def _question_from_row(row: tuple[Any, ...]) -> QuestionRecord:
     """Rebuild a record from a `_QUESTION_COLUMNS`-ordered row."""
     values = dict(zip(_QUESTION_COLUMNS, row))

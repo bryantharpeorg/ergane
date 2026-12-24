@@ -2237,6 +2237,8 @@ EXPECTED_GUARDS: dict[str, dict[str, set[tuple[str, ...]]]] = {
         "_send_signal": {("RPCError",)},
         "_send_signal_with_args": {("RPCError",)},
         "_answer": {("RPCError",)},
+        # Awaits the bridge, which guards its own signal and reports an outcome.
+        "_settle_ferried_question": set(),
         # 068-US2: reset's precondition queries the epic, so it guards both.
         "_reset_epic": {("RPCError",), ("QUERY_REFUSED",)},
         # A finished epic is asked where it was built, which is only a check on a
@@ -2718,10 +2720,11 @@ def test_the_allowed_blanket_guard_is_around_the_decode_alone(specs_root: Path) 
     functions = _awaiting_functions(CLI_ROOT / "nouns" / "build.py")
     parents = functions.pop("__parents__")
 
-    (guarded,) = _blanket_guarded_awaits(functions["_live_spend"], parents)  # type: ignore[arg-type]
+    guarded = _blanket_guarded_awaits(functions["_live_spend"], parents)  # type: ignore[arg-type]
 
-    assert "converter.decode(" in guarded
-    assert "handle." not in guarded
+    assert guarded
+    for awaited in guarded:
+        assert "converter.decode(" in awaited and "handle." not in awaited
 
 
 @pytest.mark.parametrize(

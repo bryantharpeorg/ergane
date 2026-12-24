@@ -125,6 +125,7 @@ from temporalio.exceptions import ApplicationError
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Replayer, UnsandboxedWorkflowRunner, Worker
 
+from factory.activities import verify_activities
 from factory.activities.agent_activities import (
     ArchiveAndClearRemoteBranchInput,
     GRAPH_INVALID,
@@ -1803,6 +1804,10 @@ class ScriptedWorld:
             # for every send, the marker arms every detection).
             script._log("detect_operator_question_activity", script._node)
             script.detect_requests.append(request)
+            if not request.transcript_path:
+                # A dead worker archived nothing. What the detector makes of an
+                # empty path is the real activity's rule, not this script's.
+                return await verify_activities.detect_operator_question_activity(request)
             body = script.question_bodies.pop(script._node, None)
             if body is None:
                 return QuestionMarker(is_question=False, text="")

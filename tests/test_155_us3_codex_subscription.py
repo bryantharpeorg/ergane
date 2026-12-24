@@ -1,22 +1,18 @@
 """US3 of 155: a Codex node runs on a ChatGPT subscription.
 
 A persona names `agent: codex` and `route: subscription`; the attempt runs
-against the operator's own ChatGPT sign-in with no virtual key minted and no
-metered spend — the same shape Claude's subscription route has today. Like
-`test_155_us1_codex_gateway.py`, these tests launch a real child —
-`tests/stub_codex.py` standing in for the CLI — and read back what it
-recorded. Scenarios: US3-S1/FR-006 (no key minted; the node home seeded from
-the discovered `auth.json`, whose location is the measured trap-3 fact —
-`$CODEX_HOME/auth.json`, default `~/.codex/auth.json`); US3-S2 (the recorded
-`credential_source` names the file it came from, so a subscription run is
-distinguishable from a gateway run in the evidence); US3-S3 (the rotation
-hazard is named as inherited and unmeasured, never pretended measured).
+against the ChatGPT sign-in the worker declares, with no virtual key minted and
+no metered spend. Like `test_155_us1_codex_gateway.py`, these tests launch a
+real child — `tests/stub_codex.py` standing in for the CLI — and read back what
+it recorded. Scenarios: US3-S1/FR-006 (no key minted; the node home seeded from
+the declared `auth.json`); US3-S2 (the recorded `credential_source` is redacted
+provenance, so a subscription run is distinguishable from a gateway run in the
+evidence).
 
-Written before the implementation (constitution II): on the tree as received,
-`CodexAdapter._credential` refuses the subscription route by name, no Codex
-discovery exists, and `CredentialStage` carries no source to record — the
-subscription tests here fail at that refusal, and the discovery tests at the
-missing import.
+155 landed with a search for the operator's own login, and 252 kept it for a
+worker that declares no owner. D-137 removed it: with no declaration the launch
+is refused, whatever login the host has. The rotation hazard US3-S3 recorded
+went with it, because no copy of the operator's login is made any more.
 """
 
 from __future__ import annotations
@@ -44,7 +40,6 @@ from factory.workgraph.adapter import (
     AdapterError,
     CODEX_GATEWAY_KEY,
     HostAgentBackend,
-    discover_codex_credential,
     home_path,
     transcript_dir,
 )
@@ -52,6 +47,7 @@ from factory.workgraph.models import AttemptContext
 from tests.conftest import FakeLiteLLM
 from tests.stub_codex import (
     CODEX_HOME_ENV,
+    RECORD_DIRNAME,
     codex_home,
     install_as,
     last_invocation,
@@ -202,12 +198,22 @@ def worker_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _write_auth_json(operator_home: Path) -> Path:
-    """Plant the operator credential at the measured default location."""
+    """Write a synthetic login where `codex login` keeps one under `operator_home`."""
     path = operator_home / ".codex" / "auth.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(FAKE_AUTH_JSON, indent=2), encoding="utf-8")
     path.chmod(0o600)
     return path
+
+
+@pytest.fixture
+def declared_login(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The login this worker declares for the factory: a bootstrap file and an
+    owner root with no committed generation yet, as a new deployment has."""
+    source = _write_auth_json(tmp_path / "factory-login")
+    monkeypatch.setenv(CODEX_BOOTSTRAP_SOURCE_ENV, str(source))
+    monkeypatch.setenv(CODEX_OWNER_PATH_ENV, str(tmp_path / "codex-owner"))
+    return source
 
 
 # --- US3-S1: no virtual key is minted (the dispatch half) -----------------------
@@ -242,30 +248,29 @@ async def test_a_subscription_codex_dispatch_leases_no_virtual_key(
     assert lease.key_alias == key_alias_for(EPIC, NODE, ATTEMPT, PERSONA)
 
 
-# --- US3-S1: the node home is seeded from the discovered auth.json --------------
+# --- US3-S1: the node home is seeded from the declared auth.json ----------------
 
 
-async def test_a_subscription_attempt_seeds_the_node_home_from_the_discovered_auth_json(
+async def test_a_subscription_attempt_seeds_the_node_home_from_the_declared_auth_json(
     adapter: Any,
     attempt: Callable[..., AttemptContext],
     worktree: Path,
     factory_root: Path,
     node_home: Path,
-    operator_home: Path,
+    declared_login: Path,
 ) -> None:
-    """US3-S1 / FR-006: the discovered `auth.json` is copied into the per-node
+    """US3-S1 / FR-006: the declared `auth.json` is copied into the per-node
     CODEX_HOME, whole and private — and no provider config is written, because
     the CLI's own default provider reads that file, while a gateway declaration
     whose `env_key` names a variable the subscription never sets would refuse
     the launch (measured, US2 evidence shape 2)."""
-    _write_auth_json(operator_home)
     write_control(node_home)
 
     result = await adapter.run_attempt(attempt(), factory_root=factory_root)
 
     assert result.termination == Termination.COMPLETED
     seeded = codex_home(node_home) / "auth.json"
-    assert seeded.is_file(), "the discovered credential never reached the node home"
+    assert seeded.is_file(), "the declared credential never reached the node home"
     assert json.loads(seeded.read_text(encoding="utf-8")) == FAKE_AUTH_JSON
     assert seeded.stat().st_mode & 0o777 == 0o600
     assert not (codex_home(node_home) / "config.toml").exists()
@@ -277,13 +282,12 @@ async def test_a_subscription_child_env_carries_no_credential_at_all(
     worktree: Path,
     factory_root: Path,
     node_home: Path,
-    operator_home: Path,
+    declared_login: Path,
 ) -> None:
     """US3-S1, the env half: the subscription credential travels as the seeded
     file, never as an environment variable — no gateway key (none was minted),
     no Claude token (that credential is Claude's), and the allowlist stays
     closed to the worker's planted credentials by omission."""
-    _write_auth_json(operator_home)
     write_control(node_home)
 
     await adapter.run_attempt(attempt(), factory_root=factory_root)
@@ -314,12 +318,11 @@ async def test_the_recorded_credential_source_is_redacted_provenance(
     worktree: Path,
     factory_root: Path,
     node_home: Path,
-    operator_home: Path,
+    declared_login: Path,
 ) -> None:
     """US3-S2 / FR-006, narrowed by 159: the attempt records redacted
     provenance, so a subscription run is distinguishable from a gateway run
-    without an operator home path in the workflow record."""
-    credential_path = _write_auth_json(operator_home)
+    without a host path in the workflow record."""
     write_control(node_home)
 
     result = await adapter.run_attempt(attempt(), factory_root=factory_root)
@@ -334,7 +337,7 @@ async def test_the_recorded_credential_source_is_redacted_provenance(
         "path_identity": provenance["path_identity"],
         "source_kind": "codex-file",
     }
-    assert str(credential_path) not in result.credential_source
+    assert str(declared_login) not in result.credential_source
 
 
 async def test_a_gateway_run_records_no_credential_source(
@@ -357,97 +360,60 @@ async def test_a_gateway_run_records_no_credential_source(
     assert result.credential_source is None
 
 
-# --- the discovery (FR-006, the analogue of discover_subscription_credential) ---
+# --- D-137: no builder uses the operator's own login ----------------------------
 
 
-def test_discovery_finds_the_measured_default_under_the_operator_home(
-    operator_home: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """FR-006 / trap 3: the measured default is `~/.codex/auth.json` — the
-    operator's real home, resolved the way Claude's discovery resolves it,
-    never this process's (per-node) HOME. `CODEX_HOME` is cleared because the
-    relocated-home case is the next test's: a host that happens to export one
-    must not decide this answer."""
-    monkeypatch.delenv("CODEX_HOME", raising=False)
-    credential = _write_auth_json(operator_home)
-    assert discover_codex_credential() == credential
-
-
-def test_discovery_prefers_the_codex_home_the_worker_declares(
-    tmp_path: Path, operator_home: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """CODEX_HOME relocates the whole tree (measured, trap 3): a worker host
-    that sets it keeps its credential there, and discovery follows the
-    variable the CLI itself would read — before the default."""
-    relocated = tmp_path / "relocated-codex-home"
-    planted = relocated / "auth.json"
-    planted.parent.mkdir(parents=True)
-    planted.write_text(json.dumps(FAKE_AUTH_JSON), encoding="utf-8")
-    _write_auth_json(operator_home)  # the default location carries one too
-    monkeypatch.setenv("CODEX_HOME", str(relocated))
-
-    assert discover_codex_credential() == planted
-
-
-def test_discovery_answers_none_when_no_credential_exists(
-    operator_home: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An absent credential is `None`, never an invented path — the caller
-    owns the refusal, the way Claude's discovery's caller does."""
-    monkeypatch.delenv("CODEX_HOME", raising=False)
-    assert discover_codex_credential() is None
-
-
-# --- the missing-credential refusal (the analogue of Claude's) ------------------
-
-
-async def test_a_subscription_attempt_without_a_credential_refuses_at_the_seam(
+@pytest.mark.parametrize("declared", ["neither", "owner-only", "source-only"])
+async def test_an_undeclared_owner_refuses_and_leaves_the_operators_login_alone(
     adapter: Any,
     attempt: Callable[..., AttemptContext],
     worktree: Path,
     factory_root: Path,
     node_home: Path,
     operator_home: Path,
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    declared: str,
 ) -> None:
-    """No discovered `auth.json`, no gateway fallback: the attempt refuses by
-    name before the sandbox forks — the seam Claude's missing credential
-    refuses at, naming the remedy instead of spending an attempt discovering
-    it."""
-    monkeypatch.delenv("CODEX_HOME", raising=False)
+    """Constitution XI says the operator login is never reused, and a worker that
+    declared no owner used to copy it into the node's home. The host here has a
+    valid login in both places the CLI keeps one, and the launch still refuses
+    before a child starts, naming what to declare."""
+    _write_auth_json(operator_home)
+    relocated = _write_auth_json(tmp_path / "relocated")
+    monkeypatch.setenv(CODEX_HOME_ENV, str(relocated.parent))
+    if declared == "owner-only":
+        monkeypatch.setenv(CODEX_OWNER_PATH_ENV, str(tmp_path / "codex-owner"))
+    elif declared == "source-only":
+        monkeypatch.setenv(CODEX_BOOTSTRAP_SOURCE_ENV, str(relocated))
 
-    with pytest.raises(AdapterError) as excinfo:
+    with pytest.raises(AdapterError) as refusal:
         await adapter.run_attempt(attempt(), factory_root=factory_root)
 
-    assert "auth.json" in str(excinfo.value)
-    assert "codex login" in str(excinfo.value)
+    message = str(refusal.value)
+    assert CODEX_OWNER_PATH_ENV in message
+    assert CODEX_BOOTSTRAP_SOURCE_ENV in message
+    assert "No builder uses the operator's own Codex login" in message
+    assert not (worktree / RECORD_DIRNAME).exists()
+    assert not (codex_home(node_home) / "auth.json").exists()
 
 
-# --- US3-S3: the rotation hazard, named not solved -------------------------------
+async def test_a_declared_login_that_is_missing_refuses_beside_a_valid_operator_login(
+    adapter: Any,
+    attempt: Callable[..., AttemptContext],
+    worktree: Path,
+    factory_root: Path,
+    node_home: Path,
+    operator_home: Path,
+    declared_login: Path,
+) -> None:
+    """A declared source that is not there stays missing. It is never replaced by
+    the login the host happens to have."""
+    _write_auth_json(operator_home)
+    declared_login.unlink()
 
+    with pytest.raises(AdapterError):
+        await adapter.run_attempt(attempt(), factory_root=factory_root)
 
-def test_the_rotation_hazard_is_recorded_inherited_and_unmeasured() -> None:
-    """US3-S3: a subscription credential that rotates on use is an INHERITED
-    hazard, UNMEASURED FOR CODEX — the same caveat Claude's discovery carries,
-    recorded in the committed source beside the discovery that copies the
-    file, where a reader meets it.
-
-    Asserted over the source text because that is where the record lives: the
-    spec's wording (inherited, not measured) is a property of the discovery's
-    own docstring, not of any runtime behaviour this story could measure —
-    measuring rotation would take a live ChatGPT credential and an epic of
-    its own."""
-    from factory.workgraph import adapter as adapter_module
-
-    source = Path(adapter_module.__file__).read_text(encoding="utf-8")
-    normalized = " ".join(source.split())
-    for fragment in (
-        "INHERITED HAZARD",
-        "UNMEASURED FOR CODEX",
-        "rotates on use",
-        "The per-node copy prevents concurrent nodes",
-    ):
-        assert fragment in normalized, (
-            f"the rotation-hazard record must name {fragment!r} beside the "
-            f"discovery that copies the credential"
-        )
+    assert not (worktree / RECORD_DIRNAME).exists()
+    assert not (codex_home(node_home) / "auth.json").exists()

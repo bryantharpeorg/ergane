@@ -307,6 +307,38 @@ A later tag carries more. Commits after 0.9.0 already add these:
 - A reaped worker version's usage ledger, verdicts and transcripts are moved to
   `reaped-evidence/` under the supervision home before its checkout is removed.
   See [`ergane worker`](cli/worker.md).
+- A Codex subscription builder needs a declared owner (D-137). A worker that sets
+  neither `ERGANE_CODEX_OWNER_PATH` nor `ERGANE_CODEX_BOOTSTRAP_SOURCE` used to
+  run one on the login in `$CODEX_HOME` or `~/.codex`. It now refuses the launch
+  and names both variables, and no builder uses that login. A judge on a Codex
+  subscription is not changed: it still runs on the worker account's own login.
+- An expired Claude login is noticed. A worker with no `CLAUDE_CODE_OAUTH_TOKEN`
+  that finds an interactive login whose access token has expired refuses each
+  Claude subscription attempt before it starts, without charging the story, and
+  names both remedies. Earlier versions could not read the expiry and launched
+  the attempt to fail. A worker that has the token is not affected.
+- A sandboxed builder can ask a question and carry on (D-134). Its question used to
+  stay in the sandbox, so every question ended the attempt. A builder now waits up
+  to 30 minutes for the answer before it does that. `ergane build answer` also
+  reaches a builder that is still waiting. When the attempt that asked is over and
+  did not end on that question, the question is closed and an answer is refused.
+- An attempt whose provider refused every request for a limit (429) no longer
+  spends one of the story's attempts. After several in a row the operator is
+  asked, and silence pauses the epic instead of ending the story.
+- A Claude Code or Codex builder whose account runs out of its usage window no
+  longer fails its story. The work so far is kept, `ergane build status` says when
+  the next attempt starts, and no attempt is charged. The fourth such stop in a row
+  asks the operator. A gateway model's limit reached in the middle of an attempt
+  still counts as an ordinary failure.
+- A builder that has gone quiet says so. When its output, its session files and the
+  CPU time of its processes have not moved for 15 minutes, `ergane build status`
+  shows it, and after 30 minutes the operator gets one message for that attempt. A
+  hung agent used to read as running until its time limit. Nothing ends it earlier
+  than before.
+- Builder readiness looks for the executable each runner starts, so a Claude Code
+  builder needs `claude` on the worker's `PATH`. It used to look for one named
+  `claude-code`, which does not exist. If you made a `claude-code` link to get
+  past that, you can remove it once no older worker version is running.
 
 ## Known gaps
 

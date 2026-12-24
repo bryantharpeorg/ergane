@@ -41,6 +41,8 @@ from factory.config import (
     ANTIGRAVITY_AGENT,
     ANTIGRAVITY_BUS_PROXY,
     ANTIGRAVITY_EXECUTABLE,
+    CLAUDE_CODE_EXECUTABLE,
+    DETERMINISTIC_AGENT,
     load_personas,
     with_target_personas,
 )
@@ -52,6 +54,17 @@ from factory.workgraph.models import WorkGraph
 BUILDER_REQUIREMENTS_VERSION = 1
 BOOT_PROVIDER_VERSION = 1
 MANIFEST_FINGERPRINT = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+#: The executables each runner's adapter starts, found on the worker's `PATH`. A
+#: runner's name is not always the name of its binary: `claude-code` runs
+#: `claude`. A runner missing from this table requires its own name, so a new
+#: adapter is never waved through unchecked.
+RUNNER_EXECUTABLES: Mapping[str, tuple[str, ...]] = {
+    "claude-code": (CLAUDE_CODE_EXECUTABLE,),
+    "codex": ("codex",),
+    ANTIGRAVITY_AGENT: (ANTIGRAVITY_EXECUTABLE, ANTIGRAVITY_BUS_PROXY),
+    DETERMINISTIC_AGENT: (),
+}
 
 
 @dataclass(frozen=True)
@@ -152,9 +165,8 @@ def freeze_builder_requirements(
     rung's persona: a Haiku node's debugger is Sol on Codex, and comparing that
     attempt with the node's own runner refused every one of them.
 
-    An Antigravity node requires the executables its runner uses, `agy` and
-    `xdg-dbus-proxy`, rather than the runner's own name (275-US5). Every other
-    runner still requires an executable named for itself.
+    A node requires the executables its runner starts (`RUNNER_EXECUTABLES`),
+    not one named after the runner.
     """
     target = Path(graph.target_repo)
     manifest = _manifest_path(target)
@@ -196,11 +208,7 @@ def freeze_builder_requirements(
     )
     runner_tools: tuple[str, ...] = ()
     for runner in runners.values():
-        runner_tools += (
-            (ANTIGRAVITY_EXECUTABLE, ANTIGRAVITY_BUS_PROXY)
-            if runner == ANTIGRAVITY_AGENT
-            else (runner,)
-        )
+        runner_tools += RUNNER_EXECUTABLES.get(runner, (runner,))
     required_tools = sorted({*declared_tools, *runner_tools})
     rung_runners = sorted(
         {registry[name].agent for name in rung_personas if name in registry}

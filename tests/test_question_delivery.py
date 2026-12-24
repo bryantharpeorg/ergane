@@ -47,6 +47,7 @@ T008): until they land, every test here fails at import.
 
 from __future__ import annotations
 
+import asyncio
 import re
 import sqlite3
 from dataclasses import fields
@@ -58,6 +59,7 @@ import pytest
 from telegram.error import NetworkError
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
+from temporalio.service import RPCError, RPCStatusCode
 from temporalio.testing import ActivityEnvironment
 
 from factory.activities import notify_activities
@@ -588,6 +590,71 @@ async def test_find_ferried_question_reuses_a_pending_row_the_ferry_wrote(
     assert found.question_id == "ferry123456"
 
 
+@pytest.mark.parametrize(
+    ("asked_at_the_end", "same"),
+    [
+        (QUESTION_TEXT, True),
+        ("## OPERATOR QUESTION\n" + " ".join(QUESTION_TEXT.split()), True),
+        ("May I add a dependency?", False),
+        (QUESTION_TEXT + " And may I add a dependency?", False),
+    ],
+    ids=["same", "same-rewrapped", "another", "same-and-more"],
+)
+async def test_a_ferried_row_is_adopted_only_for_the_question_it_asks(
+    env: ActivityEnvironment, db_path: Path, telegram_env: None, bot: FakeBot,
+    asked_at_the_end: str, same: bool,
+) -> None:
+    """An agent asked in flight and ended its attempt on a question. Adopted for
+    another one, the row's answer would be handed over as the answer to that.
+
+    When it is another one the operator is asked it, and the first is closed: the
+    agent that asked it is gone. The row of another attempt is left alone.
+    """
+    ferried_id = await notify_activities.ferry_send_question(
+        "epic-of-it", EPIC, NODE, ATTEMPT, QUESTION_TEXT
+    )
+    elsewhere = await notify_activities.ferry_send_question(
+        "epic-of-it", EPIC, NODE, ATTEMPT + 1, QUESTION_TEXT
+    )
+
+    sent = await send(env, question_id=ferried_id, question_text=asked_at_the_end)
+
+    settled = {row["question_id"]: row["resolution"] for row in question_rows(db_path)}
+    if same:
+        assert sent.question_id == ferried_id
+        assert settled == {ferried_id: None, elsewhere: None}
+        assert len(bot.sent) == 2
+    else:
+        assert sent.question_id == WORKFLOW_ID
+        assert settled == {ferried_id: store.EXPIRED, elsewhere: None, WORKFLOW_ID: None}
+        assert asked_at_the_end in bot.sent[-1].text
+
+
+async def test_a_ferried_question_settled_while_it_was_adopted_is_asked_again(
+    env: ActivityEnvironment, db_path: Path, conn: sqlite3.Connection,
+    telegram_env: None, bot: FakeBot,
+) -> None:
+    """Its id is taken, and a send that insisted on it failed the question's
+    workflow and with it the node. A second delivery of the activity finds the
+    first one's row and does not page again."""
+    ferried_id = await notify_activities.ferry_send_question(
+        "epic-of-it", EPIC, NODE, ATTEMPT, QUESTION_TEXT
+    )
+    store.resolve_question(
+        conn, ferried_id, answer_text="do option A", resolved_at="2026-08-07T10:00:00Z"
+    )
+
+    first = await send(env, question_id=ferried_id)
+    second = await send(env, question_id=ferried_id)
+
+    assert first == second
+    assert first.question_id == WORKFLOW_ID
+    assert len(bot.sent) == 2, "the ferried one, and the one asked again"
+    assert {row["question_id"]: row["resolution"] for row in question_rows(db_path)} == {
+        ferried_id: store.ANSWERED, WORKFLOW_ID: None,
+    }
+
+
 async def test_find_ferried_question_ignores_a_row_for_a_different_attempt(
     env: ActivityEnvironment, db_path: Path, conn: sqlite3.Connection
 ) -> None:
@@ -671,3 +738,177 @@ def _pending_question_row(*, question_id: str, attempt: int) -> QuestionRecord:
         sent_at=_iso(sent),
         expires_at=_iso(sent + timedelta(seconds=QUESTION_TIMEOUT_S)),
     )
+
+
+# --- `ergane build answer` on a question whose builder is still running ----------
+#
+# A ferried question has no workflow of its own: its row names the epic, which
+# listens for no answer, and the builder's monitor polls the row. The verb only
+# signalled, so the operator read "sent" while the builder waited out its window.
+
+
+FERRIED_EPIC = "014-goto"
+
+
+class SignallingClient:
+    """Temporal, as far as an answer needs it: who was signalled, with what."""
+
+    def __init__(self) -> None:
+        self.signals: list[tuple[str, str, list[str]]] = []
+        #: What the epic says of its nodes. `None` is an epic that does not answer.
+        self.nodes: dict[str, dict[str, Any]] | None = {
+            NODE: {"attempt": ATTEMPT, "state": "RUNNING"}
+        }
+
+    def get_workflow_handle(self, workflow_id: str) -> Any:
+        client = self
+
+        class Handle:
+            async def signal(self, name: str, *, args: list[str]) -> None:
+                client.signals.append((workflow_id, name, args))
+
+            async def query(self, name: str) -> dict[str, Any]:
+                assert name == "epic_status"
+                if client.nodes is None:
+                    raise RPCError("no answer", RPCStatusCode.UNAVAILABLE, b"")
+                return {"nodes": client.nodes}
+
+        return Handle()
+
+
+@pytest.fixture
+def answer(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[..., Any]:
+    """`ergane build answer`, against a client that records what it was told."""
+    from factory.cli import nouns
+    from factory.cli.main import main as ergane_main
+
+    # No responders are configured on this host, whatever the real one says.
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    client = SignallingClient()
+
+    async def open_client() -> SignallingClient:
+        return client
+
+    monkeypatch.setattr(nouns, "_open_client", open_client)
+
+    def invoke(
+        question_id: str, text: str, nodes: Any = client.nodes
+    ) -> tuple[int, SignallingClient]:
+        client.nodes = nodes
+        try:
+            code = ergane_main(["build", "answer", FERRIED_EPIC, question_id, text])
+        except SystemExit as exit_request:
+            code = exit_request.code
+        return (0 if code is None else int(code)), client
+
+    return invoke
+
+
+def ferried(**overrides: Any) -> str:
+    """One question a running builder asked, recorded as the ferry records it."""
+    asked = {"workflow_id": f"epic-{FERRIED_EPIC}", "epic_id": FERRIED_EPIC, "node_id": NODE,
+             "attempt": ATTEMPT, "question_text": QUESTION_TEXT} | overrides
+    return asyncio.run(notify_activities.ferry_send_question(**asked))
+
+
+def test_an_answer_from_the_command_line_reaches_the_builder_that_is_waiting(
+    db_path: Path, answer: Callable[..., Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    question_id = ferried()
+
+    code, _ = answer(question_id, "key on the persona too")
+
+    assert code == 0, capsys.readouterr().err
+    assert (
+        asyncio.run(notify_activities.ferry_read_answer(question_id))
+        == "key on the persona too"
+    )
+    row = only_row(db_path)
+    assert (row["resolution"], row["answer_text"]) == (store.ANSWERED, "key on the persona too")
+
+    # The first answer stands, whichever channel the second one comes from.
+    code, _ = answer(question_id, "no, do not")
+    assert code == 1
+    assert only_row(db_path)["answer_text"] == "key on the persona too"
+
+
+@pytest.mark.parametrize(
+    "nodes",
+    [
+        {NODE: {"attempt": ATTEMPT + 1, "state": "RUNNING"}},
+        {NODE: {"attempt": ATTEMPT, "state": "VERIFYING"}},
+    ],
+    ids=["a-later-attempt", "being-verified"],
+)
+def test_an_answer_to_an_attempt_that_is_over_is_refused(
+    db_path: Path, answer: Callable[..., Any], capsys: pytest.CaptureFixture[str], nodes: Any
+) -> None:
+    """A row that its attempt did not close, because its worker died. The verb used
+    to say that the answer was recorded where the attempt is looking."""
+    question_id = ferried()
+
+    code, client = answer(question_id, "too late", nodes)
+
+    assert code == 1
+    assert "which is over" in capsys.readouterr().err
+    assert client.signals == []
+    assert only_row(db_path)["resolution"] is None
+
+
+def test_an_epic_that_does_not_answer_does_not_stop_an_answer(
+    db_path: Path, answer: Callable[..., Any]
+) -> None:
+    """Control: silence is no proof that the attempt is over."""
+    question_id = ferried()
+
+    code, _ = answer(question_id, "key on the persona too", None)
+
+    assert code == 0
+    assert only_row(db_path)["resolution"] == store.ANSWERED
+
+
+def test_an_answer_to_a_closed_question_is_refused(
+    db_path: Path, answer: Callable[..., Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    question_id = ferried()
+    notify_activities.close_attempt_questions(FERRIED_EPIC, NODE, ATTEMPT)
+
+    code, client = answer(question_id, "too late")
+
+    assert code == 1
+    assert "expired" in capsys.readouterr().err
+    assert client.signals == []
+    assert only_row(db_path)["answer_text"] is None
+
+
+def test_closing_questions_creates_no_store_and_hides_no_failure(
+    db_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It runs as every attempt ends, on hosts that have never asked anything."""
+    notify_activities.close_attempt_questions(FERRIED_EPIC, NODE, ATTEMPT)
+    assert not db_path.exists()
+
+    ferried()
+
+    def refuse(*_: Any, **__: Any) -> int:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(store, "expire_attempt_questions", refuse)
+    notify_activities.close_attempt_questions(FERRIED_EPIC, NODE, ATTEMPT)
+    assert only_row(db_path)["resolution"] is None
+
+
+def test_a_question_with_its_own_workflow_is_signalled_and_left_to_it(
+    db_path: Path, answer: Callable[..., Any]
+) -> None:
+    """Control: that workflow settles the row itself, so a write here would be a
+    second writer racing it (041 plan trap 10)."""
+    question_id = ferried(workflow_id="aaaa11112222")
+
+    code, client = answer(question_id, "ship it")
+
+    assert code == 0
+    assert client.signals == [
+        ("aaaa11112222", "question_answered", [question_id, "ship it"])
+    ]
+    assert only_row(db_path)["resolution"] is None

@@ -17,6 +17,10 @@ from pathlib import Path
 
 import pytest
 
+from factory.activities.verify_activities import (
+    DetectQuestionInput,
+    detect_operator_question_activity,
+)
 from factory.config import SUBSCRIPTION_AGENT, Persona, WriteScope
 from factory.usage.models import Termination
 from factory.verify.ladder import (
@@ -28,8 +32,10 @@ from factory.verify.models import AttemptRecord, OverallVerdict
 from factory.workgraph.adapter import (
     CLAUDE_CODE_OAUTH_TOKEN,
     CREDENTIAL_SOURCE_OAUTH_TOKEN,
+    STDOUT_LOG_NAME,
     ClaudeCodeAdapter,
     HostAgentBackend,
+    _credential_expiry,
     discover_subscription_credential,
 )
 from factory.workgraph.models import AttemptContext
@@ -153,6 +159,19 @@ def _credential_with_expiry(expires_at: str) -> dict:
     }
 
 
+def _real_shape(expires_at: object) -> dict:
+    """The shape the CLI writes, measured by spec 070: every field nested under
+    `claudeAiOauth`, and the expiry a number of milliseconds since the epoch."""
+    return {
+        "claudeAiOauth": {
+            "accessToken": "fake-access-token",
+            "refreshToken": "fake-refresh-token",
+            "expiresAt": expires_at,
+            "scopes": ["claude_code"],
+        }
+    }
+
+
 def _write_credential(path: Path, content: dict | str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     if isinstance(content, dict):
@@ -198,6 +217,54 @@ async def test_expired_credential_refused_before_fork(
     assert not invocations(worktree)
 
 
+# --- a refusal before the launch leaves an archive every later reader can read
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_before_the_launch_is_readable_by_the_question_detector(
+    adapter: ClaudeCodeAdapter,
+    factory_root: Path,
+    worktree: Path,
+    stub_home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The workflow scans every finished attempt for an operator question. A
+    refusal before the launch used to leave an archive with no `stdout.log`, so
+    that scan raised and the node was killed instead of taking the uncharged
+    pre-agent path. An earlier execution's log, question marker included, is
+    moved aside and never read as this attempt's."""
+    operator_home = _fake_operator_home(tmp_path)
+    expired = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+    _write_credential(
+        operator_home / ".claude" / ".credentials.json",
+        _credential_with_expiry(expired),
+    )
+    monkeypatch.setattr(
+        "factory.workgraph.adapter._operator_home", lambda: operator_home
+    )
+    monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
+    context = _attempt_context(factory_root=factory_root, worktree=worktree)
+
+    first = await adapter.run_attempt(context, factory_root=factory_root)
+    log = Path(first.transcript_path) / STDOUT_LOG_NAME
+    marker = await detect_operator_question_activity(
+        DetectQuestionInput(transcript_path=first.transcript_path)
+    )
+    assert marker.is_question is False
+    assert log.read_text(encoding="utf-8").strip() == first.detail
+
+    log.write_text("## OPERATOR QUESTION\n\nfrom an earlier execution\n", encoding="utf-8")
+    again = await adapter.run_attempt(context, factory_root=factory_root)
+    marker = await detect_operator_question_activity(
+        DetectQuestionInput(transcript_path=again.transcript_path)
+    )
+    assert marker.is_question is False
+    assert log.read_text(encoding="utf-8").strip() == again.detail
+    preserved = log.with_name(f"stdout-{SESSION_ID}.log")
+    assert "from an earlier execution" in preserved.read_text(encoding="utf-8")
+
+
 # --- T013 [P] [US2-S2] future expiry proceeds unchanged -----------------------
 
 
@@ -229,6 +296,93 @@ async def test_future_expiry_proceeds_unchanged(
 
     assert result.termination == Termination.COMPLETED
     assert last_invocation(worktree).env["HOME"] == str(stub_home)
+
+
+# --- the shape the CLI really writes ------------------------------------------
+
+
+def _epoch_ms(moment: datetime) -> int:
+    return int(moment.timestamp() * 1000)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("offset", "termination"),
+    [
+        (timedelta(hours=-1), Termination.PRE_AGENT_FAILURE),
+        (timedelta(hours=8), Termination.COMPLETED),
+    ],
+    ids=["expired-is-refused", "live-proceeds"],
+)
+async def test_the_expiry_of_a_real_credential_file_is_read(
+    adapter: ClaudeCodeAdapter,
+    factory_root: Path,
+    worktree: Path,
+    stub_home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    offset: timedelta,
+    termination: Termination,
+) -> None:
+    """The expiry used to be looked for at the top level, as text. A real file
+    has it one level down, as a number, so an expired login was never noticed and
+    every attempt on it was launched to fail."""
+    operator_home = _fake_operator_home(tmp_path)
+    expires_at = datetime.now(timezone.utc) + offset
+    _write_credential(
+        operator_home / ".claude" / ".credentials.json",
+        _real_shape(_epoch_ms(expires_at)),
+    )
+    monkeypatch.setattr(
+        "factory.workgraph.adapter._operator_home", lambda: operator_home
+    )
+    monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
+    write_control(stub_home)
+
+    context = _attempt_context(factory_root=factory_root, worktree=worktree)
+    result = await adapter.run_attempt(context, factory_root=factory_root)
+
+    assert result.termination == termination
+    launched = bool(invocations(worktree))
+    assert launched is (termination is Termination.COMPLETED)
+    if not launched:
+        assert expires_at.isoformat()[:16] in result.detail
+        assert "claude auth login" in result.detail
+        assert CLAUDE_CODE_OAUTH_TOKEN in result.detail
+
+
+MOMENT = datetime(2026, 9, 1, 4, 12, 34, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        (_real_shape(_epoch_ms(MOMENT)), MOMENT),
+        (_real_shape(float(_epoch_ms(MOMENT))), MOMENT),
+        (_real_shape("2026-09-01T04:12:34Z"), MOMENT),
+        # Each field is looked for where it is: a nested object that does not
+        # record an expiry leaves the top level's standing.
+        ({"claudeAiOauth": {"accessToken": "x"}, "expiresAt": "2026-09-01T04:12:34Z"}, MOMENT),
+        # No offset is read as UTC, so it can be compared at all.
+        ({"expiresAt": "2026-09-01T04:12:34"}, MOMENT),
+        (_real_shape(True), None),
+        (_real_shape(10**30), None),
+        (_real_shape(float("nan")), None),
+        (_real_shape(None), None),
+        ({"claudeAiOauth": ["not", "a", "mapping"]}, None),
+        ("[1, 2, 3]", None),
+    ],
+    ids=[
+        "epoch-ms", "epoch-ms-float", "nested-iso", "top-level-beside-nested",
+        "naive-is-utc", "bool", "out-of-range", "not-a-number", "null",
+        "nested-is-not-a-mapping", "root-is-not-a-mapping",
+    ],
+)
+def test_an_expiry_is_read_or_unknown(
+    tmp_path: Path, content: dict | str, expected: datetime | None
+) -> None:
+    path = _write_credential(tmp_path / ".credentials.json", content)
+    assert _credential_expiry(path) == expected
 
 
 # --- T014 [P] [US2-S3] long-lived token present: expired file is irrelevant ---

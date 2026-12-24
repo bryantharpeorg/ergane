@@ -28,7 +28,13 @@ from pathlib import Path
 from typing import Mapping
 
 from factory.cli.errors import OperatorError
-from factory.config import resolve_default_registry_path
+from factory.config import (
+    ROUTE_SUBSCRIPTION,
+    ConfigError,
+    effective_route,
+    load_personas,
+    resolve_default_registry_path,
+)
 from factory.controlplane.config import ControlPlaneConfig, resolve_config_path
 from factory.controlplane.resolve import temporal_target_for
 from factory.registry import Registry, load_registry, resolve_state_home
@@ -185,11 +191,24 @@ REFERENCE_ENVIRONMENT_NAMES: tuple[str, ...] = (
     "ERGANE_VERSION",
 )
 
+#: The long-lived token a Claude subscription persona runs on
+#: (`factory.workgraph.adapter.CLAUDE_CODE_OAUTH_TOKEN`; spelled here so that a
+#: compose file does not import the adapter).
+CLAUDE_TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"
+
+#: The registry's name for the runner that reads it.
+_CLAUDE_RUNNER = "claude-code"
+
 #: What the operational project adds, additively: a `.env` value reaches the
 #: engine only if declared here — trap 3's registry pin and R6's database pin.
+#: The Claude token is the exception that has no `.env` value: it is a credential,
+#: so only its name is written and Compose reads it from the operator's shell. No
+#: login file is mounted, which makes the token the engine's one way to run a
+#: Claude subscription persona.
 _OPERATIONAL_ENVIRONMENT_NAMES: tuple[str, ...] = (
     "ERGANE_PERSONAS_PATH",
     "ERGANE_TEMPORAL_DB_FILENAME",
+    CLAUDE_TOKEN_ENV,
 )
 
 
@@ -229,6 +248,44 @@ def derived_environment_names() -> set[str]:
     )
     env_names.update({"PATH", "LANG", "TERM", "HOME"})
     return env_names
+
+
+def subscription_notices(
+    *,
+    personas_path: Path | None = None,
+    environ: Mapping[str, str] | None = None,
+) -> tuple[str, ...]:
+    """What the operator should hear at install about personas with no login here.
+
+    The engine mounts no login, so a subscription persona it cannot authenticate
+    fails at its first dispatch, naming a login the operator already has. A
+    registry that does not load earns no notice: the verification run refuses it.
+    """
+    source = os.environ if environ is None else environ
+    try:
+        personas = load_personas(personas_path)
+    except ConfigError:
+        return ()
+    claude: list[str] = []
+    unsupported: list[str] = []
+    for name, persona in personas.items():
+        if effective_route(persona.route, persona.agent) != ROUTE_SUBSCRIPTION:
+            continue
+        (claude if persona.agent == _CLAUDE_RUNNER else unsupported).append(name)
+    notices: list[str] = []
+    if claude and not source.get(CLAUDE_TOKEN_ENV):
+        notices.append(
+            f"{CLAUDE_TOKEN_ENV} is not set, so these Claude subscription personas "
+            f"cannot run in the engine: {', '.join(claude)}. Export a token from "
+            "`claude setup-token` and re-run `ergane install`."
+        )
+    if unsupported:
+        notices.append(
+            "these subscription personas cannot run in the engine, which has no "
+            f"login for their runner: {', '.join(unsupported)}. Route them through "
+            "the gateway, or run their stories from a worker on the host."
+        )
+    return tuple(notices)
 
 
 # --- The project data ---

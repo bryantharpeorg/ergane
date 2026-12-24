@@ -35,6 +35,31 @@ def inspection_source() -> Path:
     return scratch_parent() / 'inspection-only'
 
 
+def blank_file() -> Path:
+    """An empty file to mount over one a sandbox must not show. Naming it is pure."""
+    return scratch_parent().with_name('sandbox-blank')
+
+
+def ensure_blank_file() -> None:
+    """Make `blank_file` for a launch. It is shared, empty and never removed."""
+    path = blank_file()
+    try:
+        parent_fd = _open_directory(path.parent, create=True)
+        try:
+            fd = os.open(path.name, os.O_RDONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK,
+                         0o400, dir_fd=parent_fd)
+        finally:
+            os.close(parent_fd)
+        try:
+            value = os.fstat(fd)
+        finally:
+            os.close(fd)
+    except OSError as error:
+        raise ScratchError(f'SANDBOX_BLANK_FILE: storage unavailable (errno={error.errno})') from error
+    if not stat.S_ISREG(value.st_mode) or value.st_size:
+        raise ScratchError(f'SANDBOX_BLANK_FILE: {path} is not an empty file')
+
+
 # Linux statfs magic values with known persistent filesystem semantics. Unknown
 # filesystems (including overlay with unproven upper storage) refuse explicitly.
 _DISK = {0xEF53: 'ext', 0x58465342: 'xfs', 0x9123683E: 'btrfs',

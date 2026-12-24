@@ -320,11 +320,13 @@ def test_an_antigravity_node_requires_agy_and_the_bus_proxy(tmp_path: Path) -> N
     assert "antigravity" not in frozen["required_tools"]
 
 
-def test_a_graph_with_no_antigravity_node_freezes_what_it_did_before(tmp_path: Path) -> None:
+def test_a_graph_with_no_antigravity_node_requires_only_its_own_runners(tmp_path: Path) -> None:
+    executables = {"claude-code": "claude", "codex": "codex"}
     for agents in (("claude-code",), ("codex",), ("claude-code", "codex")):
         frozen = _freeze(tmp_path, "-".join(agents), *agents)
 
-        assert frozen["required_tools"] == sorted(["uv", *agents]), agents
+        expected = sorted(["uv", *(executables[agent] for agent in agents)])
+        assert frozen["required_tools"] == expected, agents
         assert ANTIGRAVITY_EXECUTABLE not in frozen["required_tools"]
         assert ANTIGRAVITY_BUS_PROXY not in frozen["required_tools"]
 

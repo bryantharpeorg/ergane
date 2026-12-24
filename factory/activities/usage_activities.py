@@ -610,6 +610,14 @@ async def teardown_attempt(request: TeardownInput) -> UsageRecord:
     row, and revoking an already-absent key is a normal outcome.
     """
     from factory.activities.agent_activities import factory_root
+    from factory.activities.notify_activities import close_attempt_questions
+
+    # An attempt a kill or a dead worker cut short could not close its own. One that
+    # ended on its question has handed it to a workflow, which keeps it open.
+    if request.termination != Termination.QUESTION:
+        close_attempt_questions(
+            request.lease.epic_id, request.lease.node_id, request.lease.attempt
+        )
 
     # The archive is the builder's: it is kept per attempt, and the judge scores
     # that same attempt. Read for a judge, it books the builder's tokens twice.

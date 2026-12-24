@@ -145,6 +145,19 @@ def detect_codex_question(
     return detect_final_message_question(final_message.text)
 
 
+def same_question(one: str, other: str) -> bool:
+    """Whether two texts ask the same thing, word for word.
+
+    Line breaks and the marker heading do not count. Anything else does: an answer
+    given to one question must never be handed over as the answer to another.
+    """
+
+    def words(text: str) -> list[str]:
+        return text.replace(QUESTION_HEADING, " ").split()
+
+    return words(one) == words(other)
+
+
 # --- the read ----------------------------------------------------------------
 
 

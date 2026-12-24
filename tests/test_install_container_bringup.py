@@ -200,6 +200,29 @@ def test_choosing_the_container_generates_consents_writes_ups_waits_and_verifies
     assert len(consent) == 1 and consent[0].default == "y"
 
 
+def test_the_install_names_the_personas_the_engine_has_no_login_for(
+    walkthrough: Callable[..., tuple[Run, ScriptedPrompter]],
+    engine: Callable[..., Recorder],
+    engine_host: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The engine mounts no login, so a subscription persona fails at its first
+    dispatch. The operator hears it here, before the engine is brought up."""
+    from tests.test_container_project import SUBSCRIPTION_PERSONAS
+
+    registry = engine_host.parent / "home" / ".config" / "ergane" / "personas.yaml"
+    registry.write_text(SUBSCRIPTION_PERSONAS, encoding="utf-8")
+    monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
+    engine(verify=CommandResult(0, FIXTURE_VERIFY_OUTPUT))
+
+    run, _prompter = walkthrough(_answers() + [ENGINE_CONTAINER, CONSENT])
+
+    assert run.code == EXIT_OK, run.stdout + run.stderr
+    before_verify = run.stdout.partition(FIXTURE_VERIFY_OUTPUT)[0]
+    assert "sub-builder" in before_verify and "CLAUDE_CODE_OAUTH_TOKEN" in before_verify
+    assert "sub-reviewer" in before_verify
+
+
 def test_the_host_side_verify_never_runs_on_the_container_path(
     monkeypatch: pytest.MonkeyPatch,
     walkthrough: Callable[..., tuple[Run, ScriptedPrompter]],

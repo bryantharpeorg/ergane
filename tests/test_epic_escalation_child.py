@@ -28,6 +28,7 @@ from temporalio.testing import WorkflowEnvironment
 from factory.activities.notify_activities import (
     expire_escalation,
     expire_question,
+    ferry_send_question,
     find_ferried_question,
     send_escalation,
     send_question,
@@ -366,6 +367,46 @@ async def test_build_answer_reaches_the_question_child_and_settles_its_row(
     # The exchange reached the next attempt's prompt verbatim (008 FR-003) —
     # the epic-side behaviour the migration had to preserve.
     assert "ergane-buildout" in script.prompts_for("us1")[1]
+
+
+@pytest.mark.parametrize("same", [True, False], ids=["the-same-question", "another-question"])
+async def test_an_answer_is_given_only_to_the_question_it_answers(
+    env: WorkflowEnvironment, db_path: Path, adapter: FakeAdapter, dialled: None, same: bool
+) -> None:
+    """An agent asks in flight, gets no answer, and ends its attempt on a question.
+
+    If it is another one, the operator has to see it. It used to take over the
+    first question's row: the operator saw and answered the first, and the next
+    agent was told that the answer was to the second.
+    """
+    ferried_id = await ferry_send_question(
+        f"epic-{EPIC_ID}", EPIC_ID, "us1", 1, "which base\nbranch should this target?"
+    )
+    at_the_end = "which base branch should this target?" if same else "may I add a dependency?"
+    script = RealNotifyWorld({"us1": [passing(), passing()]}, client=env.client)
+    script.question_bodies["us1"] = at_the_end
+
+    async with start_epic(env, script, graph=one_node()) as handle:
+        [row] = await until(
+            "the question's own workflow to hold the one open row",
+            lambda: [
+                row for row in read(db_path, store.pending_questions)
+                if row.workflow_id != f"epic-{EPIC_ID}"
+            ],
+        )
+        assert read(db_path, store.pending_questions) == [row]
+        assert (row.question_id == ferried_id) is same
+        assert " ".join(row.question_text.split()) == at_the_end
+        assert await _answer(EPIC_ID, row.question_id, "the answer to that") == 0
+        await handle.result()
+
+    pages = [delivered.message.text for delivered in adapter.delivered]
+    assert len(pages) == (1 if same else 2)
+    assert " ".join(at_the_end.split()) in " ".join(pages[-1].split())
+    told = script.prompts_for("us1")[1]
+    assert at_the_end in told and "the answer to that" in told
+    if not same:
+        assert read(db_path, store.get_question, ferried_id).resolution == store.EXPIRED
 
 
 # --- runtime evidence, pasted verbatim (constitution VIII / D-037) -----------

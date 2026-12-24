@@ -17,14 +17,23 @@ The fix gives that case the answer gateway already gets: no durable owner, so
 the check is not applicable. These tests pin the Claude case alongside the
 Codex case, which must still refuse when its owner is missing, and the gateway
 case, which is unchanged.
+
+Readiness also looked on `PATH` for an executable named after the runner, and no
+binary is called `claude-code`: the adapter starts `claude`. Every Claude builder
+on a host without a hand-made `claude-code` link was refused before launch. The
+last tests here hold the frozen requirement to the name the adapter starts.
 """
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
+
 from factory.supervision import worker_readiness
+from factory.workgraph.adapter import _ADAPTERS, DEFAULT_EXECUTABLE
 
 
 def _requirements(runner: str) -> dict[str, Any]:
@@ -130,3 +139,80 @@ def test_a_gateway_builder_is_unchanged(monkeypatch) -> None:
         assert check.status == "not_applicable", (agent, check)
         assert check.reason == "gateway route has no durable owner"
         assert worker_readiness.builder_readiness_refusal(receipt) is None
+
+
+# --- the executable the adapter starts, not the runner's name --------------------
+
+
+def _freeze(tmp_path: Path, agent: str) -> dict[str, Any]:
+    target = tmp_path / "target"
+    target.mkdir()
+    (target / "ergane.yaml").write_text(
+        "version: 1\nruntime: python\ncompleteness: opt_out\ngates:\n  lint: ruff check\n",
+        encoding="utf-8",
+    )
+    return worker_readiness.freeze_builder_requirements(
+        SimpleNamespace(
+            target_repo=str(target),
+            nodes=[SimpleNamespace(id="us1", persona="implementer")],
+        ),
+        registry={"implementer": SimpleNamespace(agent=agent)},
+        rung_personas=(),
+    )
+
+
+def _host_with(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *names: str) -> None:
+    """A `PATH` holding exactly these executables."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name in names:
+        tool = bin_dir / name
+        tool.write_text("#!/bin/sh\n", encoding="utf-8")
+        tool.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bin_dir))
+
+
+def _tools_check(requirements: dict[str, Any]):
+    receipt = worker_readiness.check_builder_requirements(
+        requirements,
+        _context("claude-code", "subscription", requirements),
+        boot=_boot(),
+        observed=worker_readiness.observed_builder_host(
+            requirements, target_repo=requirements["target"]
+        ),
+        owner_state=None,
+        delivery_id="delivery-1",
+    )
+    [check] = [c for c in receipt.checks if c.check_id == "required-tools"]
+    return check
+
+
+@pytest.mark.parametrize("found", [True, False], ids=["claude", "no-claude"])
+def test_a_claude_builder_requires_the_executable_its_adapter_starts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, found: bool
+) -> None:
+    monkeypatch.setattr(worker_readiness, "builder_owner_provider", None)
+    requirements = _freeze(tmp_path, "claude-code")
+    assert requirements["required_tools"] == [DEFAULT_EXECUTABLE]
+    _host_with(tmp_path, monkeypatch, *([DEFAULT_EXECUTABLE] if found else []))
+
+    check = _tools_check({**requirements, "target": str(tmp_path / "target")})
+
+    if found:
+        assert check.status == "satisfied", check
+    else:
+        assert check.status == "mismatch", check
+        assert check.reason.endswith(f": {DEFAULT_EXECUTABLE}"), check
+
+
+def test_a_node_that_runs_no_agent_requires_no_executable(tmp_path: Path) -> None:
+    assert _freeze(tmp_path, "none")["required_tools"] == []
+
+
+def test_a_runner_the_table_does_not_know_requires_its_own_name(tmp_path: Path) -> None:
+    assert _freeze(tmp_path, "a-new-runner")["required_tools"] == ["a-new-runner"]
+
+
+def test_every_adapter_names_the_executables_it_starts() -> None:
+    """A fourth runner that forgets this table would be looked up by its own name."""
+    assert set(_ADAPTERS) <= set(worker_readiness.RUNNER_EXECUTABLES)

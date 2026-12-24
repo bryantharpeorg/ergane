@@ -36,7 +36,13 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from temporalio.exceptions import ApplicationError
 
+from factory.activities.verify_activities import (
+    DETECT_FAILED,
+    DetectQuestionInput,
+    detect_operator_question_activity,
+)
 from factory.verify.question import (
     QUESTION_HEADING,
     QuestionMarker,
@@ -209,6 +215,31 @@ def test_an_unreadable_transcript_is_an_infrastructure_failure(tmp_path: Path) -
             detect_operator_question(transcript)
     finally:
         (transcript / "stdout.log").chmod(0o644)
+
+
+# --- an attempt whose worker died archived nothing at all -------------------
+
+
+async def test_an_attempt_with_no_archive_asked_no_question(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A worker that died mid-attempt leaves a TIMEOUT whose `transcript_path` is
+    empty. That is no archive to read, so there is no question in it. It used to
+    be read as the worker's own directory, and the node was killed naming a
+    `stdout.log` nobody had looked for."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "stdout.log").write_text(f"{MARKER}\n\nnot this attempt's\n")
+    assert await detect_operator_question_activity(
+        DetectQuestionInput(transcript_path="")
+    ) == QuestionMarker(is_question=False)
+
+
+async def test_a_named_archive_that_is_missing_still_raises(tmp_path: Path) -> None:
+    with pytest.raises(ApplicationError) as refusal:
+        await detect_operator_question_activity(
+            DetectQuestionInput(transcript_path=str(tmp_path / "attempt-1"))
+        )
+    assert refusal.value.type == DETECT_FAILED
 
 
 # --- the heading constant is the contract the prompt teaches ----------------

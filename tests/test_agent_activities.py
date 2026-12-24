@@ -68,9 +68,11 @@ T015): until the module lands, every test here fails at import.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import inspect
 import json
 import os
+import sqlite3
 import time
 import uuid
 from dataclasses import replace
@@ -109,6 +111,11 @@ from factory.activities.agent_activities import (
     resolve_persona,
     run_agent_attempt,
     salvage_worktree,
+)
+from factory.activities.notify_activities import ferry_send_question
+from factory.activities.verify_activities import (
+    ERGANE_VERIFICATION_DB_PATH_ENV,
+    VERIFICATION_DB_PATH_ENV,
 )
 from factory.config import Persona, WriteScope, load_personas
 from factory.usage.models import Termination
@@ -1158,6 +1165,81 @@ async def test_a_cancelled_attempt_dies_keeps_its_evidence_and_reports_killed(
     assert archived_transcript_events(factory_root) == [TRANSCRIPT_START]
     # A stale pid is a reap of somebody else on the next attempt (R4).
     assert not pid_file(factory_root, EPIC, NODE).exists()
+
+
+#: Asks through the ferry, then waits until the test has seen the question's row.
+_ASK_IN_FLIGHT = """
+echo 'Which key?' > "$ATTEMPT_ARCHIVE/ferry/question.tmp"
+mv "$ATTEMPT_ARCHIVE/ferry/question.tmp" "$ATTEMPT_ARCHIVE/ferry/question"
+timeout 60 sh -c 'until [ -e "$ATTEMPT_ARCHIVE/ferry/go" ]; do sleep 0.05; done'
+"""
+_END_ON_IT = "printf '## OPERATOR QUESTION\\nWhich key?\\n'"
+
+
+@pytest.fixture
+def questions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Callable[[], list[tuple[str, str | None]]]:
+    """Every recorded question and how it was settled, from a store of this test's."""
+    path = tmp_path / "verification.db"
+    monkeypatch.setenv(ERGANE_VERIFICATION_DB_PATH_ENV, str(path))
+    monkeypatch.delenv(VERIFICATION_DB_PATH_ENV, raising=False)
+    monkeypatch.setattr(agent_activities, "HEARTBEAT_INTERVAL_S", 0.05)
+
+    def read() -> list[tuple[str, str | None]]:
+        if not path.exists():
+            return []
+        with contextlib.closing(sqlite3.connect(path)) as conn:
+            return conn.execute(
+                "SELECT question_text, resolution FROM questions ORDER BY rowid"
+            ).fetchall()
+
+    return read
+
+
+@pytest.mark.parametrize("ending", ["on-the-question", "without-it", "cancelled"])
+async def test_a_question_asked_in_flight_ends_with_its_attempt_unless_it_is_handed_on(
+    env: ActivityEnvironment,
+    context: Callable[..., AttemptContext],
+    factory_root: Path,
+    questions: Callable[[], list[tuple[str, str | None]]],
+    ending: str,
+) -> None:
+    """Only the running agent reads the answer. After any ending but the marker the
+    row stayed open for ever, and took an answer that nobody read."""
+    commands = _ASK_IN_FLIGHT + (_END_ON_IT if ending == "on-the-question" else "")
+    write_control(home_path(factory_root, EPIC, NODE), commands=commands)
+
+    running = asyncio.create_task(env.run(run_agent_attempt, context()))
+    await wait_until(lambda: bool(questions()), what="the question to be recorded")
+    if ending == "cancelled":
+        env.cancel()
+        with pytest.raises(CancelledError):
+            await running
+    else:
+        (archive_dir(factory_root) / "ferry/go").touch()
+        assert (await running).termination == Termination.COMPLETED
+
+    assert questions() == [
+        ("Which key?\n", None if ending == "on-the-question" else "EXPIRED")
+    ]
+
+
+async def test_a_new_execution_closes_what_a_dead_one_asked(
+    env: ActivityEnvironment,
+    context: Callable[..., AttemptContext],
+    factory_root: Path,
+    questions: Callable[[], list[tuple[str, str | None]]],
+) -> None:
+    """Its worker died, and the agent with it. The row of another attempt, which may
+    still be running, is left alone."""
+    for attempt in (ATTEMPT, ATTEMPT + 1):
+        await ferry_send_question("epic-of-it", EPIC, NODE, attempt, "Which key?")
+    write_control(home_path(factory_root, EPIC, NODE), commands=_END_ON_IT)
+
+    await env.run(run_agent_attempt, context())
+
+    assert questions() == [("Which key?", "EXPIRED"), ("Which key?", None)]
 
 
 async def test_the_factory_root_defaults_to_the_documented_location(

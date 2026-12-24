@@ -148,6 +148,27 @@ the provider rotates a token, and throwing away a refreshed copy loses the
 state needed by the next attempt. Do not use file copying as evidence that
 concurrent subscription attempts are safe.
 
+Never bind-mount a credential into the engine as a single file. The client
+refreshes a login by writing a new file and renaming it over the old one, and a
+file mount stays on the file it started with. The engine then reads the login as
+it was when the container started, long after it has expired, and nothing in the
+container says so.
+
+A Claude subscription persona runs in the engine on the long-lived token alone.
+Export it in the shell that runs the install:
+
+```bash
+export CLAUDE_CODE_OAUTH_TOKEN="$(cat <your private token file>)"
+ergane install
+```
+
+`claude setup-token` mints the token. The generated project passes the variable
+by name, so its value is in neither `compose.yaml` nor `.env`. Only subscription
+builders and the Claude subscription judge receive it, never a gate or a gateway
+builder. Without it, `ergane install` names the personas the engine cannot run.
+A Codex or Antigravity subscription persona has no login in the engine at all,
+and the install names those too.
+
 OpenAI's [managed-account automation guidance](https://learn.chatgpt.com/docs/auth/ci-cd-auth)
 requires preserving the credentials refreshed by Codex and serialized use of
 the credential stream on trusted private infrastructure. It is distinct from

@@ -267,6 +267,59 @@ def test_operational_environment_keeps_the_bare_passthrough_names(host: _Host) -
     assert not missing, f"environment missing passthrough for: {sorted(missing)}"
 
 
+def test_the_claude_token_is_passed_by_name_and_its_value_is_never_written(
+    host: _Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No login is mounted into the engine, so the long-lived token is the only way
+    a Claude subscription persona can run there. It travels as a bare name."""
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "synthetic-long-lived-token")
+    project = _project(host)
+
+    assert "CLAUDE_CODE_OAUTH_TOKEN" in _service(project)["environment"]
+    assert "CLAUDE_CODE_OAUTH_TOKEN" not in _env_map(project)
+    for rendered in (cp.render_compose(project), cp.render_env(project)):
+        assert "synthetic-long-lived-token" not in rendered
+
+
+SUBSCRIPTION_PERSONAS = OPERATOR_PERSONAS + """\
+sub-builder:
+  agent: claude-code
+  route: subscription
+  model: a-claude-model
+  write_scope: worktree
+  needs_worktree: true
+  timeout: 3600
+sub-reviewer:
+  agent: codex
+  route: subscription
+  model: a-codex-model
+  write_scope: worktree
+  needs_worktree: true
+  timeout: 3600
+"""
+
+
+@pytest.mark.parametrize("token", ["", "synthetic-long-lived-token"], ids=["unset", "set"])
+def test_the_personas_the_engine_cannot_run_are_named_at_install(
+    host: _Host, token: str
+) -> None:
+    host.personas_path.write_text(SUBSCRIPTION_PERSONAS, encoding="utf-8")
+    notices = cp.subscription_notices(
+        personas_path=host.personas_path, environ={"CLAUDE_CODE_OAUTH_TOKEN": token}
+    )
+
+    claude = [line for line in notices if "sub-builder" in line]
+    assert bool(claude) is not bool(token)
+    assert all("CLAUDE_CODE_OAUTH_TOKEN" in line for line in claude)
+    # Nothing the operator exports makes the Codex persona run on this tier.
+    assert [line for line in notices if "sub-reviewer" in line]
+    assert not [line for line in notices if "opus-closer" in line]
+
+
+def test_a_registry_with_no_subscription_persona_earns_no_notice(host: _Host) -> None:
+    assert cp.subscription_notices(personas_path=host.personas_path, environ={}) == ()
+
+
 def test_resolved_values_land_in_the_generated_env_file(host: _Host) -> None:
     project = _project(host)
     env_text = cp.render_env(project)

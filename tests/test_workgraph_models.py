@@ -657,6 +657,10 @@ def test_the_adapter_result_carries_nothing_but_outcome_and_evidence() -> None:
         # process fence could not be proved. This is adapter-owned lifecycle
         # state, not an agent-reported signal.
         "owner_retained",
+        # The provider's refusal, as the CLI recorded it, and when it lifts. They
+        # can make the node wait, a bounded number of times, and never grade it.
+        "usage_window_spent",
+        "limit_reset_time",
     ]
 
 

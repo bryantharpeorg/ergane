@@ -616,7 +616,8 @@ class AdapterResult:
     #: adapter's output, never by the adapter (D-018/FR-012 keeps what the agent
     #: *says* out of the classification), and it is read by no decision anywhere:
     #: the termination beside it was already settled, structurally, before this
-    #: string was looked at. Empty on every path but the pre-agent one.
+    #: string was looked at. Empty on every path but the pre-agent one and a
+    #: spent usage window.
     detail: str = ""
     #: US1: which credential source a subscription-routed attempt used, so the
     #: precedence (long-lived token vs. copied credential) is legible in the
@@ -626,6 +627,14 @@ class AdapterResult:
     #: US3: `True` only when the process fence could not be proved and the
     #: durable owner remains held for recovery instead of being released.
     owner_retained: bool = False
+    #: The provider ended this attempt because the account's usage window is
+    #: spent, as the CLI's own session file records it. Beside `termination` and
+    #: not a member of it: the agent may have worked for hours before the stop.
+    #: It can make the node wait, a bounded number of times, and never grade it,
+    #: which is what keeps FR-012 true of a file the agent could have written.
+    usage_window_spent: bool = False
+    #: When that window resets, as an ISO time, or `""` where nothing said.
+    limit_reset_time: str = ""
 
 
 # The pre-agent failure, as an operator reads it (095-US1) --------------------
@@ -704,6 +713,24 @@ def pre_agent_note(detail: str = "", *, refused: bool = False) -> str:
         if refused or any(word in quoted.lower() for word in CREDENTIAL_WORDS)
         else PRE_AGENT_GENERAL_REMEDY
     )
+    return " ".join(parts)
+
+
+def usage_window_note(detail: str = "", resumes_at: str = "") -> str:
+    """What an operator is told about an attempt a spent usage window stopped.
+
+    Pure for the reason `pre_agent_note` is. `resumes_at` is empty once the wait
+    is over or when none is left to make.
+    """
+    parts = [
+        "the account's usage window is spent: the provider stopped this attempt, "
+        "so its work was kept and it spends none of the story's attempts."
+    ]
+    quoted = " ".join(detail.split())
+    if quoted:
+        parts.append(f'the provider\'s words: "{quoted}"')
+    if resumes_at:
+        parts.append(f"the next attempt starts at {resumes_at}.")
     return " ".join(parts)
 
 

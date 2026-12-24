@@ -301,7 +301,7 @@ async def _asked_in_flight(
     running = set(await _running_ids(client, RUNNING_EPICS_QUERY))
     rows = [row for row in rows if row.workflow_id in running]
     nodes = {
-        epic: await _epic_nodes(client, epic)
+        epic: await _epic_nodes(client.get_workflow_handle(epic), epic)
         for epic in sorted({row.workflow_id for row in rows})
     }
 
@@ -310,7 +310,7 @@ async def _asked_in_flight(
         node = nodes[row.workflow_id].get(row.node_id)
         if node is None:
             note = "asked in flight; its epic did not say whether the agent is still running"
-        elif node.get("attempt") == row.attempt and node.get("state") in _ASKING_STATES:
+        elif _still_asking(node, row):
             note = (
                 "asked in flight; the agent may go on without an answer before the "
                 "deadline, so answer soon, with `ergane answer`"
@@ -321,10 +321,25 @@ async def _asked_in_flight(
     return found
 
 
-async def _epic_nodes(client: Any, workflow_id: str) -> Mapping[str, Any]:
+def _still_asking(node: Mapping[str, Any], row: QuestionRecord) -> bool:
+    """Whether an epic's account of a node leaves room for the agent that asked."""
+    return node.get("attempt") == row.attempt and node.get("state") in _ASKING_STATES
+
+
+async def asking_attempt_is_over(epic: Any, row: QuestionRecord) -> bool:
+    """Whether the epic says the attempt that asked in flight has ended.
+
+    `epic` is a handle on the epic the row names. One that does not answer proves
+    nothing, so then this is `False`.
+    """
+    node = (await _epic_nodes(epic, row.workflow_id)).get(row.node_id)
+    return node is not None and not _still_asking(node, row)
+
+
+async def _epic_nodes(epic: Any, workflow_id: str) -> Mapping[str, Any]:
     """The nodes one epic reports, or none of them when it cannot be asked."""
     try:
-        document = await client.get_workflow_handle(workflow_id).query("epic_status")
+        document = await epic.query("epic_status")
     except (RPCError, WorkflowQueryFailedError, WorkflowQueryRejectedError) as exc:
         logger.debug(
             "epic %s did not answer its status query (%s)",

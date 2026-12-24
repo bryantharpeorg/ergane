@@ -25,6 +25,7 @@ import pytest
 
 from tests.test_235_disk_backed_sandbox_temp import disk_state
 
+from factory.verify.gates import BwrapGateExecutor, GateInvocation
 from factory.workgraph.adapter import (
     DEFAULT_EXECUTABLE,
     STDOUT_LOG_NAME,
@@ -539,3 +540,262 @@ async def test_agent_can_run_the_repos_toolchain_inside_the_boundary(
     assert "name resolution" not in log, (
         f"the boundary broke name resolution rather than containing a write:\n{log}"
     )
+
+
+# --- another node's home, and the launcher's command line -----------------------
+
+
+@pytest.mark.asyncio
+async def test_a_node_reads_no_other_nodes_home_and_no_command_line_holds_its_key(
+    tmp_path: Path,
+    host_visible_tmp: Callable[[str], Path],
+    factory_root: Path,
+    per_node_home: Path,
+) -> None:
+    """A home can hold a copied login, and the runtime root that holds every home
+    is bound read-only. The agent asks what it can see; its own home still works,
+    down to an interpreter that uv installed there. In a private PID namespace,
+    process 1 is the launcher, so its command line is what the host shows too."""
+    if not _bwrap_available():
+        pytest.skip(f"{BWRAP_BACKEND_BINARY} not available on this host")
+
+    repo = _build_target_repo(host_visible_tmp)
+    worktree = tmp_path / "worktrees" / EPIC / NODE
+    worktree.mkdir(parents=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "worktree", "add", "--quiet", "-b", "factory/us3", str(worktree)],
+        check=True,
+    )
+    homes = factory_root / "homes"
+    secrets = [homes / EPIC / "us9" / "login", homes / "another-epic" / NODE / "login"]
+    for secret in secrets:
+        secret.parent.mkdir(parents=True)
+        secret.write_text("a copied login\n", encoding="utf-8")
+    python = per_node_home / ".local/share/uv/python/cpython/bin/python3"
+    python.parent.mkdir(parents=True)
+    python.write_text("#!/bin/sh\necho interpreter-ran\n", encoding="utf-8")
+    python.chmod(0o755)
+    (worktree / ".venv/bin").mkdir(parents=True)
+    (worktree / ".venv/bin/python").symlink_to(python)
+    write_control(
+        per_node_home,
+        commands="\n".join(
+            [
+                *(f"cat '{secret}' || echo 'read-failed'" for secret in secrets),
+                f"find '{homes}' -mindepth 2 -maxdepth 2 | sed 's/^/home-seen: /'",
+                f"echo own > '{per_node_home}/written' && echo 'own-home-written'",
+                f"echo stray > '{homes}/stray' || echo 'stray-refused'",
+                "./.venv/bin/python",
+                "echo \"launcher: $(tr '\\0' ' ' < /proc/1/cmdline)\"",
+                'echo "child-has-key: ${ANTHROPIC_AUTH_TOKEN:+yes}"',
+            ]
+        ),
+        exit_code=0,
+    )
+
+    result = await ClaudeCodeAdapter(executable=str(STUB_AGENT_PATH)).run_attempt(
+        _context(str(worktree), str(per_node_home), str(repo)), factory_root=factory_root
+    )
+
+    log = _stdout_log(factory_root)
+    assert result.termination == "completed", log
+    assert "a copied login" not in log
+    assert log.count("read-failed") == 2, log
+    seen = [line for line in log.splitlines() if line.startswith("home-seen: ")]
+    assert seen == [f"home-seen: {per_node_home}"], log
+    assert "own-home-written" in log and (per_node_home / "written").is_file()
+    assert "stray-refused" in log and not (homes / "stray").exists()
+    assert "interpreter-ran" in log, log
+    assert "launcher: " in log and VIRTUAL_KEY not in log, log
+    assert "child-has-key: yes" in log, log
+
+
+def test_a_gate_reads_no_node_home_inside_the_target_clone(
+    tmp_path: Path, host_visible_tmp: Callable[[str], Path]
+) -> None:
+    if not _bwrap_available():
+        pytest.skip(f"{BWRAP_BACKEND_BINARY} not available on this host")
+
+    repo = _build_target_repo(host_visible_tmp)
+    worktree = repo / ".ergane/worktrees" / EPIC / NODE
+    worktree.parent.mkdir(parents=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "worktree", "add", "--quiet", "-b", "factory/us3", str(worktree)],
+        check=True,
+    )
+    secret = repo / ".ergane/homes" / EPIC / NODE / "login"
+    secret.parent.mkdir(parents=True)
+    secret.write_text("a copied login\n", encoding="utf-8")
+
+    outcome = BwrapGateExecutor().run(
+        GateInvocation(
+            name="test",
+            command=f"cat '{secret}' || echo read-failed; echo gate > written-by-gate",
+            cwd=worktree,
+            timeout_s=30,
+            env={},
+        )
+    )
+
+    assert outcome.exit_code == 0, outcome.output
+    assert "read-failed" in outcome.output and "a copied login" not in outcome.output
+    assert (worktree / "written-by-gate").is_file()
+
+
+@pytest.mark.asyncio
+async def test_an_agent_in_the_operators_checkout_reads_only_the_committed_instructions(
+    host_visible_tmp: Callable[[str], Path],
+) -> None:
+    """The worktree is inside the operator's checkout, as it is when a repository
+    hosts its own factory. What the operator has there, committed or not, is not
+    the story's context."""
+    if not _bwrap_available():
+        pytest.skip(f"{BWRAP_BACKEND_BINARY} not available on this host")
+
+    repo = _build_target_repo(host_visible_tmp)
+    (repo / "CLAUDE.md").write_text("committed text\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "CLAUDE.md"], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "instructions"], check=True)
+    factory_root = repo / ".ergane"
+    worktree = factory_root / "worktrees" / EPIC / NODE
+    worktree.parent.mkdir(parents=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "worktree", "add", "--quiet", "-b", "factory/us3", str(worktree)],
+        check=True,
+    )
+    (repo / "CLAUDE.md").write_text("operator text\n", encoding="utf-8")
+    (repo / ".claude/rules").mkdir(parents=True)
+    (repo / ".claude/rules/mine.md").write_text("operator text\n", encoding="utf-8")
+    home = factory_root / "homes" / EPIC / NODE
+    write_control(
+        home,
+        commands="\n".join(
+            [
+                "cat CLAUDE.md",
+                f"cat '{repo}/CLAUDE.md' '{repo}/.claude/rules/mine.md'",
+                f"echo stray > '{repo}/.claude/stray' || echo stray-refused",
+            ]
+        ),
+        exit_code=0,
+    )
+
+    await ClaudeCodeAdapter(executable=str(STUB_AGENT_PATH)).run_attempt(
+        _context(str(worktree), str(home), str(repo)), factory_root=factory_root
+    )
+
+    log = _stdout_log(factory_root)
+    assert "committed text" in log, log
+    assert "operator text" not in log, log
+    assert "stray-refused" in log and not (repo / ".claude/stray").exists(), log
+
+
+@pytest.mark.asyncio
+async def test_a_checkout_full_of_absolute_links_still_launches_and_still_hides(
+    host_visible_tmp: Callable[[str], Path],
+) -> None:
+    """bwrap cannot reach a mount point through an absolute link in a read-only
+    tree. The checkout here hosts its own factory, on another disk, and every path
+    the sandbox mounts over goes through such a link. The ferry still works."""
+    if not _bwrap_available():
+        pytest.skip(f"{BWRAP_BACKEND_BINARY} not available on this host")
+
+    repo = _build_target_repo(host_visible_tmp)
+    other_disk = host_visible_tmp("other-disk-")
+    (repo / ".ergane").symlink_to(other_disk)
+    (repo / "old-root/homes/e/n").mkdir(parents=True)
+    (repo / "old-root/homes/e/n/login").write_text("a copied login\n", encoding="utf-8")
+    (repo / ".factory").symlink_to(repo / "old-root")
+    (repo / "docs-of-mine").mkdir()
+    (repo / "docs-of-mine/rules.md").write_text("operator text\n", encoding="utf-8")
+    (repo / "CLAUDE.md").symlink_to(repo / "docs-of-mine/rules.md")
+    (repo / "AGENTS.md").symlink_to(repo / "docs-of-mine/rules.md")
+    factory_root = repo / ".ergane"
+    worktree = repo / "nodes" / EPIC / NODE
+    worktree.parent.mkdir(parents=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "worktree", "add", "--quiet", "-b", "factory/us3", str(worktree)],
+        check=True,
+    )
+    home = factory_root / "homes" / EPIC / NODE
+    write_control(
+        home,
+        commands=f"""
+cat '{repo}/CLAUDE.md' '{repo}/AGENTS.md' '{repo}/docs-of-mine/rules.md'
+cat '{repo}/.factory/homes/e/n/login' || echo login-hidden
+echo 'Which key?' > "$ATTEMPT_ARCHIVE/ferry/question.tmp"
+mv "$ATTEMPT_ARCHIVE/ferry/question.tmp" "$ATTEMPT_ARCHIVE/ferry/question"
+echo agent-ran
+""",
+        exit_code=0,
+    )
+
+    result = await ClaudeCodeAdapter(executable=str(STUB_AGENT_PATH)).run_attempt(
+        _context(str(worktree), str(home), str(repo)), factory_root=factory_root
+    )
+
+    log = _stdout_log(factory_root)
+    assert result.termination == "completed", log
+    assert "agent-ran" in log and "login-hidden" in log, log
+    assert "operator text" not in log and "a copied login" not in log, log
+    assert (_archive_dir(factory_root) / "ferry/question").read_text() == "Which key?\n"
+
+    gate = BwrapGateExecutor().run(
+        GateInvocation(name="test", command="echo gate-ran", cwd=worktree, timeout_s=30, env={})
+    )
+    assert "gate-ran" in gate.output, gate.output
+
+
+@pytest.mark.asyncio
+async def test_a_question_asked_inside_the_boundary_is_answered_inside_it(
+    tmp_path: Path,
+    host_visible_tmp: Callable[[str], Path],
+    factory_root: Path,
+    per_node_home: Path,
+) -> None:
+    """The whole round trip through the real sandbox: the agent's question
+    reaches the host, the answer reaches the same process, and the attempt ends
+    with no marker. Before the ferry was bound, the write failed inside and
+    every question cost the attempt."""
+    if not _bwrap_available():
+        pytest.skip(f"{BWRAP_BACKEND_BINARY} not available on this host")
+
+    repo = _build_target_repo(host_visible_tmp)
+    worktree = tmp_path / "worktrees" / EPIC / NODE
+    worktree.mkdir(parents=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "worktree", "add", "--quiet", "-b", "factory/us3", str(worktree)],
+        check=True,
+    )
+    write_control(
+        per_node_home,
+        commands="""
+echo 'Which key?' > "$ATTEMPT_ARCHIVE/ferry/question.tmp"
+mv "$ATTEMPT_ARCHIVE/ferry/question.tmp" "$ATTEMPT_ARCHIVE/ferry/question"
+timeout 40 sh -c 'until [ -s "$ATTEMPT_ARCHIVE/ferry/answer" ]; do sleep 0.1; done'
+echo "answered: $(cat "$ATTEMPT_ARCHIVE/ferry/answer")"
+echo forged > "$ATTEMPT_ARCHIVE/stdout.log" || echo evidence-refused
+""",
+        exit_code=0,
+    )
+    asked: list[str] = []
+
+    async def send(question: str) -> str:
+        asked.append(question)
+        return "q-ferried"
+
+    async def read(question_id: str) -> str:
+        return "the wide one"
+
+    result = await ClaudeCodeAdapter(executable=str(STUB_AGENT_PATH)).run_attempt(
+        _context(str(worktree), str(per_node_home), str(repo)),
+        factory_root=factory_root,
+        heartbeat_interval_s=0.1,
+        send_ferry_question=send,
+        read_ferry_answer=read,
+    )
+
+    log = _stdout_log(factory_root)
+    assert result.termination == "completed", log
+    assert asked == ["Which key?\n"], log
+    assert "answered: the wide one" in log, log
+    assert "forged" not in log, log

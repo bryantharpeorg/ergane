@@ -626,6 +626,9 @@ class DetectQuestionInput:
     attempt) and the detector owns nothing but the read, so the only input it
     needs is the path. No verdict travels in or out: the marker's only possible
     effect is to park the node, never to grade it (FR-010).
+
+    An empty path is `AdapterResult`'s own statement that nothing was archived:
+    the worker died, so the workflow recorded the attempt as a TIMEOUT.
     """
 
     transcript_path: str
@@ -646,7 +649,14 @@ async def detect_operator_question_activity(
     unreadable archive is the one outcome that is neither QUESTION nor the common
     case, and it stays retryable so the workflow's retry budget — not the
     ladder's — spends it.
+
+    An *empty* path is not a missing archive. It says the worker died before
+    anything was archived, so there is no message to scan, and the attempt goes on
+    to its gates like any other that timed out. Reading it as a path would look in
+    the worker's own directory and end the node over a file nobody wrote.
     """
+    if not request.transcript_path:
+        return QuestionMarker(is_question=False)
     try:
         marker = await asyncio.to_thread(
             detect_operator_question, Path(request.transcript_path)

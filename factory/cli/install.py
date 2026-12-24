@@ -865,6 +865,8 @@ def install_engine_container(path: Path, prompter: Any) -> int:
 
     print("")
     print(container_manifest.write_project(project).render())
+    for notice in container_project.subscription_notices():
+        print(f"note: {notice}")
 
     container_engine.bring_up_and_verify(project)
     print("")

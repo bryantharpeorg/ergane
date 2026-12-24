@@ -152,6 +152,7 @@ from factory.verify.store import (
     pending_questions,
 )
 from factory.workgraph.adapter import transcript_dir
+from factory.workgraph.progress import INERT_SHOWN_AFTER_S, AttemptProgress
 from factory.workgraph.models import (
     EpicState,
     NodeState,
@@ -444,7 +445,7 @@ async def _live_spend(
     """Each running attempt's newest heartbeat snapshot, per node.
 
     A read: if the describe call fails we degrade to no live spend rather than
-    killing the status report. The two `Exception` catches below are not around
+    killing the status report. The `Exception` catches below are not around
     Temporal calls — they guard decoding a heartbeat payload and reading the
     client data converter, both of which can raise for local reasons.
 
@@ -496,12 +497,11 @@ async def _live_spend(
         live[node_id] = entry
         if converter is None or not activity_info.HasField("heartbeat_details"):
             continue
+        # Decoded one at a time, so that neither detail costs the other.
+        payloads = list(activity_info.heartbeat_details.payloads)
         try:
             decoded = await deadline.read(
-                converter.decode(
-                    list(activity_info.heartbeat_details.payloads),
-                    [UsageSnapshot | None],
-                ),
+                converter.decode(payloads[:1], [UsageSnapshot | None]),
                 "heartbeat decode", optional=True,
             )
         except Exception:
@@ -515,6 +515,21 @@ async def _live_spend(
             entry["spend_usd"] = snapshot.spend_usd
             entry["cost_basis"] = "proxy_estimate"
             entry["captured_at"] = snapshot.captured_at
+        if len(payloads) < 2:
+            # The attempt's first minute, or a worker that sends no progress.
+            continue
+        try:
+            read = await deadline.read(
+                converter.decode(payloads[1:2], [AttemptProgress]),
+                "progress decode", optional=True,
+            )
+        except Exception:
+            continue
+        if read is None:
+            converter = None
+        elif isinstance(read[0], AttemptProgress):
+            entry["last_progress_at"] = read[0].last_progress_at
+            entry["inactive_s"] = read[0].quiet_s()
     return live
 
 
@@ -982,6 +997,9 @@ def _live_agent_token(figure: Mapping[str, Any] | None) -> str:
     cannot see an activity's acceptance, so `describe()` is the only reading
     that answers it. Spend stays optional; when it is present, the capture time
     travels beside it so a value retained across a retry cannot read as fresh.
+
+    A started agent only proves that a process exists, so an agent that has done
+    nothing visible for a while says so here.
     """
     if figure is None:
         return ""
@@ -990,6 +1008,12 @@ def _live_agent_token(figure: Mapping[str, Any] | None) -> str:
         token += (
             f"  spend ${figure['spend_usd']:.2f} (proxy estimate; live cost only) "
             f"captured {figure['captured_at']}"
+        )
+    inactive_s = figure.get("inactive_s", 0)
+    if inactive_s >= INERT_SHOWN_AFTER_S:
+        token += (
+            "  no output, transcript or CPU activity for "
+            f"{inactive_s // 60}m (since {figure['last_progress_at']})"
         )
     return token
 
@@ -2687,64 +2711,119 @@ async def _answer(epic_id: str, question_id: str | None, text: str | None) -> in
             )
         return EXIT_OK
 
-    conn = verify_connect(store_path)
-    try:
+    with closing(verify_connect(store_path)) as conn:
         record = get_question(conn, question_id)
-        if record is None:
+    if record is None:
+        raise OperatorError(
+            f"question '{question_id}' is not on record "
+            f"({store_reading(store_path)}); nothing was signalled"
+        )
+    # Compared through the seam, not against the raw argument: `answer`
+    # checks ownership before it dials, so a pasted workflow id would be
+    # refused here and never reach the normalization at all.  This is the
+    # same function every verb resolves with, not a second one.
+    if not _names_epic(record.epic_id, epic_id):
+        raise OperatorError(
+            f"question '{question_id}' belongs to epic '{record.epic_id}', "
+            f"not '{epic_id}'; nothing was signalled"
+        )
+    if record.resolution is not None:
+        if record.resolution == EXPIRED:
             raise OperatorError(
-                f"question '{question_id}' is not on record "
-                f"({store_reading(store_path)}); nothing was signalled"
+                f"question '{question_id}' has expired: its window ran out, or the "
+                "attempt that asked it ended without waiting; nothing was signalled"
             )
-        # Compared through the seam, not against the raw argument: `answer`
-        # checks ownership before it dials, so a pasted workflow id would be
-        # refused here and never reach the normalization at all.  This is the
-        # same function every verb resolves with, not a second one.
-        if not _names_epic(record.epic_id, epic_id):
-            raise OperatorError(
-                f"question '{question_id}' belongs to epic '{record.epic_id}', "
-                f"not '{epic_id}'; nothing was signalled"
-            )
-        if record.resolution is not None:
-            if record.resolution == EXPIRED:
-                raise OperatorError(
-                    f"question '{question_id}' has expired; nothing was signalled"
-                )
-            raise OperatorError(
-                f"question '{question_id}' is already "
-                f"{record.resolution.lower()}; nothing was signalled"
-            )
-        if text is None or text == "":
-            raise OperatorError(
-                f"question '{question_id}' needs an answer text; "
-                "nothing was signalled"
-            )
+        raise OperatorError(
+            f"question '{question_id}' is already "
+            f"{record.resolution.lower()}; nothing was signalled"
+        )
+    if text is None or text == "":
+        raise OperatorError(
+            f"question '{question_id}' needs an answer text; "
+            "nothing was signalled"
+        )
 
-        client = await _connect()
-        # 041-US3: the row's `workflow_id` names whatever is waiting — a
-        # `QuestionWorkflow` since the park migrated. Read rather than derived,
-        # exactly as `CallbackBridge` has always done, so the verb cannot drift
-        # from the button.
-        handle = client.get_workflow_handle(record.workflow_id)
-        try:
-            await handle.signal(QUESTION_SIGNAL_NAME, args=[question_id, text])
-        except RPCError as error:
-            if error.status is RPCStatusCode.NOT_FOUND:
-                raise OperatorError(
-                    f"no epic '{epic_id}' is running here "
-                    f"({looked_for(epic_id)})"
-                ) from error
-            from factory.cli.errors import EXIT_TRANSPORT
+    client = await _connect()
+    # 041-US3: the row's `workflow_id` names whatever is waiting — a
+    # `QuestionWorkflow` since the park migrated. Read rather than derived,
+    # exactly as `CallbackBridge` has always done, so the verb cannot drift
+    # from the button. That workflow settles its own row.
+    handle = client.get_workflow_handle(record.workflow_id)
+    # A builder that was still running when it asked reads the row itself: the row
+    # names the epic, which listens for no answer.
+    ferried = record.workflow_id in workflow_id_candidates(record.epic_id)
+    if ferried:
+        from factory.escalation.client import asking_attempt_is_over
 
+        if await asking_attempt_is_over(handle, record):
             raise OperatorError(
-                f"cannot signal epic '{epic_id}': {error}", EXIT_TRANSPORT
+                f"question '{question_id}' was asked by attempt {record.attempt} of "
+                f"node '{record.node_id}', which is over; no agent would read the "
+                "answer, so nothing was recorded"
+            )
+    try:
+        await handle.signal(QUESTION_SIGNAL_NAME, args=[question_id, text])
+    except RPCError as error:
+        if error.status is RPCStatusCode.NOT_FOUND:
+            raise OperatorError(
+                f"no epic '{epic_id}' is running here "
+                f"({looked_for(epic_id)})"
             ) from error
+        from factory.cli.errors import EXIT_TRANSPORT
+
+        raise OperatorError(
+            f"cannot signal epic '{epic_id}': {error}", EXIT_TRANSPORT
+        ) from error
+    if ferried:
+        # The signal above only proved that the epic is running.
+        await _settle_ferried_question(store_path, client, question_id, text)
         print(
-            f"sent question_answered to {workflow_id(epic_id)} "
-            f"for question {question_id}"
+            f"answer recorded for question {question_id}, "
+            "where the attempt that asked it is looking"
         )
         return EXIT_OK
-    finally:
-        conn.close()
+    print(
+        f"sent question_answered to {workflow_id(epic_id)} "
+        f"for question {question_id}"
+    )
+    return EXIT_OK
+
+
+async def _settle_ferried_question(
+    store_path: Path, client: Any, question_id: str, text: str
+) -> None:
+    """Hand the answer to the bridge that settles every other question row.
+
+    Never a write of this verb's own (041 plan trap 10): the bridge already
+    decides who may answer, which answer wins, and what a lost race reports.
+    """
+    from factory.cli.errors import EXIT_TRANSPORT
+    from factory.notify.adapter import UNKNOWN_SENDER, InboundRelay
+    from factory.notify.service import BridgeOutcome, CallbackBridge
+
+    outcome = await CallbackBridge(db_path=store_path, client=client).handle_relay(
+        InboundRelay(
+            correlation_id=question_id, reply_text=text, sender_identity=UNKNOWN_SENDER
+        )
+    )
+    if outcome is BridgeOutcome.RESOLVED:
+        return
+    if outcome is BridgeOutcome.UNAUTHORIZED:
+        raise OperatorError(
+            f"question '{question_id}' takes an answer only from "
+            "escalation.authorized_responders; answer it with "
+            f"`ergane answer {question_id} <text> --as <identity>`"
+        )
+    if outcome is BridgeOutcome.SIGNAL_FAILED:
+        raise OperatorError(
+            f"question '{question_id}': the orchestrator could not be reached; "
+            "nothing was recorded, so the answer can be sent again",
+            EXIT_TRANSPORT,
+        )
+    raise OperatorError(
+        f"question '{question_id}' was settled while this answer was on its way "
+        f"({outcome.value}); this answer was not recorded"
+    )
 
 
 def resolve_command(args: argparse.Namespace) -> int:

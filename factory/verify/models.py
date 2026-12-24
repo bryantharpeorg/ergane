@@ -1577,6 +1577,10 @@ UNCHARGED_BOUNDARY_REFUSED = "boundary-refused"
 #: an operator answered mid-run, which costs the operator's time and not a rung.
 UNCHARGED_ANSWERED_QUESTION = "answered-question"
 
+#: The provider stopped the attempt because the account's usage window is spent.
+#: The factory waits for the reset and starts the same rung again.
+UNCHARGED_USAGE_WINDOW = "usage-window-spent"
+
 
 @dataclass(frozen=True)
 class AttemptRecord:

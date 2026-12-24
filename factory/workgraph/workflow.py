@@ -111,7 +111,7 @@ import hashlib
 import json
 import sys
 from dataclasses import asdict, dataclass, replace
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Sequence
 
 from temporalio import workflow
@@ -269,6 +269,7 @@ with workflow.unsafe.imports_passed_through():
         pre_agent_bound_spent,
         rung_personas,
         uncharged_reason_for,
+        usage_window_bound_spent,
     )
     from factory.versioning import workflow_versioning_behavior
     # Recorded persona validation imports the scorer's effort catalog. Keep
@@ -281,6 +282,7 @@ with workflow.unsafe.imports_passed_through():
         UNKNOWN_BASE_REF,
         UNKNOWN_BUILDER,
         UNCHARGED_ANSWERED_QUESTION,
+        UNCHARGED_USAGE_WINDOW,
         UNRESOLVED_MODEL_ALIAS,
         AttemptRecord,
         CriteriaSet,
@@ -347,6 +349,7 @@ with workflow.unsafe.imports_passed_through():
         WorkGraph,
         WorkNode,
         pre_agent_note,
+        usage_window_note,
     )
     from factory.workgraph.contract import frozen_contract_files
     from factory.workgraph.landed import hand_landing_lines
@@ -499,9 +502,18 @@ _ISSUE_KEY_RETRIES = RetryPolicy(
 
 OWNER_BUSY_WAIT_MAX_S = 60.0
 
+#: Consulted only for an attempt whose result says a usage window is spent, which
+#: no result recorded before this existed can say.
+USAGE_WINDOW_WAIT_PATCH = "usage-window-wait-v1"
+
+#: The provider's clock and this host's differ by a little, so a window that reads
+#: as already reset is still given a moment. Without it a few refusals in the same
+#: second would use up the whole bound.
+USAGE_WINDOW_WAIT_MIN_S = 60.0
+
 
 def _antigravity_limit_wait_s(reset_time: str, now: datetime) -> float:
-    """Seconds to wait for a used-up Gemini limit that resets at `reset_time`.
+    """Seconds to wait for a used-up account limit that resets at `reset_time`.
 
     A reset time that does not read as a timestamp waits an hour, and then the
     limits are read again. The wait never runs past
@@ -3181,6 +3193,7 @@ class EpicWorkflow:
             record.last_snapshot = None
             teardown_done = False
             adapter_result: AdapterResult | None = None
+            window_spent = False
             try:
                 try:
                     adapter_result = await self._attempt(
@@ -3221,12 +3234,15 @@ class EpicWorkflow:
                             ),
                         ),
                     )
+                    window_spent = self._usage_window_spent(adapter_result)
                     # Prompt assembly does not consume the exchange. A failed
                     # launch must carry it again, with the same question id.
                     # Only a started agent consumes it, before another question
-                    # can park this node with a new exchange.
+                    # can park this node with a new exchange. An agent the
+                    # provider stopped had it and never finished with it.
                     if (adapter_result is not None
-                        and not _never_worked(adapter_result.termination)):
+                        and not _never_worked(adapter_result.termination)
+                        and not window_spent):
                         record.operator_answer = None
                 finally:
                     await self._close_codex_owner_bracket(
@@ -3254,6 +3270,7 @@ class EpicWorkflow:
                             refused=termination == Termination.AUTH_FAILURE,
                         )
                         if _never_worked(termination)
+                        and not window_spent
                         else record.attempt_note
                     )
 
@@ -3265,6 +3282,43 @@ class EpicWorkflow:
                     action = NextAction.KILLED
                     break
 
+                if window_spent:
+                    # The provider stopped this attempt, so there is nothing to
+                    # grade: no gate and no judge reads an unfinished tree. Its work
+                    # is committed for the next attempt, and its key and its lease
+                    # are closed before a wait that may last hours.
+                    await workflow.execute_activity(
+                        salvage_worktree,
+                        SalvageWorktreeInput(
+                            epic_id=graph.epic_id,
+                            node_id=node.id,
+                            termination=termination,
+                            attempt=record.attempt,
+                        ),
+                        **_GIT,
+                    )
+                    await self._teardown(
+                        lease,
+                        termination,
+                        record.last_snapshot,
+                        reason=adapter_result.detail,
+                    )
+                    teardown_done = True
+                    evidence.append(
+                        AttemptEvidence(
+                            termination=termination,
+                            result=None,
+                            usage_window_spent=True,
+                        )
+                    )
+                    if not self._record_usage_window_stop(
+                        record, persona, routing, adapter_result
+                    ):
+                        # The same rung again, whichever it was: the ladder is asked
+                        # only once a run of these stops has reached its bound.
+                        await self._wait_for_usage_window(record, adapter_result)
+                        continue
+
                 # 008-US1: the narrowest hole in D-018/FR-012. The marker is the one
                 # agent-authored signal that reaches node state, and its only effect
                 # is to park — never to grade. Detection is a read-only scan over the
@@ -3274,7 +3328,7 @@ class EpicWorkflow:
                 # nothing to grade, and consulting them would let the marker
                 # influence the verdict path (FR-010).
                 expired = False
-                if adapter_result is not None:
+                if adapter_result is not None and not window_spent:
                     marker = await workflow.execute_activity(
                         detect_operator_question_activity,
                         DetectQuestionInput(
@@ -3452,7 +3506,7 @@ class EpicWorkflow:
                     record.state = NodeState.VERIFYING
                 # An expired question already has its record and has nothing to
                 # verify. The ladder below decides for it like any failed attempt.
-                if not expired:
+                if not expired and not window_spent:
                     result, verdict = await self._verify(
                         request,
                         resolved,
@@ -3558,6 +3612,11 @@ class EpicWorkflow:
                                 )
                                 or boundary_bound_spent(
                                     ladder_history, request.config, len(ladder_escalations)
+                                )
+                                # An account with no usage left is waited for or
+                                # topped up, and neither is a reason to end a node.
+                                or usage_window_bound_spent(
+                                    ladder_history, len(ladder_escalations)
                                 )
                                 else None
                             ),
@@ -3804,6 +3863,65 @@ class EpicWorkflow:
         else:
             state = NodeState.KILLED
             await self._close_out(graph, node, record, termination, state=state)
+
+    def _usage_window_spent(self, result: AdapterResult | None) -> bool:
+        """Whether the account's usage window ended this attempt."""
+        return (
+            result is not None
+            and result.usage_window_spent
+            and workflow.patched(USAGE_WINDOW_WAIT_PATCH)
+        )
+
+    def _record_usage_window_stop(
+        self,
+        record: NodeRecord,
+        persona: str,
+        routing: ResolvedPersona,
+        result: AdapterResult,
+    ) -> bool:
+        """Record a stop that spends no rung; answer whether its bound is spent.
+
+        Not `pre_agent`, even where no turn ran: that flag has a bound and a remedy
+        of its own, and neither fits an account that works again in an hour.
+        """
+        record.history.append(
+            AttemptRecord(
+                attempt=record.attempt,
+                persona=persona,
+                verdict=OverallVerdict.FAIL,
+                model_alias=routing.model_alias,
+                uncharged_reason=UNCHARGED_USAGE_WINDOW,
+                credential_source=result.credential_source,
+            )
+        )
+        record.attempt_note = usage_window_note(result.detail)
+        history, escalations = self._ladder_view(record)
+        return usage_window_bound_spent(history, len(escalations))
+
+    async def _wait_for_usage_window(
+        self, record: NodeRecord, result: AdapterResult
+    ) -> None:
+        """Wait until the account can be used again, or until a kill.
+
+        The caller has closed the attempt's key and lease, so another node may use
+        them meanwhile. A window longer than one wait is found still spent by the
+        next attempt, and the bound counts it.
+        """
+        wait_s = max(
+            USAGE_WINDOW_WAIT_MIN_S,
+            _antigravity_limit_wait_s(result.limit_reset_time, workflow.now()),
+        )
+        resumes_at = workflow.now() + timedelta(seconds=wait_s)
+        record.attempt_note = usage_window_note(
+            result.detail, resumes_at.isoformat(timespec="minutes")
+        )
+        try:
+            await workflow.wait_condition(
+                lambda: self._kill_requested, timeout=timedelta(seconds=wait_s)
+            )
+        except asyncio.TimeoutError:
+            pass
+        record.attempt_note = None
 
     def _carries_codex_owner(self, routing: ResolvedPersona) -> bool:
         """Preserve allowance carriage and extend handback to owned Codex builders."""
@@ -6857,26 +6975,35 @@ class EpicWorkflow:
             rung = "conflicted-sync recovery"
             conflicted_files = sync.conflicted_files
 
-        try:
-            result = await self._recovery_attempt(
-                graph,
-                request,
-                resolved,
-                sources,
-                judge,
-                prepared,
-                persona,
-                conflicted_files,
-                failing_checks,
-                base_unmoved=base_unmoved,
-                rung=rung,
-            )
-        except Exception:
-            # A Codex owner that could not be settled ends the landing here, and
-            # the reaper ends the node without knowing it has a pull request.
-            if record.landing.state == LandingState.KILLED:
-                await self._withdraw_ended_landing(graph, record)
-            raise
+        while True:
+            try:
+                result = await self._recovery_attempt(
+                    graph,
+                    request,
+                    resolved,
+                    sources,
+                    judge,
+                    prepared,
+                    persona,
+                    conflicted_files,
+                    failing_checks,
+                    base_unmoved=base_unmoved,
+                    rung=rung,
+                )
+            except Exception:
+                # A Codex owner that could not be settled ends the landing here, and
+                # the reaper ends the node without knowing it has a pull request.
+                if record.landing.state == LandingState.KILLED:
+                    await self._withdraw_ended_landing(graph, record)
+                raise
+            if not isinstance(result, AdapterResult):
+                break
+            # The provider stopped the recovery, so the cycle it belongs to is not
+            # over: the same one starts again once the account can be used.
+            await self._wait_for_usage_window(record, result)
+            if self._kill_requested:
+                result = None
+                break
         if result is _PRE_ATTEMPT_KILL:
             return
         # The attempt took as long as an attempt takes. Merged behind it, there
@@ -7141,16 +7268,18 @@ class EpicWorkflow:
         failing_checks: tuple[CheckFailure, ...] = (),
         base_unmoved: bool = False,
         rung: str = "recovery",
-    ) -> VerificationResult | _PreAttemptKill | _RecoveryNeverRan | None:
+    ) -> VerificationResult | _PreAttemptKill | _RecoveryNeverRan | AdapterResult | None:
         """One bounded recovery attempt: fresh key, landing evidence, then verify.
 
         The recovery attempt is an ordinary bracketed attempt (constitution V):
         a fresh key with the persona in the alias (D-026), the queue rejection
         quoted into the prompt, and the full 002 ladder authority (gates →
         output → judge). Returns the `VerificationResult` on PASS, the typed
-        pre-attempt kill on an admission cancellation, `_RecoveryNeverRan` when
-        no agent or no gate started, and `None` on a failed attempt — the caller
-        routes both of the last two to escalation, and charges only the failure.
+        pre-attempt kill on an admission cancellation, the adapter's own result
+        when a spent usage window stopped the attempt and is worth waiting out,
+        `_RecoveryNeverRan` when no agent or no gate started or the provider keeps
+        refusing the account, and `None` on a failed attempt — the caller routes
+        both of the last two to escalation, and charges only the failure.
 
         The persona is the caller's, not the node's: a conflicted re-sync hands
         this tree to the debugger and a clean one keeps the node's own builder
@@ -7397,6 +7526,19 @@ class EpicWorkflow:
                 return None
 
             termination = adapter_result.termination
+            if self._usage_window_spent(adapter_result):
+                # Nothing is committed here, unlike on the ladder: a conflicted
+                # tree is this attempt's job, and a commit would call it resolved.
+                bound_spent = self._record_usage_window_stop(
+                    record, persona, routing, adapter_result
+                )
+                if not bound_spent:
+                    return adapter_result
+                if not self._refunds_recoveries():
+                    return None
+                reason = usage_window_note(adapter_result.detail)
+                record.terminal_reason = f"the landing's recovery did not run: {reason}"
+                return _RecoveryNeverRan(reason)
             result, _verdict = await self._verify(
                 request,
                 resolved,

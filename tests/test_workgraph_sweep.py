@@ -1169,6 +1169,10 @@ def test_the_adapter_returns_a_classification_and_evidence_and_nothing_else() ->
         "credential_source",
         # 159-US3 (FR-012): adapter-owned fence outcome, not agent output.
         "owner_retained",
+        # The provider's refusal, as the CLI recorded it, and when it lifts. They
+        # can make the node wait, a bounded number of times, and never grade it.
+        "usage_window_spent",
+        "limit_reset_time",
     }
 
 

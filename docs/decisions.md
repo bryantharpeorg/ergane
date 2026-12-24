@@ -3520,6 +3520,63 @@ gates could not have run there either.
 **Number**: Each lane of the bug bash was given its own number so that none
 collide, and this one was given D-133.
 
+## D-134 · A sandboxed agent asks through one writable directory of its archive (decided)
+
+**Date**: 2026-12-23
+
+**Source**: Made during the 2026-12-23 bug bash, under the Operator's general
+instruction to fix open bugs. The Operator has not ruled on it individually. It
+follows the first story of the draft spec
+`296-an-agent-can-ask-mid-attempt-and-carry-on`, which was not landed.
+
+**Decision**: The question ferry (008) moves to a directory of its own,
+`$ATTEMPT_ARCHIVE/ferry`.
+
+- The sandbox binds that directory writable and no other part of the archive.
+  The rest is the evidence the host judges the attempt by.
+- `ATTEMPT_ARCHIVE` is an absolute path, because the agent's working directory is
+  not the worker's.
+- The host follows nothing it finds there. It reads a question only from a
+  regular file, at most 16 KiB of it, and replaces whatever stands under the
+  answer's name. Before a launch it renames aside what an earlier execution of
+  the same attempt left.
+- The prompt tells an agent to ask through the ferry first and to wait up to 30
+  minutes, in a command that blocks. The `## OPERATOR QUESTION` marker stays as
+  the fallback, and still costs the attempt.
+- A ferried question that is still open when its attempt ends on the marker is
+  handed on only if the marker asks it in the same words. Anything else under the
+  marker is a new question: the operator is asked it, and the ferried one is closed.
+  An answer is never carried over from one question to another.
+- When an attempt ends in any other way, its open question is closed. An answer to
+  a closed question is refused, because no agent is left to read it.
+- `ergane build answer` hands an answer to the bridge's settling function when the
+  question's row names the epic itself, which is what a ferried question's row
+  does. It writes no row of its own, so spec 041's rule stands: one function
+  settles a question row. A question that has its own workflow is still only
+  signalled.
+
+**Why**: Under the sandbox, no ferried question had ever reached the host. All 87
+questions asked between 2026-10-29 and 2026-12-12 ended their attempt, and 75 of
+those attempts had tried the ferry first. Answers took a median of 4 minutes,
+so most of the cost was the fresh attempt that followed. The wait is long enough
+for most answers and still ends. A ferried question answered by
+`ergane build answer` was reported as sent and never reached the agent, because
+only the bridge recorded the answer where the agent's monitor reads it.
+
+**What it costs**: a builder that waits holds its place, and a Codex subscription
+builder holds the host's one Codex owner, for as long as 30 minutes.
+
+Waiting can also cost model calls. Codex's shell tool gives control back while a
+command still runs, and each return is a call that carries the whole context.
+Measured on 2026-12-14 with the pinned Codex and a wait of two minutes: 7 calls when
+the prompt said nothing about it, and 4 when it told Codex to pass a long
+`yield_time_ms`. The prompt now says that. A wait of 30 minutes was not measured, and
+on Codex it may use more input than the fresh attempt it saves.
+
+A builder that repeats its question in other words makes the operator read it
+twice. An answer that arrives after the agent last looked and before its marker is
+read is recorded and not carried over: the question is asked again.
+
 ## D-135 · A `days:<n>` packet retention is a note, and Ergane never acts on it (decided)
 
 **Date**: 2026-12-23
@@ -3545,6 +3602,40 @@ guess whether a cleanup would follow. Spec 274 had listed the question as open;
 this settles it.
 
 **Number**: D-135 was reserved for this decision during the 2026-12-23 bug bash.
+
+## D-137 · A Codex subscription launch with no declared owner is refused (decided)
+
+**Date**: 2026-12-23
+
+**Source**: The Operator chose this on 2026-12-23, from the decisions prepared
+during that day's bug bash. It replaces the Operator's ruling of 2026-10-14,
+recorded in spec 252 under "Known gap", to keep the fallback for now.
+
+**Decision**: A Codex builder on the subscription route runs only on the
+credential its worker declares, through `ERGANE_CODEX_OWNER_PATH` and
+`ERGANE_CODEX_BOOTSTRAP_SOURCE`. With neither set, or only one, the launch is
+refused before anything starts. The refusal names both variables and says that no
+builder uses the operator's own login. No builder launch looks for a login in
+`$CODEX_HOME` or `~/.codex` any more, and that search is removed from the code.
+
+This is about builders only. A judge on a Codex subscription is not changed: it
+still runs `codex` with the worker account's own `HOME` and `CODEX_HOME`, so it
+uses the login it finds there.
+
+This narrows spec 252's FR-019, "a launch with no owner keeps today's
+behaviour": such a launch no longer exists. Everything else in 252 stands. An
+owned launch with no launch allowance is still refused on every target except
+the two that D-077 and D-080 name.
+
+**What it costs**: on any other target, a Codex subscription builder now needs
+both a declared owner and an armed launch allowance. Before this, a worker that
+declared no owner could run one there on the operator's login.
+
+**Why**: Constitution Principle XI, D-077 and D-080 already say that a builder
+never reuses the operator's login, and the code did not do what they say. A node
+that refreshes a copy of the operator's login can sign the operator out, and
+nothing takes the refreshed copy back. No deployed worker relied on the fallback:
+each one declares an owner.
 
 ## D-140 · Builders keep sharing their target clone's git storage until each has a clone of its own (decided)
 
