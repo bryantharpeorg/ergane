@@ -255,7 +255,9 @@ enforced by validation, which keeps the operator on the upstream upgrade path.
 An FR belongs to the story whose diff will contain its code, because the judge
 scores a story on its own diff and nothing else. `ergane spec validate` advises,
 under `slice_coverage`, on an FR one story implements when only another story's
-tasks cite it.
+tasks cite it. To correct one, edit only stories that have not landed: a story's
+entry is part of its fingerprint, so changing a landed one reopens it under
+`--delta`. A landed spec gets no advice that would need such an edit.
 
 A spec opts in to named consumed artifacts by declaring `consumes` on any story
 (or declaring `kind`); it then declares `consumes` on every story, using `{}`

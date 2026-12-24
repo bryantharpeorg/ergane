@@ -310,12 +310,13 @@ def test_s11_architecture_and_vocabulary_explain_the_contract():
 # Validation says so, and refuses nothing (bug bash 2026-12-23).
 
 
-def edge_advice(tmp_path, block: str):
+def edge_advice(tmp_path, block: str, *, state: str | None = None):
     from factory.spec import validate_spec
 
     spec_dir = tmp_path / "specs" / "073-an-edge"
     spec_dir.mkdir(parents=True)
-    (spec_dir / "spec.md").write_text(respecified(block), encoding="utf-8")
+    frontmatter = "" if state is None else f"---\nstate: {state}\n---\n\n"
+    (spec_dir / "spec.md").write_text(frontmatter + respecified(block), encoding="utf-8")
     (spec_dir / "plan.md").write_text("# Plan\n\nOne reader.\n", encoding="utf-8")
     (spec_dir / "tasks.md").write_text(tasks({
         "US1": ["factory/one.py"], "US2": ["factory/two.py"], "US3": ["factory/three.py"],
@@ -336,6 +337,17 @@ def test_a_pass_edge_in_a_spec_that_did_not_opt_in_is_advised(tmp_path):
     assert message.startswith("US2 waits on US1 with a pass-edge")
     assert "will not contain US1's code" in message
     assert "`depends_on_merged`" in message
+    # The edge is part of what `--delta` compares, so a landed waiter keeps it.
+    assert "has not landed" in message and "`--delta`" in message
+
+
+@pytest.mark.parametrize("state,said", [("ready", 1), ("deferred", 1), ("landed", 0)])
+def test_a_landed_spec_is_not_told_to_change_its_edges(tmp_path, state, said):
+    """073 keeps its landed pass-edge on purpose: editing it would reopen the story."""
+    _report, advice = edge_advice(tmp_path, work_graph(
+        US1="depends_on: []", US2="depends_on: [US1]", US3="depends_on: []",
+    ), state=state)
+    assert len(advice) == said
 
 
 @pytest.mark.parametrize("block", [

@@ -85,7 +85,8 @@ path from tasks to hide contention.
 
 Assign each requirement to the story whose diff will contain its code. The judge
 scores a story only on its own diff, so a requirement that a dependency builds
-can never pass where it is assigned.
+can never pass where it is assigned. Leave the Work Graph entry of a landed story
+as it is: changing it reopens the story under `--delta`.
 
 Do not add an edge for caution. Two stories that only share a file stay
 parallel; order them only when one consumes what the other lands.

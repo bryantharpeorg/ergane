@@ -104,6 +104,7 @@ from factory.verify.factory_yaml import (
     load_factory_config,
     resolve_manifest_path,
 )
+from factory.workgraph.contention import LANDED_STORY_CAUTION
 from factory.workgraph.credential_status import (
     CredentialRunner,
     credential_status,
@@ -667,9 +668,9 @@ def requirement_partition_findings(
                 detail=(
                     f"{key} is assigned to {assigned}, but the only tasks citing it are "
                     f"in {work}. The judge scores a story only on its own diff, so "
-                    f"{assigned} cannot show {key} met there. Move {key} to the "
+                    f"{assigned} cannot show {key} met there. Put {key} in the "
                     "`implements` of the story whose diff will contain its code, or cite "
-                    f"it in the task of {assigned} that builds it"
+                    f"it in the task of {assigned} that builds it. {LANDED_STORY_CAUTION}"
                 ),
             )
         )

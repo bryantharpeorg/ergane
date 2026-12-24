@@ -77,6 +77,14 @@ _BARE_EXTENSIONS = frozenset(
     }
 )
 
+#: Said with any advice whose remedy edits a story's Work Graph entry. The entry
+#: is part of the fingerprint `--delta` compares, so following the advice on a
+#: landed story sends it back to a builder whose work is already in the tree.
+LANDED_STORY_CAUTION = (
+    "Edit only a story that has not landed: changing a landed story's Work Graph "
+    "entry reopens it under `--delta`"
+)
+
 #: The trio dispatch hands to every node. Naming one is not contention.
 _UNIVERSAL_DOCUMENTS = frozenset({SPEC_DOCUMENT, PLAN_DOCUMENT, TASKS_DOCUMENT})
 
@@ -462,7 +470,8 @@ def silent_slice_messages(
                 messages.append(
                     f"{opening}, but its Refinement Record writes {paths}, and so does "
                     f"{keys[other]}, which may run at the same time. Order them with "
-                    "`depends_on_merged`, or declare the pair in `shared_writes`"
+                    "`depends_on_merged`, or declare the pair in `shared_writes`. "
+                    f"{LANDED_STORY_CAUTION}"
                 )
     return messages
 
@@ -495,7 +504,8 @@ def pass_edge_messages(graph: WorkGraph) -> list[str]:
                 f"{waiter}'s worktree is cut from the landing branch once {needed} "
                 f"is verified, so it will not contain {needed}'s code unless "
                 f"{needed} has already merged. If {waiter} imports or extends "
-                f"anything {needed} writes, use `depends_on_merged`"
+                f"anything {needed} writes, use `depends_on_merged`. "
+                f"{LANDED_STORY_CAUTION}"
             )
     return messages
 

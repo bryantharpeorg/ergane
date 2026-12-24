@@ -28,6 +28,7 @@ def _trio(
     *,
     graph: dict[int, str] | None = None,
     record: dict[str, dict[str, Any]] | None = None,
+    state: str = "draft",
 ) -> Path:
     """One story per entry of `slices`, each entry being that story's task prose."""
     spec_dir = tmp_path / "target" / "specs" / "001-silent"
@@ -47,7 +48,7 @@ def _trio(
         for n in numbers
     )
     (spec_dir / "spec.md").write_text(
-        "---\nstate: draft\n---\n\n## Requirements\n\n- **FR-001**: The system MUST work.\n\n"
+        f"---\nstate: {state}\n---\n\n## Requirements\n\n- **FR-001**: The system MUST work.\n\n"
         f"{stories}## Work Graph\n\n```yaml\n{edges}```\n",
         encoding="utf-8",
     )
@@ -131,6 +132,10 @@ def test_a_scaffold_still_to_be_filled_in_is_silent_until_it_is(tmp_path: Path) 
     assert len(_advice(_trio(tmp_path / "filled", [f"edit `{FILE}`", "add it"]))) == 1
 
 
+def test_a_landed_spec_has_no_stories_left_to_run_beside_each_other(tmp_path: Path) -> None:
+    assert _advice(_trio(tmp_path, [f"edit `{FILE}`", "change it"], state="landed")) == []
+
+
 def _shared(other: str) -> dict[str, str]:
     return {"path": FILE, "other_spec": "001-silent", "other_story": other,
             "disposition": "concurrent", "reason": "both append"}
@@ -171,3 +176,5 @@ def test_the_refinement_record_answers_for_a_silent_story(
     assert "US1" in message
     if expected:
         assert f"`{expected}`" in message and "`shared_writes`" in message
+        # One of the two ways out edits the story's declaration.
+        assert "has not landed" in message and "`--delta`" in message

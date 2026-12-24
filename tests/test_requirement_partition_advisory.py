@@ -16,7 +16,9 @@ import pytest
 from factory.spec import validate_spec
 
 
-def _advice(tmp_path: Path, us1: str, us2: str, *, us1_implements: str = "FR-001") -> list[str]:
+def _advice(
+    tmp_path: Path, us1: str, us2: str, *, us1_implements: str = "FR-001", state: str = "draft"
+) -> list[str]:
     """What validation says about a spec whose US2 implements FR-002."""
     target = tmp_path / "target"
     spec_dir = target / "specs" / "001-partition"
@@ -31,7 +33,7 @@ def _advice(tmp_path: Path, us1: str, us2: str, *, us1_implements: str = "FR-001
         for n in (1, 2)
     )
     (spec_dir / "spec.md").write_text(
-        "---\nstate: draft\n---\n\n## Requirements\n\n"
+        f"---\nstate: {state}\n---\n\n## Requirements\n\n"
         "- **FR-001**: The system MUST store a target.\n"
         "- **FR-002**: The system MUST refresh a target.\n\n"
         f"{stories}## Work Graph\n\n```yaml\n"
@@ -67,6 +69,14 @@ def test_a_requirement_built_only_in_another_storys_slice_is_named(
     assert message.startswith("FR-002 is assigned to US2")
     assert "US1's slice (T001)" in message
     assert "own diff" in message
+    # `implements` is part of what `--delta` compares: following this advice on a
+    # landed story would reopen it with nothing left to show the judge.
+    assert "has not landed" in message and "`--delta`" in message
+
+
+def test_a_landed_spec_is_not_told_to_move_a_requirement(tmp_path: Path) -> None:
+    """Nothing of it will be dispatched again, unless somebody makes this edit."""
+    assert _advice(tmp_path, " (FR-002)", "", state="landed") == []
 
 
 @pytest.mark.parametrize(

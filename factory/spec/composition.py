@@ -30,6 +30,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from factory.roadmap.models import SpecState
 from factory.workgraph.cli import SPEC_NAME
 from factory.workgraph.contention import (
     contention_messages,
@@ -57,6 +58,7 @@ from factory.spec.anchors import (
     _check_anchor_resolution,
     _check_landing_reachability,
     _check_symbol_anchors,
+    _spec_state,
 )
 from factory.spec.evidence import _check_evidence
 from factory.spec.refinement import check_refinement_record, declared_writes
@@ -127,6 +129,10 @@ def validate_spec(
     # only ordering would close a cycle is a refusal an author must meet here
     # rather than at `spec derive`.
     tasks_text = _tasks_text(spec_dir)
+    # Advice about what a story will be built from is for stories still to be
+    # built. In a landed spec it could only be followed by editing a landed
+    # story's declaration, which reopens it under `--delta`.
+    unbuilt = _spec_state(spec_text) != SpecState.LANDED
     contention = declared_contention(target_repo, spec_text=spec_text)
     graph: WorkGraph | None = None
     try:
@@ -149,10 +155,11 @@ def validate_spec(
         # An opted-in spec never gets here with a pass-edge: derivation refused
         # it (D-086). In any other spec the edge is legal, and it may still be
         # the wrong one, so it is said and never refused.
-        findings.extend(
-            _ValidateFinding("workgraph", message, severity="advisory")
-            for message in pass_edge_messages(graph)
-        )
+        if unbuilt:
+            findings.extend(
+                _ValidateFinding("workgraph", message, severity="advisory")
+                for message in pass_edge_messages(graph)
+            )
     else:
         # Derivation failed, but the spec still declares stories and the
         # registry check is meaningful: a missing persona is a dispatch-time
@@ -205,10 +212,11 @@ def validate_spec(
             target.append(_ValidateFinding("slice_coverage", str(entry)))
         # The same slices, asked about requirements instead of tasks. Advice: a
         # story may satisfy a requirement its task prose never cites.
-        findings.extend(
-            _ValidateFinding("slice_coverage", str(entry), severity="advisory")
-            for entry in requirement_partition_findings(graph, tasks_text=tasks_text)
-        )
+        if unbuilt:
+            findings.extend(
+                _ValidateFinding("slice_coverage", str(entry), severity="advisory")
+                for entry in requirement_partition_findings(graph, tasks_text=tasks_text)
+            )
         checked.append("slice_coverage")
     else:
         skipped.append(
@@ -253,7 +261,7 @@ def validate_spec(
         # no file overlaps with nothing, which is not the same as being clear. A
         # `tasks.md` with blanks still to fill is silent because it is unwritten;
         # layer 8 says so, and derivation refuses it until they are gone.
-        if not any(
+        if unbuilt and not any(
             document == TASKS_DOCUMENT
             for document, _line, _text in _scan_sentinels_in_trio(spec_dir)
         ):
