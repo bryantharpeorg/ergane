@@ -186,8 +186,11 @@ def test_legacy_only_root_reads_factory_doctor_db_and_warns_once(
         result = invoke("findings", "list")
 
     assert result.code == 0
-    assert len(warning_record) == 1
-    assert ".factory is deprecated" in str(warning_record[0].message)
+    # Python can also collect an earlier test's unclosed database in here, with a
+    # warning of its own. Only the resolver's are counted.
+    deprecated = [each for each in warning_record if each.category is DeprecationWarning]
+    assert len(deprecated) == 1
+    assert ".factory is deprecated" in str(deprecated[0].message)
     line = _line_for_key(result.stdout, "ops/recurred-three-times")
     assert line is not None
     assert "    3" in line
