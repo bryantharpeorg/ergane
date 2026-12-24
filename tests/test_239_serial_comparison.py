@@ -60,7 +60,8 @@ def test_inherited_comparison_parameter_ids_remain_exact():
 
 
 def _git(root: Path, *arguments: str) -> str:
-    return subprocess.check_output(["git", "-C", str(root), *arguments], text=True).strip()
+    return subprocess.check_output(
+        ["git", "-C", str(root), *arguments], text=True, timeout=60).strip()
 
 
 def _packet_bytes(packet: dict[str, Any]) -> bytes:

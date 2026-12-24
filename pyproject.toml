@@ -130,6 +130,9 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 # The declared gate adds -q; retain individual test names to identify CI stalls.
 addopts = "-vv --durations=20"
+# After this many seconds in one test, print every thread's stack and let the
+# test go on, so a hang names its frame before the CI worker is stopped.
+faulthandler_timeout = 900
 markers = [
     "extended_regression: measured deterministic proof retained for exact-candidate complete regression",
     "validator_corpus: extended validator-corpus family selected for declared validator paths",

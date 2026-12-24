@@ -19,6 +19,10 @@ SERIAL_WORKFLOW = REPO_ROOT / 'tests/fixtures/233_serial_workflow.yml'
 SERIAL_WORKFLOW_SHA256 = '77bc6948cf1b2854ad5cbe5fa62231f3951051580685caa84b2b24de415e5314'
 WORKFLOW = SERIAL_WORKFLOW
 TEMPLATE = REPO_ROOT / 'docs/ci/activation-template.yml'
+# A hosted partition once sat for 40 minutes in a test built on this fixture
+# (run 44763700268). What blocked was not established; these were its unbounded waits.
+UV_LOCK_TIMEOUT_S = 120
+GIT_TIMEOUT_S = 60
 # Literal pre-237 activation fixture; FR-003 successor assertions live in test_237.
 LEGACY_TEMPLATE = r"""# Inert reviewed candidate workflow.  This file is not an activated workflow.
 name: test
@@ -353,7 +357,16 @@ def _sha(path: Path) -> str:
     return prepare_activation._sha256_file(path)
 
 def _git(root: Path, *arguments: str) -> str:
-    return subprocess.check_output(['git', '-C', str(root), *arguments], text=True).strip()
+    return subprocess.check_output(['git', '-C', str(root), *arguments], text=True, timeout=GIT_TIMEOUT_S).strip()
+
+def _uv_lock(root: Path) -> None:
+    """Lock the fixture project, which may need the network, without waiting on it forever."""
+    def lock() -> None:
+        subprocess.run(['uv', 'lock'], cwd=root, check=True, capture_output=True, text=True, timeout=UV_LOCK_TIMEOUT_S)
+    try:
+        lock()
+    except subprocess.TimeoutExpired:
+        lock()
 
 def _step(steps: list[dict[str, Any]], step_id: str) -> dict[str, Any]:
     return next((step for step in steps if step.get('id') == step_id))
@@ -498,7 +511,7 @@ def activation_repo(tmp_path: Path) -> types.SimpleNamespace:
     _write(root / 'tests' / 'test_219_validator_parity.py', "import pytest\n@pytest.mark.extended_regression\n@pytest.mark.validator_corpus\n@pytest.mark.parametrize('value', [1])\ndef test_full_corpus_member(value): assert True\n")
     _write(root / 'tests' / 'test_routine.py', 'def test_existing_routine(): assert True\n')
     _write(root / 'tests' / 'test_live.py', "import pytest\n@pytest.mark.live_merge\ndef test_live_merge():\n    pytest.skip('live-merge smoke needs declared sample repo and gh authentication')\n")
-    subprocess.run(['uv', 'lock'], cwd=root, check=True, capture_output=True, text=True)
+    _uv_lock(root)
     _git_commit(root, 'base')
     base = _git(root, 'rev-parse', 'HEAD')
     _write(root / 'tests' / 'test_new.py', 'def test_new_routine(): assert True\n')
