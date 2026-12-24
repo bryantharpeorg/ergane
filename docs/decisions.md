@@ -3238,3 +3238,36 @@ drafts already claim D-102 (spec 290) and D-102 to D-123 (the brownfield
 specs), so this entry takes D-124 and leaves those numbers to them. The
 number was re-checked against the landed log at `8953a413` when this spec
 was flipped.
+
+## D-128 · While a pull request is in the merge queue, the queue's checks decide its landing (decided)
+
+**Date**: 2026-12-23
+
+**Source**: The 2026-12-23 bug bash. The operator gave a general instruction to
+fix open bugs; the operator has not ruled on this entry individually.
+
+**Decision**: A landing whose pull request GitHub positively reports as being in
+the merge queue is not rejected for a red required check on the pull request
+itself. The poll keeps waiting, and the queue's own answer ends the wait: the
+merge lands it, or an ejection event sends it down the route 258 gave that
+event. Everything else reads as before:
+- a merged, closed or conflicted pull request is decided first;
+- a red required check on a pull request that is not queued, or whose
+  membership is unknown, is still `CHECKS_FAILED`;
+- the stall window still runs while the pull request is queued.
+
+This narrows 258's FR-006, which kept a red required check ahead of every queue
+reading, for the one shape where the queue reading is a positive one. A
+cancelled or timed-out required check, which 247 ends the node on, also waits
+while the pull request is queued.
+
+**Why**: The two sets of checks test different things. The pull request's own
+run tests the branch head; the merge group's run tests that branch merged with
+everything ahead of it, and it is the one GitHub merges or removes on. On
+2026-11-03 plate-solver's pull request 171 was in the queue when its own run
+failed on an unrelated flaky test. The poll recorded that it was queued and
+still paged the operator about a rejection; the queue merged the pull request
+nine minutes later.
+
+**Number**: The bug bash reserved D-128 and D-129 for its landing fixes, so the
+numbers just after D-124 may still be open or in another change.

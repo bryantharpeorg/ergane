@@ -688,10 +688,11 @@ posture). `(PrSnapshot, Landing, LandingConfig, now)` in, `QueueOutcome | None` 
 |---|---|
 | `merged_at` set | `MERGED` — however it merged; a human merging manually is reconciled, not fought |
 | `state == CLOSED`, not merged | `DEQUEUED_BY_HUMAN` — treated as operator kill; escalation notes the manual intervention |
-| OPEN, auto-merge gone, `failing_required_checks` non-empty | `CHECKS_FAILED` |
 | OPEN, `merge_state_status == DIRTY` (unmergeable) | `CONFLICT` |
-| OPEN, auto-merge gone, no failing checks, not dirty | `DEQUEUED_BY_HUMAN` (the remaining known dequeuer; heuristic — flagged) |
-| OPEN, auto-merge still requested | pending (`None`) — keep polling |
+| OPEN, a required check red, not known to be in the merge queue | `CHECKS_FAILED` |
+| OPEN, a required check red, in the merge queue | pending: the merge group's checks decide (D-128) |
+| OPEN, GitHub says the PR is not in the queue and not armed | read from the newest removal event: `failed_checks` is `CHECKS_FAILED`, a manual removal is `DEQUEUED_BY_HUMAN`, anything else asks for one re-enqueue and then a page |
+| OPEN otherwise, armed or queued | pending (`None`): keep polling |
 | pending beyond `stall_after_s` with no state change | `STALLED` → escalation, never a silent stall (SC-002) |
 
 Reconciliation is **polling-only by design**: no webhook, no event subscription. Each poll

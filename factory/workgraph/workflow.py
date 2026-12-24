@@ -5557,8 +5557,19 @@ class EpicWorkflow:
             if not record.landing.enqueue_unconfirmed:
                 record.forge_unavailable_since = None
                 record.forge_unavailable_reason = None
+            # D-128: while the PR is queued, a red check on the PR itself is the
+            # queue's to judge. The marker is read only for that shape, so no
+            # other landing's history gains a command.
+            queued_red = snapshot.in_merge_queue is True and bool(
+                snapshot.failing_required_checks or snapshot.required_check_failures
+            )
             outcome = classify(
-                snapshot, record.landing, config, now=snapshot.observed_at
+                snapshot,
+                record.landing,
+                config,
+                now=snapshot.observed_at,
+                queue_decides=queued_red
+                and workflow.patched("queued-checks-defer-to-the-queue-v1"),
             )
             # Record the observation before any page or recovery await. A
             # successful resend below replaces a removal with the new arm.

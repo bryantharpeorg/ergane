@@ -38,6 +38,7 @@ from factory.mergequeue.models import (
     LandingState,
     PrSnapshot,
     QueueOutcome,
+    RequiredCheckFailure,
 )
 from tests.fake_gh import FakeGh
 
@@ -118,6 +119,61 @@ def test_auto_merge_gone_with_failing_required_checks_is_checks_failed() -> None
     assert classify(snapshot, _landing(), LandingConfig(), now="2026-08-06T10:05:00Z") == (
         QueueOutcome.CHECKS_FAILED
     )
+
+
+@pytest.mark.parametrize("red", [
+    {"failing_required_checks": ("test",)},
+    {"required_check_failures": (
+        RequiredCheckFailure(name="test", conclusion="CANCELLED"),)},
+])
+def test_a_red_pull_request_check_leaves_a_queued_pr_to_the_queue(red) -> None:  # type: ignore[no-untyped-def]
+    """While GitHub says the PR is queued, the merge group's checks decide it.
+
+    The pull request's own checks were computed on the branch head. The queue
+    tests the speculative merge, and it is what merges the PR or removes it.
+    """
+    queued = _snapshot(auto_merge_requested=False, in_merge_queue=True, **red)
+
+    assert classify(
+        queued, _landing(), LandingConfig(), now=queued.observed_at, queue_decides=True
+    ) is None
+    # A history recorded before the change keeps the answer it was given.
+    assert classify(
+        queued, _landing(), LandingConfig(), now=queued.observed_at
+    ) == QueueOutcome.CHECKS_FAILED
+
+
+@pytest.mark.parametrize("membership,armed", [(None, True), (None, False), (False, False)])
+def test_a_red_check_still_rejects_a_pr_not_known_to_be_queued(membership, armed) -> None:  # type: ignore[no-untyped-def]
+    """Unknown or negative membership is no reason to wait on the queue."""
+    snapshot = _snapshot(
+        auto_merge_requested=armed, in_merge_queue=membership,
+        failing_required_checks=("test",),
+    )
+
+    answer = classify(
+        snapshot, _landing(), LandingConfig(), now=snapshot.observed_at, queue_decides=True
+    )
+
+    assert getattr(answer, "outcome", answer) == QueueOutcome.CHECKS_FAILED
+
+
+def test_a_queued_pr_with_a_red_check_still_merges_closes_conflicts_and_stalls() -> None:
+    """Only the red-check row defers; every other row reads as before."""
+    def read(**overrides):  # type: ignore[no-untyped-def]
+        snapshot = _snapshot(
+            auto_merge_requested=False, in_merge_queue=True,
+            failing_required_checks=("test",), **overrides,
+        )
+        return classify(
+            snapshot, _landing(), LandingConfig(), now=snapshot.observed_at,
+            queue_decides=True,
+        )
+
+    assert read(state="MERGED", merged_at="2026-08-06T10:04:00Z") == QueueOutcome.MERGED
+    assert read(state="CLOSED") == QueueOutcome.DEQUEUED_BY_HUMAN
+    assert read(in_conflict=True) == QueueOutcome.CONFLICT
+    assert read(observed_at="2026-08-06T12:00:00Z") == QueueOutcome.STALLED
 
 
 def test_dirty_merge_state_status_is_conflict() -> None:

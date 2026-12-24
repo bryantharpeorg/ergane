@@ -65,12 +65,14 @@ def forge(payload, *, response=None):
 
 @pytest.mark.parametrize("conclusion", ["CANCELLED", "TIMED_OUT", "SKIPPED", "NEUTRAL", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"])
 async def test_terminal_required_check_is_retained_before_stall(monkeypatch, conclusion):
-    payload = observation(check(conclusion))
+    # Armed and not yet queued: this check is what keeps the PR out of the queue.
+    # Once GitHub reports the PR as queued, the queue decides instead (D-128).
+    payload = observation(check(conclusion)) | {"autoMergeRequest": {"enabledAt": START}}
     before = copy.deepcopy(payload)
     client, gh = forge(payload)
     snapshot = replace(client.poll_pr(7), observed_at=AT)
     assert payload == before
-    assert [c.cwd for c in gh.calls] == ["/owned/target", "/owned/target", "/owned/target"]
+    assert [c.cwd for c in gh.calls] == ["/owned/target", "/owned/target"]
     query_args = gh.calls[1].args
     assert "owner={owner}" in query_args and "name={repo}" in query_args
     assert "number=7" in query_args
