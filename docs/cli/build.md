@@ -372,12 +372,14 @@ nothing, names the state it found and exits 1. That is a node that
 - is `PENDING`: its ladder has not started;
 - is stopped by its escalation page, because its attempts are spent or its agent could not
   be started, whether the page is open or was answered `PAUSE_EPIC`;
+- is checking a branch that was already handed back, or waiting for the judge to score it:
+  that branch decides the node, and nothing reads a second one;
 - is `PASSED`, `MERGED`, `FAILED` or `KILLED`, or has a landing;
 - is not in the epic.
 
 Where an open page offers `RETRY`, that answer starts the ladder again: press it, then send
 the hand-back while the attempt it grants is running. An agent's question and a judge that
-could not score stop nothing for good, so a hand-back is sent then too.
+could not score an agent's attempt stop nothing for good, so a hand-back is sent then too.
 
 A node whose agent's question expired unanswered waits for its builder's lease before the
 next attempt, and looks until then like one parked by its page. The command says it may be

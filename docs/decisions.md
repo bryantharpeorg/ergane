@@ -3676,6 +3676,57 @@ that refreshes a copy of the operator's login can sign the operator out, and
 nothing takes the refreshed copy back. No deployed worker relied on the fallback:
 each one declares an owner.
 
+## D-138 · A judge outage holds a landing's recovery and a handed-back branch too (decided)
+
+**Date**: 2026-12-23
+
+**Source**: Bryan, 2026-12-23, choosing the first of three options for the finding
+`verify/an-outage-of-the-judge-is-acceptable-degradation-on-one-code-path-and-a-story-failure-on-the-other`:
+hold the story there too.
+
+**Decision**: A judge that cannot score holds the work wherever it was asked. When
+that happens in a landing's recovery, or for a branch an operator handed back, the
+attempt waits on the hold D-124 gave the retry ladder: the same page, the same four
+answers, the same three re-scores on silence and then a paused epic.
+- A landing's recovery is charged one cycle when it starts, and every re-score
+  belongs to that cycle. A `PASS` sends the same pull request back to the queue. A
+  judge that answers `FAIL` spends the cycle, as before.
+- `KILL` and `KILL_EPIC` on the hold end the landing, or the handed-back branch, and
+  no second page follows.
+- The rejected pull request can still merge while the work is held. It is read before
+  each page, while a page is open, before silence pauses the epic and before each
+  re-score. Once it has merged the hold ends and the story is `MERGED`; what a press
+  said about the epic still applies. While the epic is paused nobody reads it, so a
+  merge then is seen when the epic is resumed.
+
+This replaces two clauses of D-124: the one that left external completion and landing
+recovery to spec 194's US4, and the one under "Unchanged" that let those two keep
+their own failure handling and spend a recovery cycle on an outage. It replaces
+D-130's clause about the same two callers as well, so an unreadable judge holds there
+too. 194 keeps its quiet-retry window and its capacity rule, and is re-refined against
+this entry before it dispatches.
+
+Unchanged:
+- the ladder's hold, its limits and its page;
+- the complete-input pipeline, which cannot be scored again under a new invocation
+  and still fails on an outage;
+- a run that met such an outage before this change replays as it went.
+
+**Not chosen**: giving the recovery cycle back and offering `RETRY`, which would have
+built the recovery a second time; and only saying on the page that the judge was down,
+which would have left the story to end for it.
+
+**What it gives up**: a held recovery keeps its execution slot, as a held attempt does,
+and its pull request waits while the target branch moves on.
+
+**Why**: The same outage used to mean two things. On the ladder it held the story and
+asked. In a landing's recovery it counted as the story's failure: the recovery cycle
+was spent, and with the default of one cycle the page offered no `RETRY` and ended the
+story after an hour of silence. A handed-back branch was killed with no page. Neither
+story had done anything wrong, and both had passed their gates.
+
+**Number**: D-138 was reserved for this decision during the 2026-12-23 bug bash.
+
 ## D-139 · A repository may leave the changed lines of its generated files out of the review (decided)
 
 **Date**: 2026-12-24

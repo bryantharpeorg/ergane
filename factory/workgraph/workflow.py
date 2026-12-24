@@ -88,8 +88,8 @@ Seven orderings are this module's own contribution, and each is load-bearing:
    attributed to the scorer (constitution V); it is torn down whatever the call
    did, an outage included. A judge that stayed down through the workflow's own
    retry budget never passes: its attempt is recorded FAIL with
-   `judge_unavailable`, held on the ladder for an operator to re-score, and
-   fails elsewhere (D-124).
+   `judge_unavailable` and held for an operator to re-score, on the ladder, in a
+   landing's recovery and for a hand-back alike (D-124, D-138).
 
 The debugger cycle runs on the node's own resolved alias and deadline for the
 same reason — the registry snapshot covers graph nodes — but its key is minted
@@ -3609,7 +3609,7 @@ class EpicWorkflow:
                         # ran under, so the row cannot name a third resolution
                         # (117 US2, FR-005).
                         routing=routing,
-                        hold=True,
+                        on_ladder=True,
                         spec_revision=record.spec_revision
                         if workflow.patched("judge-scoring-boundary")
                         else None,
@@ -4496,7 +4496,7 @@ class EpicWorkflow:
         provenance: str | None = None,
         routing: ResolvedPersona | None = None,
         spec_revision: str | None = None,
-        hold: bool = False,
+        on_ladder: bool = False,
     ) -> tuple[VerificationResult, JudgeVerdict | None]:
         """Declared cheap checks, final output, then the judge when it can matter.
 
@@ -4511,9 +4511,13 @@ class EpicWorkflow:
         known.
 
         The verdict itself is `compose_result`'s. An unreachable judge never
-        passes: the attempt is recorded FAIL with `judge_unavailable`, held on
-        the ladder for an operator to re-score, and fails elsewhere (D-124).
-        The row lands before anything acts on it (invariant 3).
+        passes: the attempt is recorded FAIL with `judge_unavailable` and held
+        for an operator to re-score (D-124, D-138). An answer that ended the hold
+        is left on the node's record as `judge_hold_answer`, and every caller has
+        to take it from there. The row lands before anything acts on it
+        (invariant 3).
+
+        `on_ladder` marks the caller whose holds are older than D-138's marker.
 
         `provenance` is recorded for externally-completed work (035-US1).
 
@@ -4814,9 +4818,13 @@ class EpicWorkflow:
             # built from this bundle, so they read what the row reads (002 R8).
             return replace(result, criteria_drift=recorded.criteria_drift), final
 
-        if (hold and outage_holds and verdict is not None
+        # The marker is read last, so a run that began before it still holds if its
+        # first outage outside the ladder comes later.
+        if (outage_holds and verdict is not None
                 and verdict.outcome == JudgeOutcome.UNAVAILABLE
-                and request.complete_input is None):
+                and request.complete_input is None
+                and (on_ladder
+                     or workflow.patched("judge-outage-holds-outside-the-ladder-v1"))):
             if not self._kill_requested:
                 await settle(verdict, observe=False)  # FAIL before the page.
                 verdict = await self._hold_for_the_judge(
@@ -4883,11 +4891,18 @@ class EpicWorkflow:
         self, request, node, criteria, diff_text, attempt, judge, prior_feedback,
         gate_results, tested_revision, spec_revision, verdict, *, record_row,
     ):
-        """Keep this attempt's work and bracket until it is scored or stopped."""
+        """Keep this attempt's work and bracket until it is scored or stopped.
+
+        A recovery's rejected pull request can also merge meanwhile, and then
+        nothing is left to score. It is read before each page, while a page is
+        open, before silence pauses the epic and before each re-score. The
+        ladder and a hand-back have no landing, so there nothing is read.
+        """
         record = self._nodes[node.id]
         timeout = request.config.escalation_timeout_s
         before = record.attempt_note
         rescore = 0
+        landed = "its pull request merged without it"
 
         def end(why):
             # End the hold without offering a re-score; keep its latest reason.
@@ -4897,6 +4912,8 @@ class EpicWorkflow:
             return verdict
 
         while verdict.outcome == JudgeOutcome.UNAVAILABLE and not self._kill_requested:
+            if await self._merged_meanwhile(request.graph, record):
+                return end(landed)
             default = (EscalationChoice.RETRY if rescore < _JUDGE_HOLD_RESCORES
                        else EscalationChoice.PAUSE_EPIC)
             held = (f"judge unavailable: attempt {attempt} is held and has not landed; "
@@ -4912,9 +4929,17 @@ class EpicWorkflow:
                 choices=offered_choices(retry_grants_work=True),
                 timeout_s=timeout,
                 default_choice=default,
-            ), cause="judge_unavailable")
+            ), cause="judge_unavailable", landing_of=request.graph)
             if outcome is None:
                 return end("the epic stopped while it was held")
+            if record.landing is not None and record.landing.state == LandingState.MERGED:
+                # The merge closed the page, and has already let go of the stories
+                # behind this one. What the answer says about the epic is applied
+                # here, before the next await, and is not left for the caller.
+                if outcome.resolution == EscalationChoice.KILL_EPIC.value:
+                    self._kill_requested = True
+                await self._end_landing(request.graph, node, record, outcome.resolution)
+                return end(landed)
             if outcome.resolution == EscalationChoice.PAUSE_EPIC.value:
                 paused = (f"judge unavailable: attempt {attempt} is held and has not "
                           f"landed; re-scored {rescore} times; the epic is paused, and "
@@ -4922,7 +4947,16 @@ class EpicWorkflow:
                 record.attempt_note = f"{before}; {paused}" if before else paused
                 # Keep VERIFYING: the pause and kill drains must await this
                 # node's still-open builder bracket, rather than skip a park.
-                self._paused = True
+                # A press holds whatever the read says, so it pauses first and
+                # nothing starts behind it. Silence pauses only for held work.
+                pressed = outcome.outcome == ESCALATION_ANSWERED
+                self._paused = self._paused or pressed
+                if await self._merged_meanwhile(
+                    request.graph, record, answer=outcome.resolution if pressed else None
+                ):
+                    return end(landed)
+                if not pressed:
+                    self._paused = True
                 self._epic_state = EpicState.PAUSED
                 await workflow.wait_condition(lambda: not self._paused or self._kill_requested)
                 if self._kill_requested:
@@ -4941,6 +4975,11 @@ class EpicWorkflow:
                     pass
                 if self._kill_requested:
                     return end("the epic stopped while it was held")
+            if record.landing is not None:
+                if await self._merged_meanwhile(request.graph, record):
+                    return end(landed)
+                if self._kill_requested:
+                    break
             rescore += 1
             current = record.attempt_note
             self._observe("judge", "started", node_id=node.id, attempt=attempt,
@@ -5011,9 +5050,9 @@ class EpicWorkflow:
         and the ladder takes over.
 
         Once the workflow's retry budget is spent, `JUDGE_UNAVAILABLE` becomes
-        an UNAVAILABLE verdict. Its attempt is recorded FAIL and held on the
-        ladder for an operator to re-score; elsewhere it fails, and it never
-        passes (D-124). Every other error propagates as a wiring fault.
+        an UNAVAILABLE verdict. Its attempt is recorded FAIL and held for an
+        operator to re-score, and it never passes (D-124, D-138). Every other
+        error propagates as a wiring fault.
         """
         verdict: JudgeVerdict | None = None
         subscribed = (self._subscription_judging
@@ -5154,7 +5193,8 @@ class EpicWorkflow:
         The ladder has just returned ESCALATE, so the node is exhausted. The
         operator's branch becomes the node's result; a new attempt number is issued
         for the external verification row. The path rejoins the normal VERIFYING
-        flow: gates, judge, PR and queue all run unchanged.
+        flow: gates, judge, PR and queue all run unchanged, and a judge that cannot
+        score the branch holds it as it holds an agent's attempt (D-138).
         """
         completion = self._pop_external_completion(record.node_id)
         if completion is None:
@@ -5203,6 +5243,9 @@ class EpicWorkflow:
         await self._record_external_completion(
             request.graph.epic_id, record.node_id, branch, provenance, accepted=True, reason=None
         )
+        answer, record.judge_hold_answer = record.judge_hold_answer, None
+        if answer is not None:
+            self._apply_ending_answer(record, answer)
         return NextAction.PASSED if result.verdict == OverallVerdict.PASS else NextAction.KILLED
 
     async def _score(
@@ -7140,7 +7183,15 @@ class EpicWorkflow:
                     base_unmoved=base_unmoved,
                     rung=rung,
                 )
-            except Exception:
+            except Exception as exc:
+                if record.landing.state == LandingState.MERGED:
+                    # The judge's hold settled a merge with this attempt still to be
+                    # closed (D-138). As when a ride stops after its merge, a write
+                    # that then fails is reported and reverses nothing.
+                    _report_housekeeping(
+                        record, f"recovery stopped after merge: {_failure_detail(exc)}"
+                    )
+                    return
                 # A Codex owner that could not be settled ends the landing here, and
                 # the reaper ends the node without knowing it has a pull request.
                 if record.landing.state == LandingState.KILLED:
@@ -7183,6 +7234,15 @@ class EpicWorkflow:
             if await self._merged_meanwhile(graph, record):
                 return
         if result is _PRE_ATTEMPT_KILL:
+            return
+        answer, record.judge_hold_answer = record.judge_hold_answer, None
+        if answer is not None:
+            # The judge's page has already ended this landing, so it is not asked
+            # about again (D-138). Applied ahead of the merge read below, which
+            # would drop what the answer says about the epic.
+            await self._apply_landing_resolution(
+                graph, request, resolved, answer, sources, judge
+            )
             return
         # The attempt took as long as an attempt takes. Merged behind it, there
         # is nothing left to offer and nothing to ask.
@@ -7475,6 +7535,8 @@ class EpicWorkflow:
         pages for, `_RecoveryNeverRan` when no agent or no gate started, and `None`
         on a failed attempt — the caller routes both of the last two to escalation,
         and charges only the failure.
+        A judge that could not score is waited for in `_verify`, and an answer that
+        ended that wait is on the record for the caller to apply (D-138).
 
         The persona is the caller's, not the node's: a conflicted re-sync hands
         this tree to the debugger and a clean one keeps the node's own builder
@@ -7735,6 +7797,8 @@ class EpicWorkflow:
                     record, persona, routing, adapter_result
                 )
                 return adapter_result
+            # As on the ladder: the builder has exited, and a judge's hold can last.
+            record.state = NodeState.VERIFYING
             result, _verdict = await self._verify(
                 request,
                 resolved,

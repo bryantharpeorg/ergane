@@ -487,7 +487,8 @@ class NodeRecord:
     #: `None` while no escalation has ended it. It is what stops a second page
     #: for a node whose operator already answered (FR-005).
     ending_answer: str | None = None
-    #: The answer that ended a judge hold, consumed once by `_run_node`.
+    #: The answer that ended a judge hold, taken once by whoever asked for the
+    #: verification: the ladder, a landing's recovery, or a hand-back (D-138).
     judge_hold_answer: str | None = None
     #: 075-US3: the persona the node's *current* attempt was routed to, and the
     #: alias it runs under — the pair `ergane build status` reports for a node in

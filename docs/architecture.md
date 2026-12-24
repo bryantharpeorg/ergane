@@ -595,7 +595,8 @@ The pipeline, cheapest signal first:
    held on an operator escalation that names the judge's reason; RETRY re-scores the
    same diff, whether pressed or, up to three times, applied on silence; after the third
    re-score, silence pauses the epic with the attempt still held, and a resume re-scores
-   it (D-124). One judge finding is
+   it (D-124). A landing's recovery and a handed-back branch are held the same way
+   (D-138). One judge finding is
    not the node's to answer for (116-US2): one asserting that a gate would fail, about a
    gate this same attempt recorded PASS. It is neutralised where `judge_accepts` is
    derived and recorded on the row as a `GateContradiction`, so a PASS composed over a
@@ -805,6 +806,12 @@ given back and a page says what stopped it. `RETRY` there starts the recovery
 again, nothing retries by itself, and silence (or a page nobody received) pauses the epic
 instead of ending the node, as the ladder does for the same causes (095-US2, 142-US2). A tree
 that passes with no agent has still passed.
+
+A recovery whose judge could not score it has not failed either. It waits on the judge's
+hold (§6), inside the cycle it was charged for: a re-score that passes sends the same pull
+request back to the queue, an ending answer ends the landing with no second page, and a
+merge meanwhile ends the hold, delivered page or not; while the epic is paused, a
+merge is seen at the resume (D-138).
 
 A recovery can also stop part way, when one of its steps fails past its retries: the sync, the
 attempt's key, the check log, the salvage before the push. An agent may have run by then, so

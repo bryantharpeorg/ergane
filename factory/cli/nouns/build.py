@@ -128,6 +128,7 @@ from factory.usage.models import UsageSnapshot
 from factory.verify.models import (
     UNCHARGED_ANSWERED_QUESTION,
     UNKNOWN_BASE_REF,
+    UNRESOLVED_MODEL_ALIAS,
     EscalationChoice,
     EscalationRecord,
     GateStatus,
@@ -1856,8 +1857,8 @@ def _stopped_ladder(node: Mapping[str, Any], *, running: bool) -> str | None:
     """How a page has stopped this node's ladder, or `None` while it may still run.
 
     Two pages leave the ladder running, an agent's question and a judge that could
-    not score, and both go out before their attempt has a verdict. The others are
-    about an attempt that has one, or an agent that never started.
+    not score the agent's work, and both go out before their attempt has a verdict.
+    The others are about an attempt that has one, or an agent that never started.
 
     A question that expired unanswered does leave a verdict, and until the next
     attempt gets its builder's lease the node looks as one parked by its page does in
@@ -1887,10 +1888,10 @@ def hand_back_refusal(
 
     The epic buffers the signal for any node and answers nothing, and only a
     running retry ladder reads the buffer: not one that has yet to start, not one
-    a page has stopped, and not a landing's recovery attempt. The lines that say
-    how to land the branch by hand go with the refusal only when the factory has
-    stopped building and landing it, because two pull requests for one story is
-    worse than none.
+    a page has stopped, not one whose last attempt is a branch already handed back,
+    and not a landing's recovery attempt. The lines that say how to land the branch
+    by hand go with the refusal only when the factory has stopped building and
+    landing it, because two pull requests for one story is worse than none.
     """
     nodes = document["nodes"]
     node = nodes.get(node_id)
@@ -1900,6 +1901,15 @@ def hand_back_refusal(
             f"{', '.join(nodes)}); nothing was sent"
         )
     state, landing = node.get("state"), node.get("landing_state")
+    # The provenance outlives its attempt when the node is built again. The missing
+    # model does not: no agent ran a branch that was handed back.
+    if (landing is None and state not in _NO_LADDER and node.get("provenance")
+            and node.get("model_alias") == UNRESOLVED_MODEL_ALIAS):
+        return (
+            f"node '{node_id}' of epic '{epic_id}' is {state}, checking a branch that "
+            "was already handed back; that branch decides the node and no other is "
+            "read, so nothing was sent"
+        )
     running = document.get("epic_state") == EpicState.RUNNING
     stopped = _stopped_ladder(node, running=running) if landing is None else None
     if landing is None and stopped is None and state not in _NO_LADDER:

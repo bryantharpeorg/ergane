@@ -48,8 +48,9 @@ are not approval: all dispatched scenarios still must be scored correctly.
 Native activity failures are not automatically redelivered; normal bounded
 malformed-verdict re-asks remain. An outage is recorded as UNAVAILABLE and holds
 the attempt for the operator unless it is the first scoring call's and the entry
-declares a gateway fallback (below). All judge outages hold the attempt (D-124);
-historical workflow replay is unchanged.
+declares a gateway fallback (below). All judge outages hold the attempt, in a
+landing's recovery and for a handed-back branch too (D-124, D-138); historical
+workflow replay is unchanged.
 
 The native scoring activity heartbeats independently of model output. Its
 15-second heartbeat timeout lets an epic stop cancel the activity; cancellation
