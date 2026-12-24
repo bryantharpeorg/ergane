@@ -1450,7 +1450,7 @@ async def test_a_boundary_only_declaration_unparks_the_dispatch_path(
     parked = {p.spec_dir: p for p in status.parked}
     assert "001-alpha" in parked
     assert parked["001-alpha"].check == "onboarding"
-    assert "gate 'lint' is declared in factory.yaml" in parked["001-alpha"].detail
+    assert "gate 'lint' is declared in ergane.yaml" in parked["001-alpha"].detail
 
     # The declaration clears it: the listed half's profile passes, and the
     # spec dispatches.

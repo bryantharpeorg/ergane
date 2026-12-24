@@ -691,7 +691,7 @@ REJECTIONS: list[Rejection] = [
             """
         ),
         rule="gates",
-        names=("'build'", "test", "lint", "typecheck"),
+        names=("'build'", "test", "lint", "typecheck", "version: 2"),
     ),
     Rejection(
         id="gate-command-empty",
@@ -1323,10 +1323,13 @@ def test_no_literal_factory_yaml_in_manifest_readers() -> None:
 
     from factory.activities import agent_activities
     from factory.activities import merge_activities
+    from factory.activities import verify_activities
     from factory.mergequeue import onboard
     from factory.verify import factory_yaml
 
-    modules = (agent_activities, merge_activities, onboard, factory_yaml)
+    modules = (
+        agent_activities, merge_activities, verify_activities, onboard, factory_yaml,
+    )
     forbidden = '"factory.yaml"'
     found = [
         f"{module.__name__}:{lineno}"
@@ -1394,6 +1397,27 @@ def test_v2_manifest_with_full_declaration_parses() -> None:
     assert list(config.gates) == ["unit", "contract"]
     assert config.verify_order == ("diff_check", "gates", "judge")
     assert config.ladder == VerificationConfig(max_attempts=2)
+
+
+def test_the_version_1_refusal_of_a_build_gate_names_the_way_out() -> None:
+    """A repository that compiles meets the version 1 refusal first, because
+    `ergane init` writes version 1. Following what it says has to work."""
+    manifest = _yaml(
+        """
+        version: 1
+        runtime: bwrap
+        gates:
+          test: "make check"
+          build: "make all"
+        """
+    )
+
+    with pytest.raises(FactoryConfigError) as refused:
+        parse_factory_config(manifest)
+    assert "declare `version: 2`" in str(refused.value)
+
+    config = parse_factory_config(manifest.replace("version: 1", "version: 2"))
+    assert list(config.gates) == ["test", "build"]
 
 
 def test_v2_manifest_defaults_ladder_and_verify_order() -> None:

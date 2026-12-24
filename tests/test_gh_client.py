@@ -302,6 +302,36 @@ def test_pr_checks_parses_name_state_and_link() -> None:
     ]
 
 
+def test_workflow_files_are_read_off_the_branch_github_holds() -> None:
+    """One read, contents included. A branch or a folder that is not there is a
+    repository with no workflows; an answer that makes no sense is not."""
+
+    def files(payload: object) -> dict[str, str]:
+        gh = FakeGh()
+        gh.expect_json("api", "graphql", payload=payload)
+        read = GhClient(repo="/srv/target", runner=gh).workflow_files(
+            "acme/app", "release/1.0"
+        )
+        assert "tree=refs/heads/release/1.0:.github/workflows" in gh.calls[0].args
+        assert {"owner=acme", "name=app"} <= set(gh.calls[0].args)
+        return read
+
+    def reading(tree: object) -> dict[str, object]:
+        return {"data": {"repository": {"object": tree}}}
+
+    assert files(reading({"entries": [
+        {"name": "ci.yml", "object": {"text": "jobs: {}"}},
+        {"name": "more.yaml", "object": {"text": None}},
+        {"name": "README.md", "object": {"text": "no"}},
+        {"name": "folder", "object": {}},
+    ]})) == {"ci.yml": "jobs: {}", "more.yaml": ""}
+    assert files(reading(None)) == {}
+
+    for nonsense in ({"data": {"repository": None}}, {"errors": [{"message": "no"}]}, []):
+        with pytest.raises(GhError):
+            files(nonsense)
+
+
 def test_run_failed_log_issues_gh_run_view_log_failed_and_returns_tail() -> None:
     """`gh run view <id> --log-failed` returns the failing step log, bounded."""
     gh = FakeGh()

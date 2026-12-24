@@ -146,6 +146,16 @@ _REJECTED_BUILD_QUERY = """query($owner: String!, $name: String!, $number: Int!)
   }
 }"""
 
+# The files of one folder on one branch, contents included, in one read. `object`
+# is null when the branch or the folder is not there.
+_FOLDER_QUERY = """query($owner: String!, $name: String!, $tree: String!) {
+  repository(owner: $owner, name: $name) {
+    object(expression: $tree) {
+      ... on Tree { entries { name object { ... on Blob { text } } } }
+    }
+  }
+}"""
+
 #: The `_VIEW_FIELDS` entries this factory knowingly sends ahead of the oldest
 #: `gh` still in the wild — the ones a sufficiently old binary will not declare.
 #: `baseRefOid` reached `gh pr view` well after the rest of the set, so a host
@@ -294,6 +304,11 @@ class GhClient:
     ) -> None:
         self._repo = repo
         self._runner = runner if runner is not None else self._subprocess_runner
+
+    @property
+    def clone(self) -> str:
+        """The clone every command runs in, for a report that has to name it."""
+        return self._repo
 
     # --- the command surface -------------------------------------------------
 
@@ -787,6 +802,33 @@ class GhClient:
             "api", "-X", "PATCH", f"repos/{owner_repo}",
             "-f", f"allow_auto_merge={str(value).lower()}",
         )
+
+    def workflow_files(self, owner_repo: str, branch: str) -> dict[str, str]:
+        """The workflow files GitHub holds on `branch`, by name; none is `{}`.
+
+        Read from GitHub and not from a remote-tracking ref in the clone, which is
+        as old as its last fetch and may belong to a remote of another name.
+        """
+        owner, _, name = owner_repo.partition("/")
+        result = self._run_json(
+            "api", "graphql", "-f", f"owner={owner}", "-f", f"name={name}",
+            "-f", f"tree=refs/heads/{branch}:.github/workflows",
+            "-f", f"query={_FOLDER_QUERY}",
+        )
+        if not isinstance(result, dict) or result.get("errors"):
+            raise GhError(GH_REFUSED, "workflow files: GraphQL error or invalid response")
+        try:
+            folder = result["data"]["repository"].get("object")
+            entries = (folder or {}).get("entries") or []
+            return {
+                str(entry["name"]): str((entry.get("object") or {}).get("text") or "")
+                for entry in entries
+                if str(entry["name"]).endswith((".yml", ".yaml"))
+            }
+        except (AttributeError, KeyError, TypeError) as error:
+            raise GhError(
+                GH_REFUSED, "workflow files: GraphQL error or invalid response"
+            ) from error
 
     def list_rulesets(self, owner_repo: str) -> list[dict[str, Any]]:
         """The repo's branch rulesets, as summaries (`id`, `name`, `target`)."""

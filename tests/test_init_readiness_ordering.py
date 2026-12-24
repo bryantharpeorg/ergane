@@ -12,6 +12,7 @@ prove the story.
 
 from __future__ import annotations
 
+import shlex
 from pathlib import Path
 from typing import Any, Callable
 
@@ -23,6 +24,7 @@ from factory.mergequeue.models import Finding
 from factory.roadmap import schedule as sched
 
 from tests.fake_schedules import FakeScheduleServer
+from tests.page_holds_true import parse_argv
 from tests.test_ergane_init import ScriptedPrompter, _git, _invoke
 from tests.test_ergane_init_check import bind_offline_seams
 
@@ -135,6 +137,36 @@ def test_passing_run_still_ends_with_readiness_report_and_next_run_guidance(
     assert "ergane.yaml" in next_line and ".gitignore" in next_line, next_line
     # Readiness report ends the output.
     assert lines[-1].startswith("all ") or "failed" in lines[-1], lines[-1]
+
+
+def test_a_joined_repository_is_told_how_to_bring_its_agents_and_its_first_spec(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, init: Init
+) -> None:
+    """`specs/` is empty and no agent working here has heard of Ergane yet, so the
+    closing block names what changes that. Every command it names has to parse."""
+    repo = bare_repo(tmp_path)
+    bind_offline_seams(monkeypatch, schedules=FakeScheduleServer())
+
+    result = init(repo)
+
+    assert result.code == EXIT_OK, result.stderr
+    closing = result.stdout.split("next, run:\n", 1)[1].split("\n\n", 1)[0]
+    commands = [
+        shlex.split(line)
+        for line in closing.splitlines()
+        if line.strip().startswith("ergane ")
+    ]
+    assert commands == [
+        ["ergane", "skills", "install"],
+        ["ergane", "operator", "install", str(repo), "--by", "NAME"],
+        ["ergane", "spec", "new", "<slug>", "--target-repo", str(repo)],
+    ]
+    for argv in commands:
+        parse_argv(tuple(argv))
+
+    # Advice, and only that: nothing was written for an agent to read.
+    assert "through a spec" in closing
+    assert not (repo / ".claude").exists()
 
 
 # --- T015 / US2-S3, FR-006: the readability check is evaluated once and reused

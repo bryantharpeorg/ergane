@@ -925,6 +925,36 @@ async def test_a_manifest_outside_the_worktree_and_an_overridden_deadline(
     assert gate_order(worktree) == []
 
 
+def test_a_declared_artifact_gets_its_id_from_the_manifest_the_gates_read(
+    tmp_path: Path,
+) -> None:
+    """The id of a captured file is the attempt's, whichever name the manifest has.
+
+    The reader opened `factory.yaml` by name, so a repository holding only
+    `ergane.yaml` got an empty map and each capture fell back to an id made from
+    this host's paths.
+    """
+    (tmp_path / "ergane.yaml").write_text(
+        "version: 2\nruntime: bwrap\ngates:\n  test: pytest\n"
+        "artifacts:\n  - {gate: test, path: coverage.xml, type: coverage}\n",
+        encoding="utf-8",
+    )
+
+    def ids(**overrides: Any) -> dict[tuple[str, str], str]:
+        request = RunGatesInput(
+            worktree_path=str(tmp_path), epic_id="demo", node_id="us1",
+            attempt=1, dispatch="run-1",
+        )
+        return verify_activities._capture_ids(replace(request, **overrides))
+
+    first = ids()
+    assert list(first) == [("test", "coverage.xml")]
+    assert ids(attempt=2) != first
+
+    (tmp_path / "ergane.yaml").write_text("gates: [", encoding="utf-8")
+    assert ids() == {}
+
+
 # --- check_output ----------------------------------------------------------
 
 

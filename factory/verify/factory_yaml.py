@@ -96,7 +96,7 @@ PARSE_CLI_OK = 0
 PARSE_CLI_REJECTED = 65
 
 #: Schema v1 fixes the gate names so component 3 can map merge-queue required
-#: checks to gates 1:1. Arbitrary names are a `version: 2` conversation.
+#: checks to gates 1:1. `version: 2` takes any name that is not reserved.
 KNOWN_GATES = ("test", "lint", "typecheck")
 
 #: Supported sandbox backends in US2. The value domain of `runtime:` changes from
@@ -528,7 +528,8 @@ def _read_gates(document: Mapping[Any, Any], source: str, version: int) -> dict[
                 "gates",
                 f"declares the gate(s) {_names(unknown)}; schema v1 fixes the gate "
                 f"names to {_names(KNOWN_GATES)} so merge-queue required checks map "
-                "to them 1:1",
+                "to them 1:1. To name gates freely, for example `build`, declare "
+                "`version: 2`",
                 source=source,
             )
     else:

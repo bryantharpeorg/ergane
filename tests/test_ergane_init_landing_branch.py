@@ -39,7 +39,7 @@ from factory.mergequeue.models import Finding
 from factory.verify.factory_yaml import _TOP_LEVEL_KEYS
 
 from tests.test_ergane_init import Run, ScriptedPrompter, _git, _invoke
-from tests.test_ergane_init_check import bind_offline_seams
+from tests.test_ergane_init_check import bind_offline_seams, conforming_gh
 
 #: One blank answer per question: the manifest keys, the template source, then
 #: the slug. This is "press enter through the interview" — the shortest possible
@@ -70,15 +70,17 @@ def run_init(
     monkeypatch: pytest.MonkeyPatch,
     *,
     answers: list[str] | None = None,
+    lands_on: str = "master",
 ) -> tuple[Run, ScriptedPrompter]:
     """Run `ergane init` in `repo` with a scripted prompter, returning both.
 
     The prompter comes back so a test can read `calls` — the record of what the
-    operator was *offered*, which is what these tests are about.
+    operator was *offered*, which is what these tests are about. `lands_on` is the
+    branch the manifest ends up declaring, whose queue the closing check reads.
     """
     prompter = ScriptedPrompter(list(PRESS_ENTER if answers is None else answers))
     monkeypatch.setattr(init_module, "_prompter_factory", lambda: prompter)
-    bind_offline_seams(monkeypatch)
+    bind_offline_seams(monkeypatch, conforming_gh(branch="master", landing_branch=lands_on))
     monkeypatch.chdir(repo)
     return _invoke(["init"], monkeypatch), prompter
 
@@ -207,7 +209,7 @@ def test_an_empty_repository_offers_the_literal_and_init_completes(
     """
     repo = make_master_repo(tmp_path, commit=False)
 
-    result, prompter = run_init(repo, monkeypatch)
+    result, prompter = run_init(repo, monkeypatch, lands_on="main")
 
     assert result.code == EXIT_OK
     # Twice over, on purpose. By reference, because "the existing literal" is a
@@ -250,7 +252,9 @@ def test_a_typed_branch_wins_unchanged_over_the_derived_default(
     repo = make_master_repo(tmp_path)
     _git(repo, "branch", "release")
 
-    result, prompter = run_init(repo, monkeypatch, answers=answering("release"))
+    result, prompter = run_init(
+        repo, monkeypatch, answers=answering("release"), lands_on="release"
+    )
 
     assert result.code == EXIT_OK
     assert offered(prompter, LANDING_BRANCH_PROMPT) == "master"
@@ -294,7 +298,7 @@ def test_an_existing_manifest_is_offered_ahead_of_the_repository_reading(
     repo = make_master_repo(tmp_path)
     (repo / "ergane.yaml").write_text(EXISTING_MANIFEST, encoding="utf-8")
 
-    result, prompter = run_init(repo, monkeypatch)
+    result, prompter = run_init(repo, monkeypatch, lands_on="main")
 
     assert result.code == EXIT_OK
     assert offered(prompter, LANDING_BRANCH_PROMPT) == "main"

@@ -96,6 +96,7 @@ from factory.mergequeue.governance import (
     observation_from_reading,
 )
 from factory.mergequeue.models import Finding, Severity, TargetRepoProfile
+from factory.verify.factory_yaml import MANIFEST_NAME
 
 
 @dataclass(frozen=True)
@@ -478,7 +479,7 @@ def _gate_check_finding(
             Finding(
                 f"gate_check:{gate}",
                 False,
-                f"gate '{gate}' is declared in factory.yaml and listed in "
+                f"gate '{gate}' is declared in {MANIFEST_NAME} and listed in "
                 "boundary_only_gates, so the landing branch's requiring no check "
                 f"named '{gate}' is the declared arrangement — the gate still "
                 "runs for every node at the boundary, and this report is where "
@@ -491,7 +492,7 @@ def _gate_check_finding(
             Finding(
                 f"gate_check:{gate}",
                 False,
-                f"gate '{gate}' is declared in factory.yaml but the landing "
+                f"gate '{gate}' is declared in {MANIFEST_NAME} but the landing "
                 f"branch requires no check named '{gate}' — add it to the "
                 "branch's required checks so the forge runs the gate the "
                 "factory declares",
@@ -504,7 +505,7 @@ def _unknown_check_finding(findings: list[Finding], check: str) -> None:
         Finding(
             f"unknown_check:{check}",
             False,
-            f"required check '{check}' is not a declared gate in factory.yaml — "
+            f"required check '{check}' is not a declared gate in {MANIFEST_NAME} — "
             "deterministic gates only (FR-003): a required check must map to a "
             "declared gate, so the LLM judge can never be a CI check",
         )

@@ -45,7 +45,6 @@ from factory.mergequeue.forge import (
 )
 from factory.mergequeue.gh import (
     GH_NOT_FOUND,
-    GH_REFUSED,
     GhClient,
     GhError,
     PrCheckEntry,
@@ -55,7 +54,11 @@ from factory.mergequeue.gh import (
     _tail,
 )
 from factory.mergequeue.models import CheckFailure, Finding, PrSnapshot, Severity
-from factory.mergequeue.wiring import wire_repo
+from factory.mergequeue.wiring import (
+    repository_can_host_merge_queue,
+    visible_organization_plan,
+    wire_repo,
+)
 
 #: US1 (FR-004): degraded evidence paths are recorded here so an operator can see
 #: them without opening an agent transcript. The list is append-only and bounded
@@ -225,15 +228,11 @@ class GithubForge:
         organization_plan = None
         if visibility.strip().lower() == "private" and is_in_organization is True:
             try:
-                organization_plan = self.client.organization_plan(
-                    str(payload.get("nameWithOwner") or "")
+                organization_plan = visible_organization_plan(
+                    self.client, str(payload.get("nameWithOwner") or "")
                 )
             except GhError as error:
-                # Refused to this token is the same fact as not returned to it:
-                # the plan is unread. No answer, no credential or no `gh` is a
-                # failed read, as it is everywhere else.
-                if error.unanswered or error.kind not in (GH_REFUSED, GH_NOT_FOUND):
-                    raise _refused(error) from error
+                raise _refused(error) from error
         self._description = RepositoryDescription(
             address=str(payload.get("nameWithOwner") or ""),
             default_branch=default_branch,
@@ -398,8 +397,8 @@ class GithubForge:
         package's own vocabulary sweep reserves that word.
 
         `WiringRefused` travels up as it always did: `gh` missing, `gh` logged
-        out, no GitHub remote, a private repository (D-007), a token without
-        admin rights.
+        out, no GitHub remote, a private repository whose organization is not on
+        Enterprise Cloud (D-007), a token without admin rights.
         """
         return wire_repo(
             self.client, landing_branch=branch, gates=tuple(required_checks)
@@ -689,8 +688,11 @@ def _readiness_visibility_finding(
         )
     if (
         str(visibility).strip().lower() == "private"
-        and is_in_organization is True
-        and organization_plan == "enterprise"
+        and repository_can_host_merge_queue(
+            is_in_organization=is_in_organization is True,
+            visibility=visibility,
+            organization_plan=organization_plan,
+        )
     ):
         return Finding(
             "visibility",

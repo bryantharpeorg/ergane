@@ -1320,7 +1320,7 @@ def init_command(args: argparse.Namespace) -> int:
 
     # Wiring runs last, after the repo-local half is complete and recorded, so a
     # refusal from GitHub's side never costs the operator the scaffold.
-    wiring_lines = _wire(
+    wiring_lines, wiring_steps = _wire(
         repo_root, manifest_values, requested=bool(getattr(args, "wire", False))
     )
 
@@ -1346,8 +1346,21 @@ def init_command(args: argparse.Namespace) -> int:
     for line in wiring_lines:
         print(line)
     print("next, run:")
+    for step in wiring_steps:
+        for line in _commit_goes_on(repo_root, step.commit_on):
+            print(f"  {line}")
     print(f"  git -C {repo_root.resolve()} add {_paths_to_commit(repo_root)}")
     print(f"  git -C {repo_root.resolve()} commit -m \"join ergane\"")
+    for step in wiring_steps:
+        for line in step.follow_up:
+            print(f"  {line}")
+    # What init does not do for this repository, said where the operator is
+    # reading what to do next: nobody working here has the skills or the session
+    # context yet, and `specs/` is empty.
+    print("  ergane skills install")
+    print(f"  ergane operator install {repo_root.resolve()} --by NAME")
+    print(f"  ergane spec new <slug> --target-repo {repo_root.resolve()}")
+    print("code in the paths your gates check should arrive through a spec, not by hand")
 
     # FR-010: a full init ends by executing the check, so readiness is judged at
     # the operator's terminal rather than discovered by the factory's first
@@ -1369,17 +1382,40 @@ def init_command(args: argparse.Namespace) -> int:
 
 
 def _paths_to_commit(repo_root: Path) -> str:
-    """The paths the operator is told to stage — the workflow only if it exists."""
-    paths = ["ergane.yaml", ".gitignore", str(RUNTIME_ROOT)]
+    """The paths the operator is told to stage — the workflow only if it exists.
+
+    Not the runtime root: init has just told git to ignore it, and `git add` exits 1
+    over an ignored path.
+    """
+    paths = ["ergane.yaml", ".gitignore"]
     if (repo_root / wiring.WORKFLOW_PATH).is_file():
         paths.append(str(wiring.WORKFLOW_PATH))
     return " ".join(paths)
 
 
+def _commit_goes_on(repo_root: Path, branch: str) -> list[str]:
+    """What puts the checkout on `branch`, unless the next commit goes there already.
+
+    A repository may land on one branch and have another checked out. A commit made
+    there and `git push origin <landing>` after it both succeed and land nothing.
+    `symbolic-ref` names the branch of a repository without a commit too, and
+    `git switch` finds a branch only a remote has; what init wrote comes along.
+    """
+    checked_out = _git_read(repo_root, "symbolic-ref", "--short", "HEAD").stdout.strip()
+    if branch in ("", checked_out):
+        return []
+    refs = [f"refs/heads/{branch}", f"refs/remotes/*/{branch}"]
+    known = _git_read(repo_root, "for-each-ref", *refs).stdout.strip()
+    return [f"git -C {repo_root.resolve()} switch {'' if known else '-c '}{branch}"]
+
+
 def _wire(
     repo_root: Path, manifest_values: dict[str, Any], *, requested: bool
-) -> list[str]:
+) -> tuple[list[str], tuple[wiring.WiringStep, ...]]:
     """The forge half of init: opt-in, idempotent, and reported line by line.
+
+    Returned beside the report are the steps themselves, which say what they need
+    from the commit init is about to ask for.
 
     A flag rather than a further interview question, so a repo whose forge side
     is already governed is never asked; plain `ergane init` names the flag
@@ -1393,7 +1429,7 @@ def _wire(
         return [
             "github wiring: not attempted — re-run with `ergane init --wire` to",
             "  queue the landing branch and require one check per declared gate",
-        ]
+        ], ()
 
     gates = dict(manifest_values.get("gates") or {})
     landing_branch = str(manifest_values.get("landing_branch") or "")
@@ -1427,7 +1463,7 @@ def _wire(
 
     for step in steps:
         lines.extend(format_step(step))
-    return lines
+    return lines, tuple(steps)
 
 
 def _control_plane_verdict_line(reason: str | None) -> str:
