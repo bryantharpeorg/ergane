@@ -2431,7 +2431,8 @@ async def _answer(epic_id: str, question_id: str | None, text: str | None) -> in
         record = get_question(conn, question_id)
         if record is None:
             raise OperatorError(
-                f"question '{question_id}' is not on record; nothing was signalled"
+                f"question '{question_id}' is not on record "
+                f"({store_reading(store_path)}); nothing was signalled"
             )
         # Compared through the seam, not against the raw argument: `answer`
         # checks ownership before it dials, so a pasted workflow id would be
@@ -2959,8 +2960,8 @@ async def _resolve(
         record = get_escalation(conn, escalation_id)
         if record is None:
             raise OperatorError(
-                f"escalation '{escalation_id}' is not on record; "
-                "nothing was signalled"
+                f"escalation '{escalation_id}' is not on record "
+                f"({store_reading(store_path)}); nothing was signalled"
             )
         # Through the seam, for the reason `_answer` records above.
         if not _names_epic(record.epic_id, epic_id):

@@ -25,19 +25,21 @@ from typing import Any
 
 from factory.cli.errors import EXIT_OK, EXIT_TRANSPORT, OperatorError
 from factory.cli.nouns import Noun
-from factory.cli.verification_store import existing_verification_store
+from factory.cli.verification_store import existing_verification_store, store_reading
 from factory.notify.adapter import UNKNOWN_SENDER, resolve_adapter
 from factory.notify.service import BridgeOutcome, CallbackBridge
 from factory.notify.webhook import WEBHOOK_ADAPTER
 
 #: What each outcome means to the operator at the terminal. The three cases an
-#: id with nothing waiting can be — answered, expired, never asked — are told
+#: id with nothing waiting can be — answered, expired, not on record — are told
 #: apart rather than collapsed: they call for three different next moves, and
-#: the settling core already distinguishes them. `None` means "this worked".
+#: the settling core already distinguishes them. The last one names the store,
+#: because an id that is on record somewhere else reads the same from here.
+#: `None` means "this worked".
 _NOTHING = "; nothing was signalled"
 _REPORT: dict[BridgeOutcome, tuple[int | None, str]] = {
     BridgeOutcome.RESOLVED: (None, "{id}: answer recorded, waiting workflow signalled"),
-    BridgeOutcome.UNKNOWN: (1, "{id} names no question this factory ever asked" + _NOTHING),
+    BridgeOutcome.UNKNOWN: (1, "{id} is not on record as a question ({store})" + _NOTHING),
     BridgeOutcome.ALREADY_RESOLVED: (1, "{id} is already answered" + _NOTHING),
     BridgeOutcome.EXPIRED: (1, "{id} expired before this answer arrived" + _NOTHING),
     BridgeOutcome.UNAUTHORIZED: (
@@ -81,7 +83,9 @@ async def _answer(correlation_id: str, text: str, identity: str) -> int:
     outcome = await bridge.handle_relay(relay)
 
     code, template = _REPORT[outcome]
-    message = template.format(id=correlation_id, identity=identity)
+    message = template.format(
+        id=correlation_id, identity=identity, store=store_reading(store_path)
+    )
     if code is None:
         print(message)
         return EXIT_OK

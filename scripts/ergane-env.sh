@@ -87,12 +87,14 @@ emit ERGANE_ROOT "${ERGANE_ROOT:-${FACTORY_ROOT:-$HOME/code/ergane/.factory}}"
 # Unset, the CLI reads `.factory/` under whatever directory it is run from, which
 # is not where an installed worker writes: a question was missed that way on
 # 2026-09-28. The caller's own value wins, under either name; otherwise the shared
-# runtime file, and nothing at all when this host has none.
+# runtime file, and nothing at all when this host has none. Both names are printed
+# with the one value: a process that reads only the old name, as the Telegram bridge
+# has, would otherwise be left on a different store from the worker's.
 emit_store() { # $1=variable name without its prefix  $2=file name
   local new="ERGANE_$1" old="FACTORY_$1" shared="$HOME/.local/state/ergane/runtime/$2"
   local value="${!new:-${!old:-}}"
   if [ -z "$value" ] && [ -f "$shared" ]; then value="$shared"; fi
-  if [ -n "$value" ]; then emit "$new" "$value"; fi
+  if [ -n "$value" ]; then emit "$new" "$value"; emit "$old" "$value"; fi
 }
 emit_store VERIFICATION_DB_PATH verification.db
 emit_store LEDGER_PATH ledger.db

@@ -76,7 +76,8 @@ then presents as a CLI that cannot reach Temporal for no visible reason.
 
 Besides the credentials and the Temporal address it exports `ERGANE_ROOT` and,
 when this host has them, the two stores above: the value you already set, or
-else the files under `~/.local/state/ergane/runtime/`.
+else the files under `~/.local/state/ergane/runtime/`. Each is also exported
+under its older `FACTORY_` name, with the same value.
 
 ```bash
 scripts/ergane-env.sh --check

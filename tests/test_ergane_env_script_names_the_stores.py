@@ -16,9 +16,13 @@ from pathlib import Path
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "ergane-env.sh"
+#: Both names of each. A process that reads only the legacy one, as the Telegram
+#: bridge has, is split from the worker's store by a shell that exports one name.
 STORES = {
     "ERGANE_VERIFICATION_DB_PATH": "verification.db",
+    "FACTORY_VERIFICATION_DB_PATH": "verification.db",
     "ERGANE_LEDGER_PATH": "ledger.db",
+    "FACTORY_LEDGER_PATH": "ledger.db",
 }
 
 
@@ -79,8 +83,9 @@ def test_a_store_that_does_not_exist_is_not_claimed(home: Path) -> None:
 def test_the_callers_own_store_wins(home: Path, prefix: str) -> None:
     write_shared_stores(home)
     caller = {
-        name.replace("ERGANE_", prefix): f"/srv/own stores/{file}"
+        name: f"/srv/own stores/{file}"
         for name, file in STORES.items()
+        if name.startswith(prefix)
     }
 
     env = exported(home, **caller)
@@ -98,3 +103,4 @@ def test_the_modern_name_wins_over_the_legacy_one(home: Path) -> None:
     )
 
     assert env["ERGANE_VERIFICATION_DB_PATH"] == "/srv/modern.db"
+    assert env["FACTORY_VERIFICATION_DB_PATH"] == "/srv/modern.db"

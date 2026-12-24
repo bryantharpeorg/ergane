@@ -568,6 +568,22 @@ def test_an_empty_answer_from_a_declared_store_names_it_without_the_warning(
     assert "may not be" not in read.stdout
 
 
+@pytest.mark.parametrize("argv", STORE_ARGV[2:], ids=lambda argv: " ".join(argv[:2]))
+def test_an_id_that_is_not_on_record_names_the_store_it_was_not_in(
+    argv: tuple[str, ...], run: Callable[..., Run], undeclared: Path, aged_out: None
+) -> None:
+    """The id came from a listing that read the right store. This read another one,
+    and "names no question this factory ever asked" was false."""
+    connect(undeclared).close()
+
+    refused = run(*argv)
+
+    assert refused.code == 1
+    assert "aaaa11112222" in refused.stderr
+    assert f"read {undeclared}" in refused.stderr
+    assert "may not be the store the worker writes" in refused.stderr
+
+
 def test_a_relative_declaration_is_printed_as_the_file_it_means(
     run: Callable[..., Run], undeclared: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
