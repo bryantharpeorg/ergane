@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib.metadata
+import json
 import os
 import re
 import sqlite3
@@ -22,6 +23,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol, Sequence
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 
 from factory.attestation.journal import ERGANE_JOURNAL_PATH_ENV, FACTORY_JOURNAL_PATH_ENV
 from factory.doctor.models import Finding, Severity, Status
@@ -299,22 +302,46 @@ def _checkout_stamp(root: Path) -> _CodeStamp:
 def _installed_stamp(root: Path) -> _CodeStamp | None:
     """When the distribution that put `factory` in `root` was installed.
 
-    Found by the files it installed, so an editable install, whose code is
-    elsewhere, never matches. The time is `RECORD`'s, which the installer writes;
-    every other file in there may keep the time the wheel was built.
+    Either it wrote the package there, or it is an editable install of `root`,
+    which is how the container image is built. The second is asked only of a tree
+    with no history of its own. One that has a `.git` git would not read may hold
+    commits newer than its install, and a worker older than those would pass.
     """
     for distribution in importlib.metadata.distributions(path=[str(root)]):
-        files = {file.as_posix(): file for file in distribution.files or ()}
-        record = next((file for name, file in files.items() if name.endswith("/RECORD")), None)
-        if "factory/__init__.py" not in files or record is None:
-            continue
-        try:
-            installed_at = Path(str(record.locate())).stat().st_mtime
-        except OSError:
-            continue
-        name, version = distribution.metadata["Name"], distribution.version
-        return _CodeStamp(int(installed_at), package=f"{name} {version}")
+        if any(file.as_posix() == "factory/__init__.py" for file in distribution.files or ()):
+            return _install_time(distribution)
+    if not os.path.lexists(root / ".git"):
+        for distribution in importlib.metadata.distributions():
+            if _is_editable_install_of(distribution, root):
+                return _install_time(distribution)
     return None
+
+
+def _install_time(distribution: importlib.metadata.Distribution) -> _CodeStamp | None:
+    """The time is `RECORD`'s, which the installer writes; every other file beside
+    it may keep the time the wheel was built."""
+    for file in distribution.files or ():
+        if file.name == "RECORD":
+            try:
+                installed_at = Path(str(file.locate())).stat().st_mtime
+            except OSError:
+                return None
+            name, version = distribution.metadata["Name"], distribution.version
+            return _CodeStamp(int(installed_at), package=f"{name} {version}")
+    return None
+
+
+def _is_editable_install_of(
+    distribution: importlib.metadata.Distribution, root: Path
+) -> bool:
+    """Whether the installer recorded this one as running its code from `root`."""
+    try:
+        origin = json.loads(distribution.read_text("direct_url.json") or "{}")
+        editable = origin["dir_info"]["editable"]
+        source = Path(url2pathname(urlsplit(origin["url"]).path))
+    except (ValueError, KeyError, TypeError):
+        return False
+    return bool(editable) and source.resolve() == root.resolve()
 
 
 def _proc_start_time(pid: int) -> int | None:

@@ -8,6 +8,7 @@ snapshot — recurrence, not duplication.
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import subprocess
@@ -678,6 +679,63 @@ class TestCodeStamp:
         assert snapshot.newest_factory_commit_timestamp == self.BUILT_AT
         assert snapshot.newest_factory_commit_sha == own
         assert StaleWorkerProbe().evaluate(snapshot) == []
+
+    @pytest.fixture
+    def editable(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+        """The container image's shape: a source tree copied without its `.git`,
+        and an editable install whose metadata is in a virtual environment."""
+        root = tmp_path / "opt" / "ergane"
+        (root / "factory").mkdir(parents=True)
+        (root / "factory" / "__init__.py").write_text("")
+        site = root / ".venv" / "site-packages"
+        info = site / "ergane_cli-9.9.9.dist-info"
+        info.mkdir(parents=True)
+        (info / "METADATA").write_text("Metadata-Version: 2.1\nName: ergane-cli\nVersion: 9.9.9\n")
+        (info / "RECORD").write_text(
+            "__editable__.ergane_cli-9.9.9.pth,,\n"
+            "ergane_cli-9.9.9.dist-info/METADATA,,\n"
+            "ergane_cli-9.9.9.dist-info/RECORD,,\n"
+            "ergane_cli-9.9.9.dist-info/direct_url.json,,\n"
+        )
+        (info / "direct_url.json").write_text(
+            json.dumps({"url": root.as_uri(), "dir_info": {"editable": True}})
+        )
+        os.utime(info / "RECORD", (self.INSTALLED_AT, self.INSTALLED_AT))
+        monkeypatch.syspath_prepend(str(site))
+        self._runs_from(monkeypatch, root)
+        monkeypatch.chdir(tmp_path)
+        return root
+
+    def test_an_editable_install_with_no_history_is_stamped_by_its_install(
+        self, monkeypatch: pytest.MonkeyPatch, editable: Path
+    ) -> None:
+        self._worker_started(monkeypatch, self.INSTALLED_AT - 1)
+
+        snapshot = StaleWorkerProbe().gather()
+
+        assert snapshot.newest_factory_commit_timestamp == self.INSTALLED_AT
+        assert snapshot.installed_package == "ergane-cli 9.9.9"
+        assert [f.key for f in StaleWorkerProbe().evaluate(snapshot)] == ["ops/stale-worker"]
+
+    def test_a_checkout_git_will_not_read_is_not_stamped_by_its_install(
+        self, monkeypatch: pytest.MonkeyPatch, editable: Path
+    ) -> None:
+        """Its commits may be newer than its install, so the install's time could
+        call a stale worker fresh. Not knowing is a skip."""
+        (editable / ".git").write_text("gitdir: /nowhere/at/all\n")
+        self._worker_started(monkeypatch, self.INSTALLED_AT)
+
+        with pytest.raises(ServiceNotAnswering):
+            StaleWorkerProbe().gather()
+
+    def test_an_editable_install_of_another_tree_says_nothing_about_this_one(
+        self, monkeypatch: pytest.MonkeyPatch, editable: Path, tmp_path: Path
+    ) -> None:
+        self._runs_from(monkeypatch, tmp_path / "elsewhere")
+        self._worker_started(monkeypatch, self.INSTALLED_AT)
+
+        with pytest.raises(ServiceNotAnswering):
+            StaleWorkerProbe().gather()
 
     def test_code_with_neither_source_is_a_skip(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
