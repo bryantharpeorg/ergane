@@ -23,7 +23,10 @@ from factory.doctor.store import (
     BUSY_TIMEOUT_MS,
     SCHEMA_VERSION,
     connect,
+    connect_readonly,
+    list_events,
     list_findings,
+    promote,
     report,
     resolve,
 )
@@ -65,6 +68,7 @@ EXPECTED_EVENTS_COLUMNS: list[tuple[str, str, int, int]] = [
     ("observation_id", "TEXT", 0, 0),
     ("observed_at", "TEXT", 0, 0),
     ("ingested_at", "TEXT", 0, 0),
+    ("refs", "TEXT", 0, 0),
 ]
 
 EXPECTED_INDEXES = {
@@ -530,3 +534,189 @@ def test_list_orders_by_severity_then_occurrences_desc_then_key(store: sqlite3.C
         "ops/c-low",
         "ops/d-info",
     ]
+
+
+# --- an event keeps its own evidence ----------------------------------------
+#
+# The finding row holds the latest report only, so a key reported from two
+# repositories kept the refs of whichever spoke last. The trail now carries each
+# observation's refs, which is where `repo:`, `epic:` and `node:` live.
+
+#: The version 2 schema as it was on disk before the refs column, frozen here on
+#: purpose: a fixture built from the DDL under test would migrate nothing.
+V2_DDL = """
+CREATE TABLE IF NOT EXISTS schema_version (
+    version INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS findings (
+    key           TEXT PRIMARY KEY,           -- category/slug, stable identity
+    category      TEXT NOT NULL,              -- open taxonomy (prefix of key)
+    severity      TEXT NOT NULL
+        CHECK (severity IN ('critical', 'warning', 'info')),
+    status        TEXT NOT NULL DEFAULT 'open'
+        CHECK (status IN ('open', 'promoted', 'resolved', 'regressed')),
+    summary       TEXT NOT NULL,              -- latest report's summary
+    refs          TEXT NOT NULL,              -- JSON array of file:line strings
+    notes         TEXT,                       -- latest report's notes, nullable
+    source        TEXT NOT NULL,              -- latest reporter: probe name,
+                                              --   'operator', or audit id
+    occurrences   INTEGER NOT NULL DEFAULT 1,
+    first_seen    TEXT NOT NULL,              -- ISO-8601 UTC
+    last_seen     TEXT NOT NULL,              -- ISO-8601 UTC
+    promoted_spec TEXT,                       -- spec dir once promoted
+    resolved_at   TEXT,                       -- ISO-8601 UTC, set on resolve
+    resolution    TEXT                        -- reason, or the spec that landed
+);
+
+CREATE TABLE IF NOT EXISTS finding_events (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    finding_key TEXT NOT NULL REFERENCES findings(key),
+    seen_at     TEXT NOT NULL,                -- ISO-8601 UTC
+    source      TEXT NOT NULL,
+    severity    TEXT NOT NULL
+        CHECK (severity IN ('critical', 'warning', 'info')),
+    kind        TEXT NOT NULL
+        CHECK (kind IN ('reported', 'promoted', 'resolved', 'regressed')),
+    observation_id TEXT,                      -- historical identity, absent on live
+    observed_at   TEXT,                       -- historical observation time
+    ingested_at   TEXT                       -- historical ingestion time
+);
+
+CREATE INDEX IF NOT EXISTS idx_finding_events_key
+    ON finding_events(finding_key, seen_at);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_finding_events_observation_id
+    ON finding_events(observation_id);
+"""
+
+
+def _observed(key: str, refs: list[str]) -> Finding:
+    return Finding(
+        key=key,
+        category="hardening",
+        severity=Severity.CRITICAL,
+        status=Status.OPEN,
+        summary="an attempt wrote outside its worktree",
+        refs=refs,
+        notes=None,
+        source="agent-worktree-detector",
+        occurrences=1,
+        first_seen="",
+        last_seen="",
+        promoted_spec=None,
+        resolved_at=None,
+        resolution=None,
+    )
+
+
+@pytest.fixture
+def v2_path(tmp_path: Path) -> Path:
+    """A version 2 store holding one finding with a historical event.
+
+    In WAL mode, as `connect` leaves every store it makes. Built without it, the
+    concurrent test below measures several connections switching the journal mode
+    at once, which SQLite may refuse without waiting, and not the migration.
+    """
+    path = tmp_path / "v2.db"
+    conn = sqlite3.connect(path)
+    try:
+        conn.execute("PRAGMA journal_mode = WAL")
+        conn.executescript(V2_DDL)
+        conn.execute("INSERT INTO schema_version (version) VALUES (2)")
+        raw_insert_finding(conn, key="ops/old")
+        _raw_insert(
+            conn,
+            "finding_events",
+            {
+                "finding_key": "ops/old",
+                "seen_at": "2020-01-01T00:00:00Z",
+                "source": "audit",
+                "severity": "warning",
+                "kind": "reported",
+                "observation_id": "audit:ops/old",
+                "observed_at": "2020-01-01T00:00:00Z",
+                "ingested_at": "2026-01-01T00:00:00Z",
+            },
+        )
+    finally:
+        conn.close()
+    return path
+
+
+def test_each_event_keeps_the_refs_of_its_own_report(store: sqlite3.Connection) -> None:
+    report(store, _observed("hardening/x", ["repo:/a", "node:us1"]), seen_at="2026-09-01T00:00:00Z")
+    report(store, _observed("hardening/x", ["repo:/b", "node:us4"]), seen_at="2026-09-02T00:00:00Z")
+
+    assert _finding(store, "hardening/x").refs == ["repo:/b", "node:us4"]
+    assert [event.refs for event in list_events(store, "hardening/x")] == [
+        ["repo:/a", "node:us1"],
+        ["repo:/b", "node:us4"],
+    ]
+
+
+def test_an_event_that_is_not_an_observation_carries_no_refs(
+    store: sqlite3.Connection,
+) -> None:
+    report(store, _observed("hardening/x", ["repo:/a"]), seen_at="2026-09-01T00:00:00Z")
+    promote(store, ["hardening/x"], spec_dir="specs/1", seen_at="2026-09-02T00:00:00Z")
+    resolve(store, "hardening/x", reason="done", resolved_at="2026-09-03T00:00:00Z")
+
+    assert [(event.kind, event.refs) for event in list_events(store, "hardening/x")] == [
+        ("reported", ["repo:/a"]),
+        ("promoted", None),
+        ("resolved", None),
+    ]
+
+
+def test_migrating_a_v2_store_leaves_every_recorded_time_alone(v2_path: Path) -> None:
+    """The v1 step stamps `seen_at` over the observation and ingestion times. A
+    store that already has those columns must not go through it again."""
+    conn = connect(v2_path)
+    try:
+        assert [row[0] for row in conn.execute("SELECT version FROM schema_version")] == [
+            SCHEMA_VERSION
+        ]
+        [event] = list_events(conn, "ops/old")
+        assert event.observation_id == "audit:ops/old"
+        assert event.observed_at == "2020-01-01T00:00:00Z"
+        assert event.ingested_at == "2026-01-01T00:00:00Z"
+        assert event.refs is None
+
+        report(conn, _observed("ops/old", ["repo:/a"]), seen_at="2026-09-01T00:00:00Z")
+        assert [event.refs for event in list_events(conn, "ops/old")] == [None, ["repo:/a"]]
+    finally:
+        conn.close()
+
+
+def test_a_v2_store_is_readable_before_anything_migrates_it(v2_path: Path) -> None:
+    before = v2_path.read_bytes()
+    conn = connect_readonly(v2_path)
+    try:
+        [event] = list_events(conn, "ops/old")
+        assert event.refs is None
+        assert event.ingested_at == "2026-01-01T00:00:00Z"
+    finally:
+        conn.close()
+    assert v2_path.read_bytes() == before
+
+
+def test_two_processes_may_migrate_one_v2_store_at_once(v2_path: Path) -> None:
+    """The worker and the CLI both open this store, so both can meet it at v2."""
+    failures: list[Exception] = []
+    gate = threading.Barrier(4)
+
+    def migrate() -> None:
+        try:
+            gate.wait()
+            connect(v2_path).close()
+        except Exception as exc:  # noqa: BLE001 - reported below
+            failures.append(exc)
+
+    threads = [threading.Thread(target=migrate) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert failures == []

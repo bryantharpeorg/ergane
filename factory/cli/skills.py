@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import stat as stat_module
 import subprocess
@@ -38,7 +39,13 @@ CANONICAL_DESTINATION = CANONICAL_SKILLS_ROOT.as_posix()
 COMPATIBILITY_DESTINATION = COMPATIBILITY_SKILLS_ROOT.as_posix()
 MANIFEST_REL = Path("ergane") / "skills" / "manifest.json"
 MANIFEST_VERSION = 1
-MANIFEST_NAME = MANIFEST_REL.name
+_LINKED_MANIFEST_REMEDY = (
+    "nothing was changed; replace the link with a real path or, if the state was "
+    "moved on purpose, set ERGANE_STATE_HOME to the directory that now holds `ergane/`"
+)
+_KEPT_REASON = (
+    "digest/target mismatch or linked parent directory; manifest evidence retained"
+)
 
 SUPPORTED_CLIENTS: tuple[tuple[str, Path], ...] = (
     ("codex", CANONICAL_SKILLS_ROOT),
@@ -75,6 +82,8 @@ class InstallResult:
     package_version: str | None
     client_destinations: Mapping[str, Path]
     client_availability: Mapping[str, bool]
+    #: Why the ownership record could not be written and what that left behind.
+    manifest_failure: str | None = None
 
     def destination_for(self, client: str) -> Path:
         return self.client_destinations[client]
@@ -161,7 +170,8 @@ def _prune_installed_directories(
     canonical_root = home / CANONICAL_SKILLS_ROOT
     compatibility_root = home / COMPATIBILITY_SKILLS_ROOT
     for root in (canonical_root, compatibility_root):
-        if root.is_symlink() or not root.is_dir():
+        inside = PurePosixPath(root.relative_to(home).as_posix()) / "entry"
+        if _parent_collision(home, inside) is not None or not root.is_dir():
             continue
         for directory in sorted(
             (path for path in root.rglob("*") if path.is_dir() and not path.is_symlink()),
@@ -189,6 +199,8 @@ def _classify_teardown_entry(
     path: str,
     entry: Mapping[str, Any],
 ) -> tuple[str, str | None]:
+    if _parent_collision(home, PurePosixPath(path)) is not None:
+        return "parent-collision", None
     absolute = home / path
     current = _lstat_kind(absolute)
     if current is None:
@@ -215,22 +227,12 @@ def _write_teardown_manifest(path: Path, entries: dict[str, dict[str, Any]]) -> 
             prior = {}
     else:
         prior = {}
-    document = {
-        "schema": MANIFEST_VERSION,
-        "source_version": prior.get("source_version"),
-        "package_version": prior.get("package_version"),
-        "canonical_destination": CANONICAL_DESTINATION,
-        "compatibility_destination": COMPATIBILITY_DESTINATION,
-        "entries": entries,
-    }
-    path.parent.mkdir(parents=True, exist_ok=True)
-    content = (json.dumps(document, indent=2, sort_keys=True) + "\n").encode("utf-8")
-    temporary = path.with_name(f".{MANIFEST_NAME}.ergane-teardown-{os.getpid()}.tmp")
-    try:
-        temporary.write_bytes(content)
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
+    _write_manifest(
+        path,
+        entries,
+        source_version=prior.get("source_version"),
+        package_version=prior.get("package_version"),
+    )
 
 
 def skills_teardown() -> SkillTeardownResult:
@@ -243,6 +245,7 @@ def skills_teardown() -> SkillTeardownResult:
         return SkillTeardownResult(
             manifest_path=path, removed=(), preserved=(), already_absent=()
         )
+    _refuse_linked_manifest(path)
 
     removed: list[str] = []
     preserved: list[str] = []
@@ -289,6 +292,7 @@ def survey_skills_teardown() -> SkillTeardownPlan:
             nothing_to_do=True,
             retained_manifest=None,
         )
+    _refuse_linked_manifest(path)
 
     removed: list[str] = []
     preserved: list[str] = []
@@ -318,7 +322,7 @@ def survey_skills_teardown() -> SkillTeardownPlan:
         f"already absent: {path}" for path in already_absent
     ]
     notes.extend(
-        f"kept: {path} (digest/target mismatch; manifest evidence retained)"
+        f"kept: {path} ({_KEPT_REASON})"
         for path in preserved
     )
     return SkillTeardownPlan(
@@ -343,7 +347,7 @@ def perform_skills_teardown(
         f"already absent: {path}" for path in result.already_absent
     )
     said.extend(
-        f"kept: {path} (digest/target mismatch; manifest evidence retained)"
+        f"kept: {path} ({_KEPT_REASON})"
         for path in result.preserved
     )
     return tuple(said)
@@ -598,6 +602,46 @@ def _manifest_path_for_state(state_home: Path) -> Path:
     return Path(state_home) / MANIFEST_REL
 
 
+def _manifest_link(path: Path) -> Path | None:
+    """The first link between the declared state home and the manifest, if any.
+
+    The state home itself may be a link: the operator declared it. Anything
+    linked below it leads outside what was declared.
+    """
+    current = path.parents[len(MANIFEST_REL.parts) - 1]
+    for part in MANIFEST_REL.parts:
+        current = current / part
+        if current.is_symlink():
+            return current
+    return None
+
+
+def _refuse_linked_manifest(path: Path) -> None:
+    link = _manifest_link(path)
+    if link is not None:
+        raise ManifestError(f"MANIFEST-PATH-SYMLINK: {link}: {_LINKED_MANIFEST_REMEDY}")
+
+
+def _write_manifest(
+    path: Path,
+    entries: Mapping[str, dict[str, Any]],
+    *,
+    source_version: str | None,
+    package_version: str | None,
+) -> None:
+    document = {
+        "schema": MANIFEST_VERSION,
+        "source_version": source_version,
+        "package_version": package_version,
+        "canonical_destination": CANONICAL_DESTINATION,
+        "compatibility_destination": COMPATIBILITY_DESTINATION,
+        "entries": entries,
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    content = (json.dumps(document, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    _atomic_write_bytes(path, content)
+
+
 def _safe_relative(value: object) -> PurePosixPath | None:
     if not isinstance(value, str) or not value or "\\" in value:
         return None
@@ -708,17 +752,29 @@ def _status_manifest(path: Path) -> tuple[str, int | None, str | None]:
     return "available", schema_value, installed
 
 
+def _temporary_sibling(path: Path) -> Path:
+    return path.with_name(f".{path.name}.ergane-install-{secrets.token_hex(8)}.tmp")
+
+
 def _atomic_write_bytes(path: Path, content: bytes) -> None:
-    temporary = path.with_name(f".{path.name}.ergane-install-{os.getpid()}.tmp")
+    """Replace `path` through a temporary file this call created itself.
+
+    Exclusive creation refuses whatever already holds the name, a link
+    included, so nothing is written through it and nothing of it is removed.
+    """
+    temporary = _temporary_sibling(path)
+    stream = temporary.open("xb")
     try:
-        temporary.write_bytes(content)
+        with stream:
+            stream.write(content)
         os.replace(temporary, path)
-    finally:
+    except BaseException:
         temporary.unlink(missing_ok=True)
+        raise
 
 
 def _atomic_replace_symlink(path: Path, target: str) -> None:
-    temporary = path.with_name(f".{path.name}.ergane-install-{os.getpid()}.tmp")
+    temporary = _temporary_sibling(path)
     os.symlink(target, temporary)
     try:
         os.replace(temporary, path)
@@ -802,27 +858,36 @@ def _classify_alias(
     manifest_entries: Mapping[str, dict[str, Any]],
     records: Sequence[ResourceRecord],
     canonical_root: Path,
-    canonical_safe_upgrade: bool,
 ) -> str:
+    """Classify one alias whose canonical files install can write or keep.
+
+    A locally changed or unowned canonical file is a `canonical-collision`
+    before this runs, so an owned alias whose content differs from the package
+    is behind it, never edited.
+    """
     current = _lstat_kind(absolute)
     if current is None:
         return "absent"
-    kind, current_digest, current_target = current
+    kind, _, current_target = current
     if kind != "symlink" or current_target != target:
         return "broken-alias"
     current_digest = _current_skill_digest(canonical_root, records, Path(path).name)
-    if current_digest is None:
-        return "broken-alias"
     owned = manifest_entries.get(path)
     if owned and owned.get("kind") == "alias":
         if current_digest == digest:
             return "unchanged-owned"
-        if canonical_safe_upgrade:
-            return "safely-upgradeable-owned"
-        return "modified-owned"
+        return "safely-upgradeable-owned"
+    if current_digest is None:
+        return "broken-alias"
     if current_digest == digest:
         return "identical-unowned"
     return "unowned-conflicting"
+
+
+def _ownership_entry(action: Mapping[str, Any]) -> dict[str, Any]:
+    if "record" in action:
+        return {"kind": "file", "digest": action["record"].digest}
+    return {"kind": "alias", "digest": action["digest"], "target": action["target"]}
 
 
 def install() -> InstallResult:
@@ -833,9 +898,14 @@ def install() -> InstallResult:
         raise SkillPackagingError("HOME-DECLARATION-MISSING: HOME")
     home = Path(home_value)
     path = manifest_path()
+    source_version = _source_version()
+    link = _manifest_link(path)
+    if link is not None:
+        return _install_result(
+            home, path, source_version, {str(link): "manifest-path-symlink"}
+        )
     prior_document, manifest_entries = _read_manifest(path)
     records, payload = _packaged_payload()
-    source_version = _source_version()
 
     actions: list[dict[str, Any]] = []
     collision_states: dict[str, str] = {}
@@ -910,11 +980,6 @@ def install() -> InstallResult:
             actions.append({"path": relative, "absolute": absolute, "state": "parent-collision"})
             continue
         digest = _skill_digest(records, skill)
-        canonical_safe_upgrade = any(
-            action["path"].as_posix().startswith(f"{canonical_skill}/")
-            and action["state"] == "safely-upgradeable-owned"
-            for action in actions
-        )
         state = _classify_alias(
             relative.as_posix(),
             absolute,
@@ -923,7 +988,6 @@ def install() -> InstallResult:
             manifest_entries,
             records,
             home / CANONICAL_SKILLS_ROOT,
-            canonical_safe_upgrade,
         )
         actions.append(
             {
@@ -944,14 +1008,46 @@ def install() -> InstallResult:
 
     for action in actions:
         state = action["state"]
-        absolute: Path = action["absolute"]
         if state in {"unchanged-owned"}:
-            current.append(absolute)
+            current.append(action["absolute"])
         elif state in {"unowned-conflicting", "identical-unowned", "modified-owned", "broken-alias", "parent-collision", "canonical-missing"}:
             collision_states[action["path"].as_posix()] = state
         elif state == "canonical-collision":
             collision_states[action["path"].as_posix()] = "canonical-collision"
-        elif action.get("apply") == "write":
+
+    # Ownership is recorded before the paths exist, so an install that stops
+    # partway leaves only paths its retry still owns. Nothing but an absent path
+    # is claimed, so nothing the operator already had is adopted, and the
+    # versions stay the prior ones until the last write below.
+    claims = {
+        action["path"].as_posix(): _ownership_entry(action)
+        for action in actions
+        if action["state"] == "absent"
+        and action["path"].as_posix() not in manifest_entries
+    }
+    if claims:
+        try:
+            _write_manifest(
+                path,
+                {**manifest_entries, **claims},
+                source_version=prior_document.get("source_version"),
+                package_version=prior_document.get("package_version"),
+            )
+        except OSError as error:
+            collision_states[str(MANIFEST_REL)] = "manifest-replace-failed"
+            return _install_result(
+                home,
+                path,
+                source_version,
+                collision_states,
+                current=current,
+                manifest_failure=f"nothing was installed: {error}",
+            )
+
+    for action in actions:
+        state = action["state"]
+        absolute: Path = action["absolute"]
+        if action.get("apply") == "write":
             try:
                 _ensure_parents(absolute)
                 _atomic_write_bytes(absolute, action["content"])
@@ -985,34 +1081,12 @@ def install() -> InstallResult:
             continue
         if action["state"] == "upgraded" and action.get("kind") == "file" and action.get("apply") != "write":
             continue
-        if "record" in action:
-            fresh_entries[action["path"].as_posix()] = {
-                "kind": "file",
-                "digest": action["record"].digest,
-            }
-        elif action.get("kind") == "alias":
-            fresh_entries[action["path"].as_posix()] = {
-                "kind": "alias",
-                "digest": action["digest"],
-                "target": action["target"],
-            }
+        fresh_entries[action["path"].as_posix()] = _ownership_entry(action)
 
-    document = {
-        "schema": MANIFEST_VERSION,
-        "source_version": source_version,
-        "package_version": source_version,
-        "canonical_destination": CANONICAL_DESTINATION,
-        "compatibility_destination": COMPATIBILITY_DESTINATION,
-        "entries": fresh_entries,
-    }
-    collisions = tuple(
-        Collision(path, state)
-        for path, state in sorted(collision_states.items())
-    )
-
-
+    manifest_failure: str | None = None
     if (
-        not created
+        not claims
+        and not created
         and not upgraded
         and fresh_entries == manifest_entries
         and prior_document.get("source_version") == source_version
@@ -1022,21 +1096,42 @@ def install() -> InstallResult:
         pass
     else:
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            content = (json.dumps(document, indent=2, sort_keys=True) + "\n").encode("utf-8")
-            temporary = path.with_name(f".{MANIFEST_NAME}.ergane-install-{os.getpid()}.tmp")
-            try:
-                temporary.write_bytes(content)
-                os.replace(temporary, path)
-            finally:
-                temporary.unlink(missing_ok=True)
-        except OSError as failure:
+            _write_manifest(
+                path,
+                fresh_entries,
+                source_version=source_version,
+                package_version=source_version,
+            )
+        except OSError as error:
             collision_states[str(MANIFEST_REL)] = "manifest-replace-failed"
-            collisions = tuple(
-                Collision(path, state)
-                for path, state in sorted(collision_states.items())
+            manifest_failure = (
+                "the ownership record was not brought up to date, so run "
+                f"`ergane skills install` again: {error}"
             )
 
+    return _install_result(
+        home,
+        path,
+        source_version,
+        collision_states,
+        created=created,
+        upgraded=upgraded,
+        current=current,
+        manifest_failure=manifest_failure,
+    )
+
+
+def _install_result(
+    home: Path,
+    path: Path,
+    source_version: str | None,
+    collision_states: Mapping[str, str],
+    *,
+    created: Sequence[Path] = (),
+    upgraded: Sequence[Path] = (),
+    current: Sequence[Path] = (),
+    manifest_failure: str | None = None,
+) -> InstallResult:
     client_destinations: dict[str, Path] = {}
     client_availability: dict[str, bool] = {}
     for client, destination in SUPPORTED_CLIENTS:
@@ -1047,11 +1142,15 @@ def install() -> InstallResult:
         created=tuple(created),
         upgraded=tuple(upgraded),
         current=tuple(current),
-        collisions=collisions,
+        collisions=tuple(
+            Collision(collided, state)
+            for collided, state in sorted(collision_states.items())
+        ),
         source_version=source_version,
         package_version=source_version,
         client_destinations=client_destinations,
         client_availability=client_availability,
+        manifest_failure=manifest_failure,
     )
 
 
@@ -1065,11 +1164,18 @@ def render_install(result: InstallResult) -> str:
     if result.upgraded:
         lines.append("upgraded:")
         lines.extend(f"  {path}" for path in result.upgraded)
+    if result.current:
+        lines.append("current:")
+        lines.extend(f"  {path}" for path in result.current)
     if result.collisions:
         lines.append("preserved collisions:")
         lines.extend(
             f"  {collision.path} ({collision.state})" for collision in result.collisions
         )
+        if any(item.state == "manifest-path-symlink" for item in result.collisions):
+            lines.append(f"  {_LINKED_MANIFEST_REMEDY}")
+        if result.manifest_failure is not None:
+            lines.append(f"  {result.manifest_failure}")
     if result.unavailable_clients:
         lines.append("clients unavailable: " + ", ".join(result.unavailable_clients))
     return "\n".join(lines)
@@ -1087,7 +1193,8 @@ def _state_remedy(state: str) -> str:
         "modified": "Preserve the local bytes; run install for any unmodified paths.",
         "collided": "Preserve the conflicting path; resolve it deliberately before install.",
         "broken-alias": (
-            "Run `ergane skills install` to replace the broken compatibility alias."
+            f"If the alias is not a link to `../../{CANONICAL_DESTINATION}/<skill>`, install "
+            "preserves it: move it aside yourself. Then run `ergane skills install`."
         ),
         "unavailable-version": "Install the packaged CLI to provide skill version metadata.",
         "unsupported-manifest": (
@@ -1112,8 +1219,9 @@ def _canonical_state(
         relative = PurePosixPath(CANONICAL_DESTINATION) / record.path
         absolute = home / relative
         if _parent_collision(home, relative) is not None:
-            states.append("collided")
-            continue
+            # The link comes before a local edit beside it, as it does for an
+            # alias, so both clients say the same thing.
+            return "collided"
         current = _lstat_kind(absolute)
         if current is None:
             states.append("absent")
@@ -1148,8 +1256,14 @@ def _compatibility_state(
     records: Sequence[ResourceRecord],
     home: Path,
     manifest_entries: Mapping[str, dict[str, Any]],
-    expected_digest: str,
+    canonical_state: str,
 ) -> str:
+    """Judge the alias path itself, then answer for the files it leads to.
+
+    An owned alias is in whatever state its canonical files are. An unowned one
+    is `collided` unless they are current, because install will not adopt it.
+    Neither is looked at through a canonical parent that is itself a link.
+    """
     relative = PurePosixPath(COMPATIBILITY_DESTINATION) / skill
     absolute = home / relative
     if _parent_collision(home, relative) is not None:
@@ -1161,19 +1275,19 @@ def _compatibility_state(
     target = f"../../{CANONICAL_DESTINATION}/{skill}"
     if kind != "symlink" or current_target != target:
         return "broken-alias"
-    current_digest = _current_skill_digest(
-        home / CANONICAL_SKILLS_ROOT, records, skill
-    )
-    if current_digest is None:
+    canonical_paths = [
+        PurePosixPath(CANONICAL_DESTINATION) / record.path
+        for record in records
+        if record.path.split("/", 1)[0] == skill
+    ]
+    if any(_parent_collision(home, path) is not None for path in canonical_paths):
+        return "collided"
+    if not any(os.path.lexists(home / path) for path in canonical_paths):
         return "broken-alias"
     owned = manifest_entries.get(relative.as_posix())
     if owned and owned.get("kind") == "alias":
-        if current_digest == expected_digest:
-            return "current"
-        return "modified"
-    if current_digest == expected_digest:
-        return "current"
-    return "collided"
+        return canonical_state
+    return "current-filesystem" if canonical_state == "current-filesystem" else "collided"
 
 
 def skills_status() -> SkillsStatus:
@@ -1229,22 +1343,17 @@ def skills_status() -> SkillsStatus:
     )
     observed: list[SkillStatusEntry] = []
     for skill in DECLARED_SKILLS:
+        canonical_state = _canonical_state(skill, records, payload, home, manifest_entries)
         for client, destination in SUPPORTED_CLIENTS:
             state = (
-                _canonical_state(skill, records, payload, home, manifest_entries)
+                canonical_state
                 if destination == CANONICAL_SKILLS_ROOT
                 else _compatibility_state(
-                    skill,
-                    records,
-                    home,
-                    manifest_entries,
-                    _skill_digest(records, skill),
+                    skill, records, home, manifest_entries, canonical_state
                 )
             )
-            if state in {"current", "current-filesystem", "stale"} and stale_installed:
+            if state == "current-filesystem" and stale_installed:
                 state = "stale"
-            elif state == "current":
-                state = "current-filesystem"
             observed.append(
                 SkillStatusEntry(
                     client=client,

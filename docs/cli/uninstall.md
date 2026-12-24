@@ -60,6 +60,13 @@ survives, `--purge` removes neighboring Ergane state but not the manifest or its
 parent directories, so a later uninstall can still explain why the operator's
 skill entries were kept.
 
+An entry reached through a linked directory, such as a `.agents` you moved and
+linked back, is kept the same way: teardown deletes nothing and prunes nothing
+on the far side of a link. When the skill manifest itself is behind a link below
+the state home, the skill step refuses before any step acts and names the link.
+If you moved the state on purpose, set `ERGANE_STATE_HOME` to the directory that
+now holds `ergane/`.
+
 **Operator hook teardown removes what install wrote, and keeps the rest.** Its
 step removes every unchanged owned hook entry from each installed repository's
 `.claude/settings.local.json`, keeps and names an entry edited since install,

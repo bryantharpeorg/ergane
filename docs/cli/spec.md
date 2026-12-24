@@ -155,7 +155,10 @@ findings store, and `ergane findings triage` reads them back.
 
 The scaffold contains sentinels marking the blanks an author must fill.
 `ergane spec derive` refuses while any remain, and `validate` reports them on
-the "noted, not a refusal" channel with a count.
+the "noted, not a refusal" channel with a count. A blank is the `ERGANE-TODO:`
+token at the start of a line, or anywhere on a task line (`- [ ]`). In
+backticks, in a fenced example or in the middle of a prose sentence the token is
+a mention, not a blank.
 
 ---
 

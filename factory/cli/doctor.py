@@ -30,6 +30,7 @@ from factory.doctor.store import (
     connect,
     connect_readonly,
     get_finding,
+    keys_citing,
     list_findings,
     promote,
     report,
@@ -275,6 +276,11 @@ def add_findings_parser(subparsers: argparse._SubParsersAction) -> argparse.Argu
     list_parser.add_argument(
         "--status", choices=[s.value for s in Status], help="filter by status"
     )
+    list_parser.add_argument(
+        "--repo",
+        metavar="PATH",
+        help="only findings some report cited this repository for (its `repo:` ref)",
+    )
     list_parser.add_argument("--json", action="store_true", help="emit JSON")
     list_parser.set_defaults(run=_with_store(findings_list_command))
 
@@ -406,6 +412,13 @@ def findings_list_command(args: argparse.Namespace, conn: sqlite3.Connection) ->
         findings = [f for f in findings if f.severity is severity]
     if status is not None:
         findings = [f for f in findings if f.status is status]
+    if args.repo is not None:
+        # Both spellings: a ref holds whatever path its reporter wrote, and an
+        # operator standing in the repository types a relative one.
+        cited = keys_citing(
+            conn, {f"repo:{Path(args.repo)}", f"repo:{Path(args.repo).resolve()}"}
+        )
+        findings = [f for f in findings if f.key in cited]
 
     if args.json:
         print(json.dumps([asdict(f) for f in findings], indent=2))

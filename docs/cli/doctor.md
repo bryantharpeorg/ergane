@@ -31,6 +31,27 @@ against the same key rather than a new finding. That count is what later makes
 "this has happened repeatedly" a fact, so running `doctor` regularly is what
 gives the ledger its resolution.
 
+## Which code and which stores it reads
+
+**The stale-worker probe** compares the worker's start time with the code
+`ergane` itself is running: the newest commit to `factory/` in a checkout, or
+the time the package was installed. The directory you run it from does not
+matter.
+
+**The store-integrity probe** checks the findings, usage, verification and
+attestation stores. It takes each path from `ERGANE_LEDGER_PATH`,
+`ERGANE_VERIFICATION_DB_PATH` and `ERGANE_ATTESTATION_DB` in your shell, then
+from the running worker's own environment. A worker that names no path writes to
+`.factory/` in its own directory, so a store already there is checked next, and
+the runtime root is last. It files one of three keys, and only the first is
+critical:
+
+| key | meaning |
+| --- | --- |
+| `ops/evidence-store-corruption/<store>` | the file failed SQLite's check, or the disk would not read it |
+| `ops/evidence-store-missing/<store>` | nothing exists at that path |
+| `ops/evidence-store-unreadable/<store>` | the file was locked or would not open |
+
 ## When to run it
 
 After anything unusual — a killed epic, a recovered runtime root, a host that
