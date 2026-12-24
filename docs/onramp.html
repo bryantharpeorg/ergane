@@ -481,7 +481,9 @@ ergane worker deploy &lt;validated-commit-or-tag&gt; <span class="cmt"># serve a
     <h2>Join a repository</h2>
     <pre class="well"><code>ergane init --check       <span class="cmt"># judge readiness; writes nothing</span>
 ergane init               <span class="cmt"># enroll — resolves upward and asks before assuming the root</span>
-ergane init --wire        <span class="cmt"># also enable the merge queue + required checks on GitHub</span>
+ergane init --wire        <span class="cmt"># also write the gates workflow for GitHub</span>
+                          <span class="cmt"># commit and push what it wrote, then run it again:</span>
+                          <span class="cmt"># that enables the merge queue + required checks</span>
 ergane repo onboard &lt;target-repo-path&gt;   <span class="cmt"># register it with the engine</span></code></pre>
     <p>
       <code>ergane init</code> resolves upward to the nearest enclosing repository,

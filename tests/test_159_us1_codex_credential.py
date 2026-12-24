@@ -12,6 +12,7 @@ import json
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Iterator
 
 import pytest
 
@@ -29,11 +30,38 @@ from factory.workgraph.adapter import (
     CodexAdapter,
     discover_codex_credential,
 )
+from factory.supervision.units import CODEX_BOOTSTRAP_SOURCE_ENV, CODEX_OWNER_PATH_ENV
 from factory.workgraph.models import AttemptContext
 
 NOW = datetime(2026, 9, 12, 12, 0, 0, tzinfo=timezone.utc)
 OWNER_ID = "codex-factory"
 GENERATION = 17
+
+
+@pytest.fixture(scope="module", autouse=True)
+def host_with_its_own_codex_deployment(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Iterator[None]:
+    """A host whose shell declares a managed credential of its own.
+
+    The declaration outranks `CODEX_HOME`, so on such a host a test that sets
+    only `CODEX_HOME` reads the host's credential instead of the one it planted.
+    Declaring one here makes that visible on every host; it is as synthetic as
+    the rest.
+    """
+    host = tmp_path_factory.mktemp("host-codex-deployment")
+    source = declaration(host, managed_payload(refresh_token="synthetic-host-refresh-token"))
+    with pytest.MonkeyPatch.context() as environment:
+        environment.setenv(CODEX_BOOTSTRAP_SOURCE_ENV, str(source.source_path))
+        environment.setenv(CODEX_OWNER_PATH_ENV, str(host / "owner"))
+        yield
+
+
+@pytest.fixture(autouse=True)
+def worker_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every test here plants its own credential; none may discover the host's."""
+    for name in (CODEX_HOME_ENV, CODEX_BOOTSTRAP_SOURCE_ENV, CODEX_OWNER_PATH_ENV):
+        monkeypatch.delenv(name, raising=False)
 
 
 def _encode_expiry(expires_at: datetime) -> str:

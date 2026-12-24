@@ -79,6 +79,8 @@ FULL SUITE, after every mutation was reverted:
 from __future__ import annotations
 
 import json
+import re
+import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Sequence
@@ -96,7 +98,7 @@ from factory.mergequeue.forge import LandingPolicy, RepositoryDescription
 from factory.mergequeue.onboard import evaluate_repo
 from factory.verify.factory_yaml import _SUPPORTED_VERSION, parse_factory_config
 
-from tests.test_ergane_init import Run, ScriptedPrompter, _invoke, make_bare_repo
+from tests.test_ergane_init import Run, ScriptedPrompter, _git, _invoke, make_bare_repo
 from tests.test_ergane_init_check import bind_offline_seams
 
 # The model of a GitHub repository
@@ -111,6 +113,13 @@ class _Result:
     returncode: int = 0
 
 
+#: CI that already answers the queue for every gate a version 1 manifest can name.
+_CI = (
+    "on: [pull_request, merge_group]\n"
+    "jobs:\n  test: {}\n  lint: {}\n  typecheck: {}\n"
+)
+
+
 @dataclass
 class FakeGitHub:
     """A mutable model of one GitHub repository, driven through the `gh` argv surface.
@@ -118,11 +127,20 @@ class FakeGitHub:
     Reads are served from state; writes change it. It starts as a *fresh* public
     repo: no rulesets, `squash_merge_commit_title` at GitHub's default — so three
     of `evaluate_repo`'s five checks fail until something wires them.
+
+    Every branch holds `_CI` unless `workflows` says what each one holds, so a
+    test about wiring is not also about landing the workflow first.
     """
 
     owner_repo: str = "acme/app"
     visibility: str = "PUBLIC"
     is_in_organization: bool = True
+    #: What `orgs/<owner>` says the plan is; `None` is a token GitHub shows no
+    #: plan to, and `refuse_plan` one it refuses the whole read.
+    organization_plan: str | None = "team"
+    refuse_plan: bool = False
+    #: GitHub's own answer where the plan has no merge queue.
+    refuse_queue: bool = False
     default_branch: str = "main"
     squash_merge_commit_title: str = "COMMIT_OR_PR_TITLE"
     allow_auto_merge: bool = False
@@ -131,6 +149,8 @@ class FakeGitHub:
     logged_in: bool = True
     on_github: bool = True
     admin: bool = True
+    #: Branch to the workflow files on it, by name.
+    workflows: dict[str, dict[str, str]] | None = None
     rulesets: dict[int, dict[str, Any]] = field(default_factory=dict)
     calls: list[tuple[str, ...]] = field(default_factory=list)
     _next_id: int = 1
@@ -211,11 +231,31 @@ class FakeGitHub:
         if endpoint is None:
             raise AssertionError(f"`gh {' '.join(args)}` names no endpoint")
 
+        if endpoint == "graphql":
+            assert f"{fields['owner']}/{fields['name']}" == self.owner_repo
+            ref, _, folder = fields["tree"].partition(":")
+            assert folder == ".github/workflows"
+            held = {"ci.yml": _CI}
+            if self.workflows is not None:
+                held = self.workflows.get(ref.removeprefix("refs/heads/"), {})
+            entries = [{"name": k, "object": {"text": v}} for k, v in held.items()]
+            tree = {"entries": entries} if held else None
+            return self._json({"data": {"repository": {"object": tree}}})
+
         if method != "GET" and not self.admin:
             return _Result(
                 stderr="Resource not accessible by personal access token (HTTP 403)",
                 returncode=1,
             )
+
+        if endpoint == f"orgs/{self.owner_repo.split('/')[0]}":
+            if self.refuse_plan:
+                return _Result(
+                    stderr="gh: Resource not accessible by integration (HTTP 403)",
+                    returncode=1,
+                )
+            plan = {"plan": {"name": self.organization_plan}} if self.organization_plan else {}
+            return self._json({"login": self.owner_repo.split("/")[0], **plan})
 
         prefix = f"repos/{self.owner_repo}"
         if endpoint == prefix:
@@ -233,6 +273,10 @@ class FakeGitHub:
 
         if endpoint == f"{prefix}/rulesets":
             if method == "POST":
+                if self.refuse_queue:
+                    return _Result(
+                        stderr="gh: Invalid rule 'merge_queue': (HTTP 422)", returncode=1
+                    )
                 return self._json(self._create_ruleset(body))
             return self._json(
                 [
@@ -261,6 +305,14 @@ class FakeGitHub:
             return _Result(stderr="gh: Branch not protected (HTTP 404)", returncode=1)
 
         raise AssertionError(f"FakeGitHub does not model the endpoint {endpoint!r}")
+
+    def receive_push(self, checkout: Path, branch: str) -> None:
+        """What a push of `checkout` to `branch` leaves GitHub holding."""
+        folder = checkout / ".github" / "workflows"
+        self.workflows = {
+            **(self.workflows or {}),
+            branch: {f.name: f.read_text(encoding="utf-8") for f in folder.iterdir()},
+        }
 
     def _repo_payload(self) -> dict[str, Any]:
         return {
@@ -379,6 +431,30 @@ def wiring_report(stdout: str) -> str:
     return stdout.split("wiring:", 1)[1].split("next, run:", 1)[0]
 
 
+def next_commands(stdout: str) -> list[str]:
+    """What init tells the operator to run, up to the check it ends with."""
+    block = stdout.split("next, run:\n", 1)[1].split("\n\n", 1)[0]
+    return [line.strip() for line in block.splitlines()]
+
+
+def required_checks(github: FakeGitHub, branch: str = "main") -> list[str]:
+    """What the queue on `branch` waits for, as GitHub holds it."""
+    return [
+        check["context"]
+        for rule in github._rules_for_branch(branch)
+        if rule["type"] == "required_status_checks"
+        for check in rule["parameters"]["required_status_checks"]
+    ]
+
+
+def queue_step(github: FakeGitHub, repo: Path, *gates: str) -> wiring.WiringStep:
+    """Wire `gates` on `main`, and what the report says about the queue."""
+    steps = wiring.wire_repo(
+        GhClient(repo=str(repo), runner=github), landing_branch="main", gates=list(gates)
+    )
+    return next(step for step in steps if step.name == "merge queue")
+
+
 def failed(profile: Any) -> list[tuple[str, str]]:
     return [(f.check, f.detail) for f in profile.findings if not f.passed]
 
@@ -446,12 +522,113 @@ def test_wiring_writes_a_workflow_whose_jobs_are_the_gates(
     # One job block, rendered exactly — nothing about the output taken on trust.
     assert (
         '  test:\n    name: "test"\n    runs-on: ubuntu-latest\n    steps:\n'
-        '      - uses: actions/checkout@v4\n      - name: "test"\n'
+        '      - uses: actions/checkout@v4\n        with:\n          fetch-depth: 0\n'
+        '      - uses: astral-sh/setup-uv@v5\n      - name: "test"\n'
         '        run: "uv run pytest -q"\n'
     ) in text
 
     # And the operator is told to commit it, like everything else init writes.
     assert str(wiring.WORKFLOW_PATH) in result.stdout
+
+
+def test_a_gate_name_that_is_no_job_id_still_makes_a_workflow_github_can_read(
+    tmp_path: Path,
+) -> None:
+    """Manifest version 2 accepts any gate name, and a job id does not.
+
+    A name with a colon produced a file no YAML parser reads, and one with a
+    space an id GitHub refuses. The check run is named after `name:`, so that is
+    the half that has to be the gate, character for character.
+    """
+    gates = {
+        "test": "make test",
+        "unit tests": "make unit",
+        "unit-tests": "make unit2",
+        "Unit Tests": "make unit3",
+        "lint: strict": "make lint",
+        "3.12": "make old",
+        "проверка": "make check",
+    }
+
+    jobs = yaml.safe_load(wiring.render_gates_workflow(gates, tmp_path))["jobs"]
+
+    assert [job["name"] for job in jobs.values()] == list(gates)
+    assert [job["steps"][-1]["run"] for job in jobs.values()] == list(gates.values())
+    assert "test" in jobs, "a name that is already a job id keeps it"
+    for job_id in jobs:
+        assert re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", job_id), job_id
+    # GitHub compares job ids without regard to case.
+    assert len({job_id.lower() for job_id in jobs}) == len(gates)
+
+
+def test_every_generated_checkout_has_the_history_a_nodes_worktree_has(
+    tmp_path: Path,
+) -> None:
+    """A story's gate runs in a worktree with the whole history. On a checkout of
+    one commit, a gate that reads an earlier one passes for the node, passes the
+    judge, and then fails the check the queue requires."""
+    parsed = yaml.safe_load(
+        wiring.render_gates_workflow(
+            {"test": "make test", "lint": "make lint"}, tmp_path
+        )
+    )
+
+    checkouts = [
+        step
+        for job in parsed["jobs"].values()
+        for step in job["steps"]
+        if str(step.get("uses")).startswith("actions/checkout")
+    ]
+    assert [step["with"] for step in checkouts] == [{"fetch-depth": 0}] * 2
+
+
+#: What `init --wire` wrote until 2026-12: right jobs, one-commit checkouts.
+_SHALLOW_WORKFLOW = (
+    "name: ergane gates\n\non:\n  pull_request:\n  merge_group:\n\njobs:\n"
+    '  test:\n    name: "test"\n    runs-on: ubuntu-latest\n    steps:\n'
+    '      - uses: actions/checkout@v4\n      - name: "test"\n'
+    '        run: "uv run pytest -q"\n\n'
+    '  lint:\n    name: "lint"\n    runs-on: ubuntu-latest\n    steps:\n'
+    '      - uses: actions/checkout@v4\n      - name: "lint"\n'
+    '        run: "ruff check ."\n'
+)
+
+_GATES = {"test": "uv run pytest -q", "lint": "ruff check ."}
+
+
+def test_a_workflow_from_an_earlier_version_is_left_and_the_missing_line_named(
+    tmp_path: Path,
+) -> None:
+    """The file is the operator's by then, so it is reported and not rewritten,
+    and the report says what is wrong with it: its jobs are right already."""
+    target = tmp_path / wiring.WORKFLOW_PATH
+    target.parent.mkdir(parents=True)
+    target.write_text(_SHALLOW_WORKFLOW, encoding="utf-8")
+
+    step = wiring.scaffold_gates_workflow(tmp_path, _GATES)
+
+    assert target.read_text(encoding="utf-8") == _SHALLOW_WORKFLOW
+    assert step.status == wiring.ATTENTION
+    assert "fetch-depth: 0" in step.detail
+    assert "Give it a job" not in step.detail
+
+    # Doing what it says ends the complaint about history, and nothing else is
+    # claimed to be missing from a file whose jobs are all there.
+    target.write_text(
+        _SHALLOW_WORKFLOW.replace(
+            "actions/checkout@v4\n",
+            "actions/checkout@v4\n        with:\n          fetch-depth: 0\n",
+        ),
+        encoding="utf-8",
+    )
+    fixed = wiring.scaffold_gates_workflow(tmp_path, _GATES)
+    assert "fetch-depth" not in fixed.detail
+    assert "Give it a job" not in fixed.detail
+
+    # A job that really is missing is still the first thing said.
+    more = wiring.scaffold_gates_workflow(tmp_path, {**_GATES, "typecheck": "mypy ."})
+    assert more.status == wiring.ATTENTION
+    assert "Give it a job" in more.detail
 
 
 # T022 / plan trap 9 — the generated workflow declares exactly the gates
@@ -603,17 +780,17 @@ def test_every_github_prerequisite_failure_is_a_refusal_never_a_traceback(
         assert [c for c in github.calls if c[:2] == ("repo", "view")] == []
 
 
-# Plan trap 2 — the queue rule is read for GitHub's default branch
+# The branch the queue is wired on, and the branch it is judged on
 
 
-def test_a_landing_branch_that_is_not_the_default_is_wired_and_the_divergence_reported(
+def test_a_landing_branch_that_is_not_the_default_is_wired_judged_and_reported(
     wired: Callable[..., Run], tmp_path: Path
 ) -> None:
-    """The declared landing branch is wired; the divergence is said aloud.
+    """A repository may land on one branch and promote to another.
 
-    `evaluate_repo` reads the queue for the *default* branch, not the manifest's
-    `landing_branch`. The last assertion proves the report is true rather than a
-    recited warning.
+    Onboarding used to read the queue for GitHub's default branch whatever the
+    manifest declared, so this repository was wired as asked and then refused at
+    every epic start, and the report told the operator to give the model up.
     """
     repo = make_bare_repo(tmp_path, {"pyproject.toml": "[project]\nname='app'\n"})
     github = FakeGitHub(default_branch="main")
@@ -630,16 +807,321 @@ def test_a_landing_branch_that_is_not_the_default_is_wired_and_the_divergence_re
     assert github._rules_for_branch("release"), "the landing branch was not wired"
     assert github._rules_for_branch("main") == []
 
-    # Said so, with the remedy — read out of the wiring report alone.
+    # The factory's own gate judges the branch the queue is on, and says which.
+    profile = onboarding_profile(repo, github)
+    assert profile.passed, failed(profile)
+    details = {finding.check: finding.detail for finding in profile.findings}
+    assert "release" in details["gated_landing"]
+    assert "release" in details["autonomous_landing"]
+    # What the forge calls the default is still reported as what it is.
+    assert profile.default_branch == "main"
+
+    # Two branches is worth a line in the wiring report, and nothing to repair.
     report = wiring_report(result.stdout)
     assert "default branch" in report
-    assert "release" in report
-    assert "gh repo edit --default-branch release" in report
+    assert "'release'" in report and "'main'" in report
+    assert "keep failing" not in report
+    assert "gh repo edit" not in report
 
-    # And the warning is true: the factory's gate reads `main` and still fails.
+
+@pytest.mark.parametrize(
+    ("manifest", "judged_on"),
+    [
+        # Silence declares `main`: it is the branch every proposal is opened
+        # against, so a queue on the forge's default would gate nothing here.
+        ('version: 1\nruntime: bwrap\ngates:\n  test: "make test"\n', "main"),
+        # No readable declaration leaves the forge's answer, and fails anyway.
+        ("gates: [", "dev"),
+    ],
+    ids=["silent-manifest", "unreadable-manifest"],
+)
+def test_the_branch_judged_is_the_one_a_build_lands_on(
+    manifest: str, judged_on: str, tmp_path: Path
+) -> None:
+    repo = make_bare_repo(tmp_path, {"ergane.yaml": manifest})
+    github = FakeGitHub(default_branch="dev")
+
     profile = onboarding_profile(repo, github)
-    assert not profile.passed
-    assert "gated_landing" in [check for check, _ in failed(profile)]
+
+    refused = dict(failed(profile))
+    assert f"'{judged_on}'" in refused["gated_landing"]
+    assert ("factory_yaml" in refused) is (judged_on == "dev")
+    assert profile.default_branch == "dev"
+
+
+# The order: a queue may require a check only once something produces it
+
+
+def test_the_queue_waits_until_the_workflow_it_requires_is_on_the_branch(
+    wired: Callable[..., Run], tmp_path: Path
+) -> None:
+    """`--wire` used to lock the branch and then ask for the commit the lock needs.
+
+    That commit could not be pushed, because a queued branch takes no direct push.
+    """
+    repo = make_bare_repo(tmp_path, {"pyproject.toml": "[project]\nname='app'\n"})
+    github = FakeGitHub(workflows={})
+
+    first = wired("init", "--wire", str(repo), script=answers(), github=github)
+
+    assert first.code == EXIT_OK, first.stderr
+    assert github.rulesets == {}, "the branch was locked before the workflow was on it"
+    # What does not depend on the workflow is done in the first pass.
+    assert github.squash_merge_commit_title == "PR_TITLE"
+    assert github.allow_auto_merge is True
+
+    report = wiring_report(first.stdout)
+    assert f"merge queue: {wiring.ATTENTION}" in report
+    assert "test, lint" in report
+    # The commands, in the order that works, after the commit init asks for.
+    commands = next_commands(first.stdout)
+    assert commands[1].endswith('commit -m "join ergane"')
+    assert commands[2:4] == [
+        f"git -C {repo} push origin main", f"ergane init --wire {repo}",
+    ]
+
+    github.receive_push(repo, "main")
+    second = wired("init", "--wire", str(repo), script=answers(), github=github)
+
+    assert second.code == EXIT_OK, second.stderr
+    assert github.rulesets
+    assert not any("push" in line for line in next_commands(second.stdout))
+    assert onboarding_profile(repo, github).passed
+
+
+@pytest.mark.parametrize("held_by", ["the clone", "origin", "nobody"])
+def test_the_printed_commands_land_the_commit_from_another_branch(
+    held_by: str, wired: Callable[..., Run], tmp_path: Path
+) -> None:
+    """The checkout is on `main` and builds land on `dev`.
+
+    `git commit` and then `git push origin dev` both succeed there and land
+    nothing, so the same report came back on every run. The commands are run here,
+    against a real `origin`, in the order they are printed.
+    """
+    repo = make_bare_repo(tmp_path, {"pyproject.toml": "[project]\nname='app'\n"})
+    origin = tmp_path / "origin.git"
+    _git(tmp_path, "init", "--quiet", "--bare", str(origin))
+    _git(repo, "remote", "add", "origin", str(origin))
+    if held_by != "nobody":
+        _git(repo, "push", "--quiet", "origin", "main:dev")
+    if held_by == "the clone":
+        _git(repo, "branch", "dev", "origin/dev")
+
+    github = FakeGitHub(workflows={})
+    script = answers(landing_branch="dev")
+    first = wired("init", "--wire", str(repo), script=script, github=github)
+    assert first.code == EXIT_OK, first.stderr
+
+    commands = [shlex.split(line) for line in next_commands(first.stdout)]
+    in_git = [argv[3:] for argv in commands if argv[:3] == ["git", "-C", str(repo)]]
+    assert [argv[0] for argv in in_git] == ["switch", "add", "commit", "push"]
+    for argv in in_git:
+        _git(repo, *argv)
+
+    landed = _git(origin, "ls-tree", "-r", "--name-only", "dev").split()
+    assert {"ergane.yaml", str(wiring.WORKFLOW_PATH)} <= set(landed)
+
+    github.receive_push(repo, "dev")
+    second = wired("init", "--wire", str(repo), script=script, github=github)
+    assert required_checks(github, "dev") == ["test", "lint"]
+    assert not any(" switch " in line for line in next_commands(second.stdout))
+
+
+def test_a_gate_added_later_is_not_required_before_its_job_has_landed(
+    tmp_path: Path,
+) -> None:
+    """The same lock from the other side: the file is on the branch, the job for the
+    new gate is not, and by now the branch takes no direct push."""
+    landed = wiring.render_gates_workflow({"test": "make"}, tmp_path)
+    github = FakeGitHub(workflows={"main": {"ergane-gates.yml": landed}})
+    queue_step(github, tmp_path, "test")
+    before = github.snapshot()
+
+    queue = queue_step(github, tmp_path, "test", "lint")
+
+    assert github.snapshot() == before
+    assert queue.status == wiring.ATTENTION
+    assert "a job named lint." in queue.detail
+    assert "pull request" in queue.detail
+    assert not any("push" in line for line in queue.follow_up)
+    assert queue.follow_up[-1] == f"ergane init --wire {tmp_path}"
+    # Any branch will do for a commit that goes through a pull request.
+    assert queue.commit_on == ""
+
+    # A queue that is wired already is not asked about: nothing would be written.
+    github.workflows = {}
+    github.calls.clear()
+    again = queue_step(github, tmp_path, "test")
+    assert again.status == wiring.ALREADY_SATISFIED
+    assert not any("graphql" in call for call in github.calls)
+
+
+def test_a_renamed_gate_leaves_no_required_check_its_own_pull_request_cannot_pass(
+    tmp_path: Path,
+) -> None:
+    """The branch is queued, so the new workflow lands through a pull request, and
+    GitHub runs the workflow that pull request proposes. That one has no job for
+    the old name: a queue that still required it would hold it for good."""
+    old = {"test": "make t", "typecheck": "make b"}
+    new = {"test": "make t", "build": "make b"}
+    landed = wiring.render_gates_workflow(old, tmp_path)
+    github = FakeGitHub(workflows={"main": {"ergane-gates.yml": landed}})
+    queue_step(github, tmp_path, *old)
+    assert required_checks(github) == list(old)
+
+    queue = queue_step(github, tmp_path, *new)
+
+    proposed = yaml.safe_load(wiring.render_gates_workflow(new, tmp_path))["jobs"]
+    assert set(required_checks(github)) == {job["name"] for job in proposed.values()}
+    assert queue.status == wiring.APPLIED
+    # No other pull request can pass until that one is in, so it is asked for first.
+    assert "a job named build." in queue.detail
+    assert "land it first" in queue.detail
+
+
+@pytest.mark.parametrize(
+    ("events", "answers_the_queue"),
+    [
+        ("on:\n  push:\n  merge_group:\n", True),
+        ("on: [push, merge_group]\n", True),
+        ("on: merge_group\n", True),
+        ('"on": [merge_group]\n', True),
+        ("on:\n  push:\n    branches: [merge_group]\n", False),
+        ("on: [push]\n", False),
+        ("on: pull_request\n", False),
+        ("", False),
+    ],
+)
+def test_a_job_counts_only_where_the_queue_runs_it(
+    events: str, answers_the_queue: bool, tmp_path: Path
+) -> None:
+    """The queue waits for checks on the merge group it built, and `merge_group` is
+    the event GitHub documents for them, however well the jobs are named."""
+    github = FakeGitHub(workflows={"main": {"ci.yml": events + "jobs:\n  test: {}\n"}})
+
+    queue = queue_step(github, tmp_path, "test")
+
+    assert bool(github.rulesets) is answers_the_queue
+    assert (queue.status == wiring.APPLIED) is answers_the_queue
+    if not answers_the_queue:
+        assert ".github/workflows/ci.yml does not run on `merge_group`" in queue.detail
+        assert "has a job named" not in queue.detail
+
+        # With a job missing too, `init` has written a workflow that has them all,
+        # and an edit to this file would only make a second check of the same name.
+        both = queue_step(github, tmp_path, "test", "lint")
+        assert "has a job named lint, test." in both.detail
+        assert "ci.yml" not in both.detail + " ".join(both.follow_up)
+
+
+@pytest.mark.parametrize(
+    "job",
+    [
+        "{strategy: {matrix: {python: ['3.11', '3.12']}}}",
+        "{uses: ./.github/workflows/checks.yml}",
+    ],
+    ids=["a matrix", "a called workflow"],
+)
+def test_a_job_that_reports_under_a_longer_name_does_not_open_the_queue(
+    job: str, tmp_path: Path
+) -> None:
+    """GitHub names its checks `test (3.11)` or `test / unit`, so a queue that
+    requires `test` would wait for it forever, on a branch no push can reach."""
+    ci = f"on: [pull_request, merge_group]\njobs:\n  test: {job}\n"
+    github = FakeGitHub(workflows={"main": {"ci.yml": ci}})
+
+    queue = queue_step(github, tmp_path, "test")
+
+    assert github.rulesets == {}
+    assert queue.status == wiring.ATTENTION
+    assert "has a job named test." in queue.detail
+
+    # So init writes a job that does report it, beside the ones that are there.
+    workflow = tmp_path / ".github" / "workflows" / "ci.yml"
+    workflow.parent.mkdir(parents=True)
+    workflow.write_text(ci, encoding="utf-8")
+    step = wiring.scaffold_gates_workflow(tmp_path, {"test": "make"})
+    assert step.status == wiring.APPLIED
+    assert (tmp_path / wiring.WORKFLOW_PATH).is_file()
+
+
+def test_ci_that_never_runs_for_the_queue_is_named_and_the_branch_left_open(
+    wired: Callable[..., Run], tmp_path: Path
+) -> None:
+    """The usual CI of an existing repository has the jobs and not the event.
+
+    The queue used to be enabled over it, and then nothing could land at all: a
+    push was refused, and a pull request waited for checks that never started.
+    """
+    ci = "on: [push]\njobs:\n  test: {}\n  lint: {}\n"
+    repo = make_bare_repo(tmp_path, {".github/workflows/ci.yml": ci})
+    github = FakeGitHub(workflows={"main": {"ci.yml": ci}})
+
+    first = wired("init", "--wire", str(repo), script=answers(), github=github)
+
+    assert first.code == EXIT_OK, first.stderr
+    assert github.rulesets == {}
+    # Both halves of the report say the same thing about the same file, and no
+    # second workflow with the same job names was written beside it.
+    report = wiring_report(first.stdout)
+    assert f"gates workflow: {wiring.ATTENTION}" in report
+    assert report.count("ci.yml does not run on `merge_group`") == 2
+    assert not (repo / wiring.WORKFLOW_PATH).exists()
+    # The edit is the operator's, so it is asked for before the push that needs it.
+    asked = next_commands(first.stdout)[2:5]
+    assert "add `merge_group:`" in asked[0] and "ci.yml" in asked[0]
+    assert asked[1:] == [f"git -C {repo} push origin main", f"ergane init --wire {repo}"]
+
+    # Doing that ends it.
+    (repo / ".github/workflows/ci.yml").write_text(ci.replace("push", "push, merge_group"))
+    github.receive_push(repo, "main")
+    second = wired("init", "--wire", str(repo), script=answers(), github=github)
+    assert wiring.ATTENTION not in wiring_report(second.stdout)
+    assert onboarding_profile(repo, github).passed
+
+
+def test_a_queue_enabled_in_the_first_pass_says_how_the_commit_gets_in(
+    wired: Callable[..., Run], tmp_path: Path
+) -> None:
+    """With CI that answers the queue already there is nothing to wait for. The
+    branch is locked before the commit init asks for, so init says what that means."""
+    repo = make_bare_repo(tmp_path, {".github/workflows/ci.yml": _CI})
+    github = FakeGitHub()
+
+    for _ in ("enabled", "enabled already"):
+        result = wired("init", "--wire", str(repo), script=answers(), github=github)
+
+        assert result.code == EXIT_OK, result.stderr
+        assert required_checks(github) == ["test", "lint"]
+        commands = next_commands(result.stdout)
+        assert commands[1].endswith('commit -m "join ergane"')
+        assert "'main' is queued" in commands[2] and "pull request" in commands[2]
+
+
+def test_the_first_pass_still_refuses_what_waiting_would_not_help(
+    wired: Callable[..., Run], tmp_path: Path
+) -> None:
+    """A repository that can never host the queue hears it before pushing anything."""
+    repo = make_bare_repo(tmp_path, {"pyproject.toml": "[project]\nname='app'\n"})
+    github = FakeGitHub(visibility="PRIVATE", workflows={})
+
+    result = wired("init", "--wire", str(repo), script=answers(), github=github)
+
+    assert result.code == EXIT_USER
+    assert "Enterprise Cloud" in result.stderr
+    assert github.mutations() == []
+
+
+def test_the_by_hand_steps_land_the_workflow_before_the_ruleset() -> None:
+    steps = wiring.manual_steps(landing_branch="main", gates=["test"])
+
+    push = next(i for i, step in enumerate(steps) if "push it to 'main'" in step)
+    ruleset = next(i for i, step in enumerate(steps) if "add a branch ruleset" in step)
+    assert push < ruleset
+    assert "takes no direct push" in " ".join(steps)
+    numbers = [step.split(".")[0] for step in steps if not step.startswith(" ")]
+    assert numbers == ["1", "2", "3", "4", "5"]
 
 
 # The CI half: "when the repo has no CI producing those checks"

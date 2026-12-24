@@ -21,7 +21,7 @@ from factory.cli.errors import EXIT_OK, EXIT_USER
 from factory.verify.factory_yaml import MANIFEST_NAME, parse_factory_config
 
 from tests.test_ergane_init import DEFAULT_ANSWERS, ScriptedPrompter, _invoke, make_bare_repo
-from tests.test_ergane_init_check import bind_offline_seams
+from tests.test_ergane_init_check import bind_offline_seams, conforming_gh
 
 
 @pytest.fixture
@@ -153,6 +153,9 @@ def test_init_noninteractive_keeps_explicit_existing_values_over_defaults(
         "landing_branch: develop\n",
         encoding="utf-8",
     )
+
+    # The closing check reads the queue of the branch declared above.
+    bind_offline_seams(monkeypatch, conforming_gh(landing_branch="develop"))
 
     result = _invoke(["init", "--non-interactive"], monkeypatch)
 

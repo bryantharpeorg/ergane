@@ -409,13 +409,14 @@ async def wait_until(
     raise AssertionError(f"timed out after {timeout_s}s waiting for {what}")
 
 
-def stub_is_up(worktree: Path) -> bool:
-    """Whether a launched stub has finished recording itself.
+def transcript_has_started(factory_root: Path, worktree: Path) -> bool:
+    """Whether a launched stub has put its first transcript record on disk, whole.
 
-    Keyed on the stdin record because the stub writes it last, once the prompt
-    is drained: by then argv, env, cwd and the process ids are all on disk.
+    That is the last thing the stub writes before it sleeps: by then its own
+    record of the launch is complete and its scripted output has been printed.
     """
-    return bool(list(worktree.glob(".stub-agent/*/stdin.txt")))
+    path = session_transcript_path(home_path(factory_root, EPIC, NODE), worktree, SESSION_ID)
+    return path.is_file() and path.read_bytes().endswith(b"\n")
 
 
 def pid_alive(pid: int) -> bool:
@@ -989,10 +990,21 @@ async def test_a_cancelled_attempt_dies_keeps_its_evidence_and_reports_killed(
     adapter observed rather than inferring it — while Temporal still sees a
     cancelled activity, which is what makes the kill visible in the history.
     """
-    write_control(home_path(factory_root, EPIC, NODE), sleep_s=300.0, stdout="working on it")
+    # The command keeps the agent busy between launching and writing its
+    # transcript. An agent that is merely up has no evidence to keep yet, so the
+    # cancel has to wait for the transcript and not for the launch.
+    write_control(
+        home_path(factory_root, EPIC, NODE),
+        sleep_s=300.0,
+        stdout="working on it",
+        commands="sleep 0.3",
+    )
 
     running = asyncio.create_task(env.run(run_agent_attempt, context()))
-    await wait_until(lambda: stub_is_up(worktree), what="the agent to launch")
+    await wait_until(
+        lambda: transcript_has_started(factory_root, worktree),
+        what="the agent to start its transcript",
+    )
     agent = last_invocation(worktree)
 
     env.cancel()
@@ -1628,7 +1640,10 @@ async def test_the_log_says_a_cancelled_attempt_was_killed(
     write_control(home_path(factory_root, EPIC, NODE), sleep_s=300.0)
 
     running = asyncio.create_task(env.run(run_agent_attempt, context()))
-    await wait_until(lambda: stub_is_up(worktree), what="the agent to launch")
+    await wait_until(
+        lambda: transcript_has_started(factory_root, worktree),
+        what="the agent to start its transcript",
+    )
     env.cancel()
     with pytest.raises(CancelledError):
         await running

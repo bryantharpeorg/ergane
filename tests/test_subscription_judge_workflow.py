@@ -4,7 +4,6 @@ import asyncio
 from dataclasses import replace
 from datetime import timedelta
 import os
-from pathlib import Path
 import sys
 
 import pytest
@@ -22,6 +21,7 @@ from factory.attestation import read_launches, read_scoring_evaluations
 from factory.workgraph.models import EpicState, NodeState
 from factory.workgraph.workflow import EpicWorkflow
 from factory.verify.models import OverallVerdict, VerificationConfig
+from tests.process_state import process_is_gone, recorded_pid
 from tests.test_codex_judge import fake_codex
 from tests.test_interpreter import (
     ScriptedWorld, env, judge_pass, one_node, run_epic, scored, start_epic,
@@ -119,13 +119,9 @@ async def test_native_workflow_scores_without_a_gateway_key(
 
 async def _scorer_reaping_elapsed(pid, started):
     """Observe the real child, independently of workflow result delivery."""
-    process_stat = Path(f"/proc/{pid}/stat")
     loop = asyncio.get_running_loop()
     while True:
-        try:
-            stopped = process_stat.read_text().split(")", 1)[1].split()[0] == "Z"
-        except FileNotFoundError:
-            stopped = True
+        stopped = process_is_gone(pid)
         elapsed = loop.time() - started
         assert elapsed < 1.25, f"subscription scorer survived epic kill for {elapsed:.3f}s"
         if stopped:
@@ -186,10 +182,7 @@ async def test_epic_kill_reaches_and_reaps_an_in_flight_subscription_scorer(
         config=VerificationConfig(max_attempts=1, debugger_cycles=0),
         heartbeat_throttle_s=0.05,
     ) as handle:
-        async with asyncio.timeout(5):
-            while not scorer_pid.exists():
-                await asyncio.sleep(0.01)
-        pid = int(scorer_pid.read_text())
+        pid = await recorded_pid(scorer_pid)
         started = asyncio.get_running_loop().time()
         reaping = asyncio.create_task(_scorer_reaping_elapsed(pid, started))
         try:
@@ -203,11 +196,9 @@ async def test_epic_kill_reaches_and_reaps_an_in_flight_subscription_scorer(
         finally:
             reaping.cancel()
             await asyncio.gather(reaping, return_exceptions=True)
-        process_stat = Path(f"/proc/{pid}/stat")
-        assert (
-            not process_stat.exists()
-            or process_stat.read_text().split(")", 1)[1].split()[0] == "Z"
-        ), "epic completed before the subscription scorer was reaped"
+        assert process_is_gone(pid), (
+            "epic completed before the subscription scorer was reaped"
+        )
 
     assert status.epic_state == EpicState.KILLED
     assert status.nodes["us1"].state == NodeState.KILLED

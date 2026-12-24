@@ -717,7 +717,8 @@ def onboard_target_repo(
     by naming `gh`:
 
     - the repository's address, default branch and forge-authored findings;
-    - the landing branch's policy — does it gate on named checks, which checks;
+    - the declared landing branch's policy — does it gate on named checks, which
+      checks;
     - the clone's committed `factory.yaml` via the 002 loader.
 
     Every forge failure is returned as a failed validation with a finding — never
@@ -767,12 +768,14 @@ def _read_and_judge(
         # others do not.
         boundary_only_gates = tuple(config.boundary_only_gates)
         account_execution = config.account_execution
+        declared_landing_branch: str | None = config.landing_branch
         manifest_error = None
     except FactoryConfigError as error:
         declared_gates = ()
         gate_commands = {}
         boundary_only_gates = ()
         account_execution = None
+        declared_landing_branch = None
         manifest_error = str(error)
 
     try:
@@ -786,7 +789,13 @@ def _read_and_judge(
         ), error
 
     try:
-        policy = forge.landing_policy(repository.default_branch)
+        # The branch every proposal is opened against (`resolve_landing_base`),
+        # which is declared and never the forge's to decide (D-051). A manifest
+        # that says nothing declares `main`; only one that cannot be read, which
+        # fails the profile anyway, leaves the forge's default to judge.
+        policy = forge.landing_policy(
+            declared_landing_branch or repository.default_branch
+        )
     except ForgeError as error:
         # A repo the factory cannot read is not dispatchable.
         return _profile_from_forge_failure(

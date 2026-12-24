@@ -40,6 +40,12 @@ from factory.workgraph.adapter import (
 )
 from factory.workgraph.models import AttemptContext
 from tests.strict_codex_child import install_as
+# Autouse in this module too: the host declares a deployment of its own, and
+# every test starts with that declaration cleared.
+from tests.test_159_us1_codex_credential import (
+    host_with_its_own_codex_deployment,
+    worker_env,
+)
 from tests.test_toolchain_discovery import PlantedHost, _binds
 from factory.cli.errors import OperatorError
 

@@ -163,6 +163,8 @@ def _extract_argvs(method_name: str) -> list[list[str]]:
             method("owner/repo", "main")
         elif method_name == "merge_settings":
             method("owner/repo")
+        elif method_name == "workflow_files":
+            method("owner/repo", "release/1.0")
         elif method_name == "auth_status":
             method()
         elif method_name == "set_squash_merge_commit_title":

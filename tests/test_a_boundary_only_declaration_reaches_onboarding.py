@@ -158,7 +158,7 @@ def test_a_listed_manifest_passes_where_the_unlisted_one_fails(tmp_path: Path) -
     assert unlisted_finding.passed is False
     assert unlisted_finding.blocking is True
     assert unlisted_finding.detail == (
-        "gate 'lint' is declared in factory.yaml but the landing "
+        "gate 'lint' is declared in ergane.yaml but the landing "
         "branch requires no check named 'lint' — add it to the "
         "branch's required checks so the forge runs the gate the "
         "factory declares"
