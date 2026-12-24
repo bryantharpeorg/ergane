@@ -1162,14 +1162,23 @@ def checkout_root(path: Path) -> Path | None:
     return None if identity is None else identity[0]
 
 
-def another_clones_worktree(
+def same_clone(one: Path | str, other: Path | str) -> bool:
+    """Whether two checkouts share one ref store, a clone and its worktrees included.
+
+    A path git finds no repository at is nobody's clone, not even its own.
+    """
+    first, second = _repo_identity(Path(one)), _repo_identity(Path(other))
+    return first is not None and second is not None and first[1] == second[1]
+
+
+def surviving_worktree(
     target_repo: Path | str,
     epic_id: str,
     node_id: str,
     *,
     factory_root: Path | str = DEFAULT_FACTORY_ROOT,
-) -> Path | None:
-    """The clone that owns this node's worktree, when it is not `target_repo`.
+) -> WorktreeOwnership | None:
+    """Who owns the worktree this node left behind, or `None` when it left none.
 
     `reset` asks before it touches anything: git removes a worktree only from
     the clone that registered it, and by then the tree's state is committed.
@@ -1177,8 +1186,7 @@ def another_clones_worktree(
     path = worktree_path(factory_root, epic_id, node_id)
     if not path.is_dir():
         return None
-    ownership = _worktree_ownership(Path(target_repo), path)
-    return None if ownership.owned else ownership.owner
+    return _worktree_ownership(Path(target_repo), path)
 
 
 def _owning_clone(path: Path, common_dir: Path) -> Path:

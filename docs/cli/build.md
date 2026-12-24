@@ -220,9 +220,14 @@ The roadmap compiles its graphs in memory, so an epic it dispatched has no
 `<specs-root>/<epic-id>/spec.md` themselves, write no file, and print the spec
 and the repository they used. That repository is the checkout holding the spec
 unless `--target-repo` names another, and it has to be the clone the worker built
-in. `reset` refuses before touching anything when a surviving worktree belongs to
-a different clone, and names that clone. Where no worktree survived there is
-nothing to compare, and the wrong clone reports every node as `nothing to do`.
+in. When nobody named it, `reset` refuses if the epic's own workflow recorded a
+different one. That check needs a workflow that still answers. Once it is gone and
+no worktree survived either, the wrong clone reports every node as `nothing to do`.
+
+`reset` only touches worktrees that belong to the repository it is using. When all
+the survivors belong to another clone it refuses before touching anything. When
+only some do, it resets the rest, leaves those alone and exits 1. Either way it
+names the clone to pass to `--target-repo`, and one run per clone clears the epic.
 
 ---
 

@@ -39,9 +39,11 @@ import argparse
 import json
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable, NamedTuple
 
 import pytest
+from temporalio.client import WorkflowQueryFailedError
 from temporalio.service import RPCError, RPCStatusCode
 
 import factory.cli.nouns as nouns
@@ -632,6 +634,127 @@ def test_target_repo_names_the_clone_the_epic_was_built_in(
     assert not _archive_refs(target.repo, EPIC_ID)
 
     _assert_reset(target, run(*argv, "--target-repo", str(target.repo)))
+
+
+@pytest.mark.parametrize("source", ["compiled", "spec"])
+def test_an_epic_with_worktrees_in_two_clones_can_be_cleared(
+    source: str,
+    run: Callable[..., Run],
+    tmp_path: Path,
+    target_repo: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Relaunched against a second clone, with one node's old worktree left over.
+
+    Refusing the whole epic for either clone's sake refused it from both sides,
+    each naming the other, and there is no per-node form to fall back on.
+    """
+    plant = _plant if source == "compiled" else _plant_uncompiled
+    target = plant(target_repo, tmp_path, monkeypatch)
+    here, there = NODE_IDS
+    other = target_repo("passing", name="the-second-clone")
+    git(target.repo, "worktree", "remove", "--force", str(target.worktrees[there]))
+    git(target.repo, "branch", "-D", branch_name(EPIC_ID, there))
+    (target.factory_root / "worktrees" / EPIC_ID / f"{there}.json").unlink()
+    ensure(other, EPIC_ID, there, factory_root=target.factory_root)
+    _patch_client(monkeypatch, AbsentFromTemporal())
+    argv = ("build", "reset", EPIC_ID, "--specs-root", str(target.specs_root))
+
+    first = run(*argv)
+
+    assert first.code == 1
+    assert f"--target-repo {other}" in first.stderr
+    assert not target.worktrees[here].exists()
+    assert target.worktrees[there].is_dir(), "another clone's worktree was touched"
+    assert f"{there}: left alone" in first.stdout
+
+    second = run(*argv, "--target-repo", str(other))
+
+    assert second.code == 0, second.stderr
+    assert not target.worktrees[there].exists()
+    for repo, node_id in ((target.repo, here), (other, there)):
+        assert _archive_refs(repo, EPIC_ID)
+        assert not _ref_exists(repo, f"refs/heads/{branch_name(EPIC_ID, node_id)}")
+
+
+class FinishedEpic(AbsentFromTemporal):
+    """Closed, and still answering `epic_status` with what it recorded, or not."""
+
+    def __init__(self, answer: Any) -> None:
+        super().__init__()
+        self.answer = answer
+
+    def get_workflow_handle(self, wf_id: str) -> Any:
+        self.dialled.append(wf_id)
+        answer = self.answer
+
+        class Handle:
+            async def describe(self) -> Any:
+                return SimpleNamespace(status=SimpleNamespace(name="TERMINATED"))
+
+            async def query(self, name: str, **_kwargs: Any) -> Any:
+                if isinstance(answer, BaseException):
+                    raise answer
+                return answer
+
+        return Handle()
+
+
+def test_a_guessed_repository_the_epic_was_not_built_in_is_refused(
+    run: Callable[..., Run],
+    tmp_path: Path,
+    target_repo: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No worktree survived, so only the epic can say that this is the wrong clone.
+
+    Its branches are still in the right one, and "nothing to do" hid them.
+    """
+    target = _plant_uncompiled(target_repo, tmp_path, monkeypatch)
+    for worktree in target.worktrees.values():
+        git(target.repo, "worktree", "remove", "--force", str(worktree))
+    mine = target_repo("passing", name="operator-clone")
+    spec_dir = mine / "specs" / EPIC_ID
+    spec_dir.mkdir(parents=True)
+    (spec_dir / "spec.md").write_text(SPEC, encoding="utf-8")
+    _patch_client(monkeypatch, FinishedEpic({"target_repo": str(target.repo)}))
+    argv = ("build", "reset", EPIC_ID, "--specs-root", str(spec_dir.parent))
+
+    refused = run(*argv)
+
+    assert refused.code == 1
+    assert f"--target-repo {target.repo}" in refused.stderr
+    assert "nothing to do" not in refused.stdout
+
+    named = run(*argv, "--target-repo", str(target.repo))
+
+    assert named.code == 0, named.stderr
+    for node_id in NODE_IDS:
+        assert not _ref_exists(target.repo, f"refs/heads/{branch_name(EPIC_ID, node_id)}")
+    # A clone somebody named is not a guess, whatever the epic recorded.
+    assert run(*argv, "--target-repo", str(mine)).code == 0
+
+
+@pytest.mark.parametrize("answer", ["its-own", "unrecorded", "refused", "unreachable"])
+def test_a_guess_the_epic_does_not_contradict_stands(
+    answer: str,
+    run: Callable[..., Run],
+    tmp_path: Path,
+    target_repo: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    target = _plant_uncompiled(target_repo, tmp_path, monkeypatch)
+    answers = {
+        "its-own": {"target_repo": str(target.repo)},
+        "unrecorded": {"nodes": {}},
+        "refused": WorkflowQueryFailedError("refused"),
+        "unreachable": RPCError("late", RPCStatusCode.DEADLINE_EXCEEDED, b""),
+    }
+    _patch_client(monkeypatch, FinishedEpic(answers[answer]))
+
+    result = run("build", "reset", EPIC_ID, "--specs-root", str(target.specs_root))
+
+    _assert_reset(target, result)
 
 
 @pytest.mark.parametrize("verb", ["reset", "salvage"])

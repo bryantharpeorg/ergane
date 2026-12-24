@@ -45,7 +45,7 @@ from temporalio.client import Client, WorkflowFailureError, WorkflowQueryFailedE
 from temporalio.api.enums.v1.workflow_pb2 import PendingActivityState
 from temporalio.exceptions import WorkflowAlreadyStartedError
 from temporalio.service import RPCError, RPCStatusCode
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 #: The server answered but the workflow would not answer this query. A read that
 #: is refused degrades: the command reports the cause and still exits 0.
@@ -192,12 +192,13 @@ from factory.mergequeue.reset import reset_node_on_forge, reset_note
 from factory.workgraph.worktree import (
     NodeSalvage,
     WorktreeError,
-    another_clones_worktree,
     branch_name,
     checkout_root,
     landing_branch,
     read_node_salvage,
     reset as reset_worktree,
+    same_clone,
+    surviving_worktree,
     _has_remote as has_remote,
 )
 from factory.workgraph.landed import _resolve_default_head
@@ -2509,8 +2510,11 @@ def names_a_compiled_artifact(argument: str) -> bool:
 
 def resolve_reset_graph(
     argument: str, specs_root: str, target_repo: str | None = None
-) -> WorkGraph:
+) -> tuple[WorkGraph, bool]:
     """The graph `reset` and `salvage` act on, from an epic id or an artifact path.
+
+    With it, whether its target repository is only a guess: nobody named one and
+    no compiled graph recorded one, so it is the checkout the spec was read from.
 
     An epic id resolves `<specs_root>/<epic_id>/workgraph.json` off disk, and
     there is no Temporal read that could supply the graph instead.  `describe()`
@@ -2545,7 +2549,7 @@ def resolve_reset_graph(
         if compiled is not None:
             graph = _read_compiled(compiled)
         elif authored is not None:
-            return _compile_in_memory(authored, target_repo)
+            return _compile_in_memory(authored, target_repo), target_repo is None
         else:
             raise OperatorError(
                 f"no epic '{argument}' is compiled here (looked for "
@@ -2553,7 +2557,9 @@ def resolve_reset_graph(
                 f"it to compile); pass --specs-root, or give the path to a "
                 f"compiled {ARTIFACT_NAME} instead of an epic id"
             )
-    return graph if target_repo is None else replace(graph, target_repo=target_repo)
+    if target_repo is not None:
+        graph = replace(graph, target_repo=target_repo)
+    return graph, False
 
 
 def _read_compiled(location: Path) -> WorkGraph:
@@ -2600,8 +2606,10 @@ def _compile_in_memory(spec_dir: Path, target_repo: str | None) -> WorkGraph:
 
 def reset_command(args: argparse.Namespace) -> int:
     """Archive the survivors of a terminated epic so it can be relaunched safely."""
-    graph = resolve_reset_graph(args.epic_id, args.specs_root, args.target_repo)
-    return asyncio.run(_reset_epic(graph))
+    graph, repo_is_a_guess = resolve_reset_graph(
+        args.epic_id, args.specs_root, args.target_repo
+    )
+    return asyncio.run(_reset_epic(graph, repo_is_a_guess=repo_is_a_guess))
 
 
 #: States in which something is actually being done — a key issued, an agent
@@ -2753,28 +2761,87 @@ def _forge_reset_lines(
     return lines
 
 
-def _refuse_another_clone(graph: WorkGraph, factory_root: Path) -> None:
-    """Refuse before the first node when a survivor belongs to a different clone.
+async def _finished_epic_document(handle: Any) -> Mapping[str, Any]:
+    """What a closed epic still says of itself, or nothing when it cannot be asked."""
+    try:
+        document = await handle.query(
+            "epic_status", rpc_timeout=timedelta(seconds=STATUS_READ_TIMEOUT_S)
+        )
+    except QUERY_REFUSED:
+        return {}
+    except TRANSPORT_FAILED:
+        return {}
+    return document if isinstance(document, Mapping) else {}
 
-    `git worktree remove` fails there, after the node's tree has been committed,
-    and every node behind it would be left as it was.
+
+def _refuse_a_wrong_guess(graph: WorkGraph, document: Mapping[str, Any]) -> None:
+    """Refuse when the epic names another repository than the one worked out for it.
+
+    With no worktree left to ask, the wrong clone has nothing of the epic's and
+    would report every node as `nothing to do`, while its branches wait where it
+    was built.
     """
+    recorded = document.get("target_repo")
+    try:
+        if not recorded or same_clone(recorded, graph.target_repo):
+            return
+    except WorktreeError as error:
+        raise OperatorError(str(error)) from error
+    raise OperatorError(
+        f"epic '{graph.epic_id}' was built in {recorded}, not in "
+        f"{graph.target_repo}; nothing was reset. Run it again with "
+        f"--target-repo {recorded}, or the path that clone has on this machine"
+    )
+
+
+def _worktrees_elsewhere(graph: WorkGraph, factory_root: Path) -> dict[str, Path]:
+    """Which nodes' surviving worktrees another clone owns, and which clone.
+
+    `git worktree remove` fails on one of those, after its tree has been
+    committed, so `reset` leaves them alone. Only when this clone owns none of
+    the survivors is it simply the wrong one, and refused before the first node:
+    an epic relaunched against a second clone can leave worktrees in both, and
+    refusing those outright would refuse the reset from either side.
+    """
+    elsewhere: dict[str, Path] = {}
+    owned_here = False
     for node in graph.nodes:
         try:
-            owner = another_clones_worktree(
+            survivor = surviving_worktree(
                 graph.target_repo, graph.epic_id, node.id, factory_root=factory_root
             )
         except WorktreeError as error:
             raise OperatorError(str(error)) from error
-        if owner is not None:
-            raise OperatorError(
-                f"{node.id}'s worktree belongs to {owner}, not to "
-                f"{graph.target_repo}; nothing was reset. Run it again with "
-                f"--target-repo {owner}"
-            )
+        if survivor is None:
+            continue
+        if survivor.owned:
+            owned_here = True
+        elif survivor.owner is not None:
+            elsewhere[node.id] = survivor.owner
+    if elsewhere and not owned_here:
+        raise OperatorError(
+            f"{_owners_named(elsewhere)}, not to {graph.target_repo}; nothing was "
+            f"reset. {_rerun_elsewhere(elsewhere)}"
+        )
+    return elsewhere
 
 
-async def _reset_epic(graph: WorkGraph, *, forge: Any | None = None) -> int:
+def _owners_named(elsewhere: Mapping[str, Path]) -> str:
+    return "; ".join(
+        f"{node_id}'s worktree belongs to {owner}"
+        for node_id, owner in elsewhere.items()
+    )
+
+
+def _rerun_elsewhere(elsewhere: Mapping[str, Path]) -> str:
+    owners = dict.fromkeys(elsewhere.values())
+    flags = " and then with ".join(f"--target-repo {owner}" for owner in owners)
+    return f"Run it again with {flags}"
+
+
+async def _reset_epic(
+    graph: WorkGraph, *, forge: Any | None = None, repo_is_a_guess: bool = False
+) -> int:
     """Reset every node the graph names, after one Temporal read proves it is safe.
 
     Two halves, in this order and never the other one (069-US3). The local half
@@ -2801,6 +2868,9 @@ async def _reset_epic(graph: WorkGraph, *, forge: Any | None = None) -> int:
     `forge` is the seam tests put a repository behind. Left unset — every
     operator invocation — the forge is the one the target repository declares,
     resolved once for the whole graph rather than per node.
+
+    `repo_is_a_guess` is `resolve_reset_graph`'s: a repository nobody named is
+    checked against the one the epic recorded, while the epic can still be asked.
     """
     client = await _connect()
     handle = client.get_workflow_handle(workflow_id(graph.epic_id))
@@ -2816,6 +2886,7 @@ async def _reset_epic(graph: WorkGraph, *, forge: Any | None = None) -> int:
             ) from error
 
     waiting: tuple[str, ...] = ()
+    document: Any = None
     if described is not None and described.status is not None:
         if described.status.name == "RUNNING":
             try:
@@ -2836,17 +2907,26 @@ async def _reset_epic(graph: WorkGraph, *, forge: Any | None = None) -> int:
                 raise OperatorError(refusal)
             waiting = nodes_awaiting_operator(document)
 
+    if repo_is_a_guess and described is not None:
+        _refuse_a_wrong_guess(
+            graph,
+            await _finished_epic_document(handle) if document is None else document,
+        )
+
     factory_root = resolve_env_path(
         ERGANE_ROOT_ENV, FACTORY_ROOT_ENV, DEFAULT_FACTORY_ROOT_PATH
     )
 
-    _refuse_another_clone(graph, factory_root)
+    elsewhere = _worktrees_elsewhere(graph, factory_root)
 
     resolved, absent = (
         (forge, None) if forge is not None else _reset_forge(graph.target_repo)
     )
 
     for node in graph.nodes:
+        if node.id in elsewhere:
+            print(f"{node.id}: left alone, its worktree belongs to {elsewhere[node.id]}")
+            continue
         actions = reset_worktree(
             graph.target_repo,
             graph.epic_id,
@@ -2871,6 +2951,11 @@ async def _reset_epic(graph: WorkGraph, *, forge: Any | None = None) -> int:
             file=sys.stderr,
         )
 
+    if elsewhere:
+        raise OperatorError(
+            f"{', '.join(elsewhere)} not reset: {_owners_named(elsewhere)}. "
+            f"{_rerun_elsewhere(elsewhere)}"
+        )
     return EXIT_OK
 
 
@@ -2893,7 +2978,7 @@ def salvage_command(args: argparse.Namespace) -> int:
     worth of nodes that left nothing is the one wrong answer this verb could
     give that an operator would believe.
     """
-    graph = resolve_reset_graph(args.graph, args.specs_root, args.target_repo)
+    graph, _ = resolve_reset_graph(args.graph, args.specs_root, args.target_repo)
 
     repo = Path(graph.target_repo)
     if not repo.is_dir():
