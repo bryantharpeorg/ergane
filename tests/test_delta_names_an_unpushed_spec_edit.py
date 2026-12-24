@@ -273,6 +273,22 @@ def test_an_edit_the_branch_holds_reopens_the_story_as_before(
     assert "us1 reopened: changed: scenarios" in capsys.readouterr().out
 
 
+def test_a_second_edit_over_a_pushed_amendment_is_refused(
+    repos: Repositories, artifact: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The branch no longer holds the landed text, and it does not hold this one."""
+    landing = _us1_has_landed(repos)
+    repos.write(repos.clone, EDIT_US1)
+    repos.commit(repos.clone, "Amend the demo spec", push=True)
+    repos.write(repos.clone, SPEC.replace("**Then** it is kept", "**Then** it is kept twice"))
+
+    code = _derive(repos, artifact)
+
+    assert code != 0
+    assert not artifact.exists()
+    assert f"US1 (landed at {landing[:12]})" in capsys.readouterr().err
+
+
 def test_an_unpushed_edit_to_an_unlanded_story_is_not_refused(
     repos: Repositories, artifact: Path
 ) -> None:
@@ -316,3 +332,79 @@ async def test_the_roadmap_waits_out_an_amendment_that_landed_seconds_ago(
 
     assert [node.id for node in graph.nodes] == ["us1", "us2"]
     assert waits == [1]
+
+
+# --- a text that does not compile --------------------------------------------
+
+#: US1 is the landed story, and in all but the first its declaration is malformed.
+DOES_NOT_COMPILE = {
+    "requirement-declared-twice": (
+        SPEC.replace("- **FR-002**: The", "- **FR-001**: The"), "FR-001: [spec]"
+    ),
+    "scalar-declaration": (
+        SPEC.replace("US1:\n  depends_on: []\n  implements: [FR-001]\n", "US1: nope\n"),
+        "US1: [mapping]",
+    ),
+    "empty-implements": (
+        SPEC.replace("implements: [FR-001]", "implements:"), "US1: [implements]"
+    ),
+    "scalar-implements": (
+        SPEC.replace("implements: [FR-001]", "implements: 4"), "US1: [implements]"
+    ),
+}
+
+
+@pytest.mark.parametrize("pushed", [True, False], ids=["pushed", "unpushed"])
+@pytest.mark.parametrize(
+    ("text", "refusal"), DOES_NOT_COMPILE.values(), ids=DOES_NOT_COMPILE
+)
+async def test_a_text_that_does_not_compile_is_the_derivers_to_refuse(
+    repos: Repositories, artifact: Path, waits: list[float],
+    capsys: pytest.CaptureFixture[str], text: str, refusal: str, pushed: bool,
+) -> None:
+    """Comparing it with the branch first gave the operator Python's own words for
+    the typo, and gave the roadmap an error it retried. No wait can mend it either."""
+    _us1_has_landed(repos)
+    repos.write(repos.clone, text)
+    if pushed:
+        repos.commit(repos.clone, "Break the demo spec", push=True)
+
+    code = _derive(repos, artifact)
+    said = capsys.readouterr().err
+    with pytest.raises(ApplicationError) as refused:
+        await derive_spec(repos.request(text))
+
+    assert code != 0
+    assert not artifact.exists()
+    assert str(repos.spec_path) in said
+    assert refusal in said
+    assert refusal in refused.value.message
+    assert refused.value.type == "DerivationError"
+    assert refused.value.non_retryable
+    assert waits == []
+
+
+@pytest.mark.parametrize(
+    "broken", [text for text, _refusal in DOES_NOT_COMPILE.values()], ids=DOES_NOT_COMPILE
+)
+async def test_a_mended_text_over_a_broken_branch_is_refused_in_words(
+    repos: Repositories, artifact: Path, waits: list[float],
+    capsys: pytest.CaptureFixture[str], broken: str,
+) -> None:
+    """The branch's text is read here too, and nothing has compiled that one."""
+    landing = _us1_has_landed(repos)
+    repos.write(repos.clone, broken)
+    repos.commit(repos.clone, "Break the demo spec", push=True)
+    repos.write(repos.clone, EDIT_US1)
+
+    code = _derive(repos, artifact)
+    said = capsys.readouterr().err
+    with pytest.raises(ApplicationError) as refused:
+        await derive_spec(repos.request(EDIT_US1))
+
+    assert code != 0
+    assert not artifact.exists()
+    for sentence in (said, refused.value.message):
+        assert f"US1 (landed at {landing[:12]})" in sentence
+        assert f"land it on {BRANCH}" in sentence
+    assert refused.value.non_retryable

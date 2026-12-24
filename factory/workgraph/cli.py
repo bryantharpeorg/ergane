@@ -422,21 +422,27 @@ def derive_command(args: argparse.Namespace) -> int:
     )
     tasks_text = _tasks_text(spec_dir)
     contention = declared_contention(target_repo, spec_text=spec_text)
+    inputs: dict[str, Any] = {
+        "epic_id": epic_id,
+        "feature": epic_id,
+        "specs_root": specs_root,
+        "target_repo": target_repo,
+        "tasks_text": tasks_text,
+        "slice_contention": contention.mode or "advise",
+    }
+    try:
+        # For a delta as well, and before its baseline: that compares this text's
+        # stories with the branch's, and a text that does not compile has none.
+        graph = derive_workgraph(spec_text, **inputs)
+    except DerivationError as error:
+        # The whole list, at the point the author can act on all of it at once.
+        raise _OperatorError(f"{spec_path}: {error}") from error
     if args.delta:
         # The caller wants the remainder graph. Build a baseline from default-branch
         # landed facts: every landed story pinned at its landing commit.
         baseline = _build_baseline(spec_text, spec_dir, epic_id)
         try:
-            result = derive_delta(
-                spec_text,
-                baseline=baseline,
-                epic_id=epic_id,
-                feature=epic_id,
-                specs_root=specs_root,
-                target_repo=target_repo,
-                tasks_text=tasks_text,
-                slice_contention=contention.mode or "advise",
-            )
+            result = derive_delta(spec_text, baseline=baseline, **inputs)
         except DerivationError as error:
             raise _OperatorError(f"{spec_path}: {error}") from error
 
@@ -449,20 +455,6 @@ def derive_command(args: argparse.Namespace) -> int:
 
         graph = result.graph
         _print_provenance(result)
-    else:
-        try:
-            graph = derive_workgraph(
-                spec_text,
-                epic_id=epic_id,
-                feature=epic_id,
-                specs_root=specs_root,
-                target_repo=target_repo,
-                tasks_text=tasks_text,
-                slice_contention=contention.mode or "advise",
-            )
-        except DerivationError as error:
-            # The whole list, at the point the author can act on all of it at once.
-            raise _OperatorError(f"{spec_path}: {error}") from error
 
     advice = []
     if contention.mode != "order" and tasks_text is not None:
@@ -561,8 +553,9 @@ def _build_baseline(
 
     Each fact carries the spec story's fingerprint as it stood at the landing
     commit, so drift is detected commit-to-current, not working-tree-to-current.
-    A text that differs from the landing branch on a landed story is refused here,
-    before anything is derived from it: see `refuse_text_the_branch_lacks`.
+    A text that changes a landed story in a way the landing branch does not hold is
+    refused here, before a delta is derived from it: `refuse_text_the_branch_lacks`,
+    which needs a text that compiles.
 
     The repo is the target clone of the epic (the place landings happen), which
     the CLI does not yet know at derive time; today we read it from the spec's

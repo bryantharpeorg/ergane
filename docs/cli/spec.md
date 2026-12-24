@@ -109,9 +109,10 @@ dispatch from.
 baseline and emits only the stories still outstanding.
 
 The baseline is read from the landing branch, so the spec you derive from has to
-be the branch's too. When this copy differs from the branch on a story that has
-already landed, `--delta` refuses, names the story and its landing commit, and
-writes nothing: it would rebuild landed work from a text dispatch will not accept.
+be the branch's too. When this copy changes a story that has already landed, and
+the branch does not hold the same text of it, `--delta` refuses, names the story
+and its landing commit, and writes nothing: it would rebuild landed work from a
+text dispatch will not accept.
 If the edit is new, land it and derive again; if the checkout is behind, update
 it. An amendment the branch does hold reopens its story, and the output says
 which part changed. The roadmap parks a spec for the same reason, in the same

@@ -62,7 +62,9 @@ from factory.mergequeue.models import TargetRepoProfile
 from factory.roadmap.models import LandedKind, LandedStatus
 from factory.supervision.worker_readiness import freeze_builder_requirements
 from factory.usage.litellm_client import LiteLLMClient
-from factory.workgraph.derive import DerivationError, Rejection, contention_advice
+from factory.workgraph.derive import (
+    DerivationError, Rejection, contention_advice, derive_workgraph,
+)
 from factory.workgraph.models import WorkGraph
 from factory.workgraph.preflight import (
     PreflightFinding,
@@ -472,24 +474,27 @@ def _derive_from_git(request: DeriveInput) -> WorkGraph:
     from factory.workgraph.delta import derive_delta
     from factory.workgraph.contention import contention_messages, declared_contention
 
-    baseline = _baseline_once_the_spec_arrives(request)
     contention = declared_contention(request.target_repo, spec_text=request.spec_text)
     tasks_text = _tasks_text(request.specs_root, request.epic_id)
-    delta = derive_delta(
-        request.spec_text,
-        baseline=baseline,
-        epic_id=request.epic_id,
-        feature=request.feature,
-        specs_root=request.specs_root,
-        target_repo=request.target_repo,
+    inputs: dict[str, Any] = {
+        "epic_id": request.epic_id,
+        "feature": request.feature,
+        "specs_root": request.specs_root,
+        "target_repo": request.target_repo,
         # 069-US2: the task slices, read here rather than carried in the
         # payload. This is the path that dispatches epics *by itself*, so it
         # is where siblings actually race — an inference wired only into the
         # operator's `spec derive` would never reach the fan-out it exists to
         # order. The activity reads them; the workflow cannot.
-        tasks_text=tasks_text,
-        slice_contention=contention.mode or "advise",
-    )
+        "tasks_text": tasks_text,
+        "slice_contention": contention.mode or "advise",
+    }
+    # Compiled for its refusal, before the baseline: that compares this text's
+    # stories with the branch's, a text that does not compile has none, and no
+    # wait for the branch to move would give it any.
+    derive_workgraph(request.spec_text, **inputs)
+    baseline = _baseline_once_the_spec_arrives(request)
+    delta = derive_delta(request.spec_text, baseline=baseline, **inputs)
     if contention.mode is None and tasks_text is not None:
         messages = contention_messages(
             delta.graph,

@@ -640,32 +640,42 @@ def refuse_text_the_branch_lacks(
 
     `pinned` is each landed story's fingerprint at its landing commit. A story
     reopens when the text in hand differs from that. When the landing branch
-    still agrees with the landing, the difference belongs to this copy alone: an
+    holds the same text of it, the amendment is real and the story reopens as it
+    always has. When it does not, the difference belongs to this copy alone: an
     edit nobody pushed, or a checkout that is behind. The digests cannot tell
     those apart, so the sentence covers both. Building from either is refused at
     dispatch, which wants the base to hold these very bytes, so refusing here
     costs nothing but the wasted epic.
 
-    Where the branch has moved on from the landing too, the amendment is real and
-    the story reopens as it always has. A story this text does not declare is
-    left to the delta's own identity guard.
+    `spec_text` must compile, so the caller derives from it first: a story of a
+    text that does not is the deriver's to refuse, by name. The branch's text has
+    been through no such check, and one that does not parse holds no story of
+    this one. A story `spec_text` does not declare is left to the delta's own
+    identity guard.
 
     Reads the branch without fetching: `landed_facts` has just done so.
     """
-    changed = [
-        story_key
+    reopened = {
+        story_key: current
         for story_key, landed in sorted(pinned.items())
         if landed.digest is not None
         and _declaration_text(spec_text, story_key) is not None
-        and fingerprint_for(spec_text, story_key).digest != landed.digest
-    ]
-    if not changed:
+        and (current := fingerprint_for(spec_text, story_key).digest) != landed.digest
+    }
+    if not reopened:
         return
     head = _resolve_default_head(Path(repo), default_branch, fetch=False)
+    try:
+        held = {
+            story_key: fingerprint(repo, head, spec_dir, story_key).digest
+            for story_key in reopened
+        }
+    except CriteriaParseError:
+        held = {}
     only_here = [
         story_key
-        for story_key in changed
-        if fingerprint(repo, head, spec_dir, story_key).digest == pinned[story_key].digest
+        for story_key, current in reopened.items()
+        if held.get(story_key) != current
     ]
     if not only_here:
         return
