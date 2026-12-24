@@ -154,4 +154,64 @@ def test_bwrap_probe_argv_has_production_mount_shape() -> None:
     assert "--dev" in argv and "/dev" in argv
     assert "--tmpfs" in argv and "/tmp" in argv
     assert "--ro-bind" in argv and "/usr" in argv
+    # Both production launches pass these, and `--proc` mounts a fresh procfs
+    # only inside a PID namespace of its own.
+    assert "--unshare-pid" in argv
+    assert "--die-with-parent" in argv
     assert argv[-1] == "true"
+
+
+def _run_nested(*outer: str, inner: tuple[str, ...]) -> subprocess.CompletedProcess[str]:
+    """Run `inner` inside an outer sandbox that shares the host's root."""
+    argv = [
+        str(verify_module._BWRAP_PINNED_PATH),
+        "--bind", "/", "/", "--dev", "/dev", *outer, "--unshare-pid", "--", *inner,
+    ]
+    return subprocess.run(argv, capture_output=True, text=True, check=False, timeout=10)
+
+
+def test_the_probe_fails_where_a_real_sandbox_launch_would() -> None:
+    """A masked `/proc`, as Docker masks it, refuses every production launch.
+
+    Without `--unshare-pid` the probe bound the caller's `/proc` instead of
+    mounting its own, so it exited 0 here and the host read as usable. Skipped
+    by a guard evaluated at call time where bwrap cannot nest at all.
+    """
+    probe = verify_module._bwrap_probe_argv()
+    masked = ("--proc", "/proc", "--tmpfs", "/proc/acpi")
+    try:
+        nested = _run_nested("--proc", "/proc", inner=probe)
+        outer_alone = _run_nested(*masked, inner=("true",))
+    except (subprocess.TimeoutExpired, OSError):
+        pytest.skip(f"{probe[0]} is not runnable on this host")
+    # The two controls: the probe starts under an outer sandbox whose /proc is
+    # whole, and the masked outer sandbox starts by itself. So a failure below is
+    # the mask refusing the probe and nothing else.
+    if nested.returncode != 0:
+        pytest.skip(f"a sandbox cannot start inside another here: {nested.stderr}")
+    if outer_alone.returncode != 0:
+        pytest.skip(f"/proc cannot be masked here: {outer_alone.stderr}")
+
+    assert _run_nested(*masked, inner=probe).returncode != 0
+
+
+@pytest.mark.asyncio
+async def test_a_bwrap_that_cannot_start_is_not_called_unauthenticated() -> None:
+    """`unauthenticated` is the forge CLI's word; bwrap has nothing to log in to."""
+    probe = verify_module.HostProbe(
+        host_seam=lambda: {
+            "bwrap": {
+                "present": True,
+                "usable": False,
+                "unauthenticated_remedy": "the remedy",
+            },
+            "git": {"present": True, "usable": True},
+            "gh": {"present": True, "usable": False},
+        }
+    )
+
+    finding = probe.evaluate(await probe.gather(None))  # type: ignore[arg-type]
+
+    assert finding.passed is False
+    assert "bwrap is present but cannot start a sandbox" in finding.detail
+    assert "gh is present but unauthenticated" in finding.detail

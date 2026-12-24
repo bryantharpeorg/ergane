@@ -296,7 +296,11 @@ def _bwrap_probe_argv() -> tuple[str, ...]:
 
     A minimal `--ro-bind / / true` passes on kernels where the production
     `--proc` mount is refused (findings §1, failure mode 14), so the probe
-    must mount a fresh proc, dev, tmpfs, and a read-only `/usr`. It also
+    must mount a fresh proc, dev, tmpfs, and a read-only `/usr`. The proc is
+    fresh only because of `--unshare-pid`: without a PID namespace of its own,
+    `--proc` binds the caller's `/proc`, which succeeds under a container's
+    masked one where both production launches (the agent's and the gates') are
+    refused — a host read as usable on which nothing could start. It also
     carries the same `/bin`, `/lib`, `/lib64`, `/sbin` mirroring the adapter
     uses (`factory.verify.toolchain.system_tree_argv`) so the probe fails on
     a host whose loader layout the real sandbox would not cover.
@@ -313,6 +317,8 @@ def _bwrap_probe_argv() -> tuple[str, ...]:
         "--proc", "/proc",
         "--dev", "/dev",
         "--tmpfs", "/tmp",
+        "--unshare-pid",
+        "--die-with-parent",
         "true",
     ])
     return tuple(argv)
@@ -1108,7 +1114,13 @@ class HostProbe:
         else:
             lines: list[str] = []
             for item in failed:
-                state = "absent" if not item.present else "present but unauthenticated"
+                if not item.present:
+                    state = "absent"
+                elif item.name == "bwrap":
+                    # Nothing to log in to: the binary is here and will not run.
+                    state = "present but cannot start a sandbox"
+                else:
+                    state = "present but unauthenticated"
                 lines.append(
                     f"{item.name} is {state} — needed for {item.purpose}; remedy: {item.detail}"
                 )
