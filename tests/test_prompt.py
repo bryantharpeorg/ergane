@@ -863,13 +863,14 @@ def test_outer_loop_and_gate_boundary_keep_their_bytes(assemble) -> None:
     prompt = assemble()
 
     # `section_of` keeps the newline that separates a section from the next.
-    assert section_of(prompt, OUTER)[:-1] == _OUTER_LOOP_AT_BASE
-    assert section_of(prompt, BOUNDARY)[:-1] == _GATE_BOUNDARY_AT_BASE
+    assert section_of(prompt, OUTER)[:-1] == _OUTER_LOOP
+    assert section_of(prompt, BOUNDARY)[:-1] == _GATE_BOUNDARY
 
-# The bytes of the two sections at base `8d7885a`, read from that revision
-# before `factory/workgraph/prompt.py` was edited. D-090 changes only who runs
-# the complete declared gates, and when: nothing after the builder stops moves.
-_OUTER_LOOP_AT_BASE = """## The outer loop (authoritative)
+
+# The two sections, written out a second time on purpose, so an edit to either
+# is a decision and never a side effect. D-090 left both alone. The 2026-12-23
+# bug bash changed them.
+_OUTER_LOOP = """## The outer loop (authoritative)
 
 Verification runs after you stop, and it is independent of you: the
 deterministic gates are run again, the worktree diff is checked for real output,
@@ -885,7 +886,7 @@ of success cannot substitute for a verdict.
 Do not weaken tests, skip gates, or narrow acceptance criteria to reach a green
 run. A diff that passes by deleting the check fails the outer loop."""
 
-_GATE_BOUNDARY_AT_BASE = """## What does not survive to gate time
+_GATE_BOUNDARY = """## What does not survive to gate time
 
 Your gates are run again after you stop, in a sandbox whose `HOME` is a fresh
 tmpfs — a different `HOME` from the one you are working in now, empty, and
@@ -901,9 +902,11 @@ command too, because the tool re-reads the variable on every invocation:
 echo '/.cache/' >> .gitignore
 PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" npx playwright install chromium
 
-# 2. the same variable in front of the gate command, in factory.yaml:
+# 2. the same variable in front of the gate command, in ergane.yaml:
 #    smoke: "PLAYWRIGHT_BROWSERS_PATH=$PWD/.cache/ms-playwright npx playwright test"
 ```
 
 Both steps or neither: the install alone leaves the dependency present in the
-worktree and invisible to the tool."""
+worktree and invisible to the tool. If this repository has only `factory.yaml`,
+edit that one; do not add `ergane.yaml` beside it, because then only the new file
+is read."""

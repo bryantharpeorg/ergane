@@ -266,6 +266,12 @@ run. A diff that passes by deleting the check fails the outer loop."""
 #: `CONFIG_ERROR` in 0.0s before any gate runs (`factory.yaml:38-42`), so advice
 #: to declare one would trade this failure for a worse one.
 #:
+#: The gate command lives in the file `resolve_manifest_path` reads: `ergane.yaml`,
+#: or the retired `factory.yaml` where that is the only one. The example names the
+#: first, because an edit to an ignored file is the 3/3 failure over again, and
+#: the last sentence covers the second, because a new manifest beside an old one
+#: replaces every gate the old one declares.
+#:
 #: A git-ignored directory is what keeps the two invariants apart: an ignored
 #: path is not in the judge's diff and does not read as a gate that dirtied the
 #: worktree (084), while still being there when the gate runs.
@@ -285,12 +291,14 @@ command too, because the tool re-reads the variable on every invocation:
 echo '/.cache/' >> .gitignore
 PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" npx playwright install chromium
 
-# 2. the same variable in front of the gate command, in factory.yaml:
+# 2. the same variable in front of the gate command, in ergane.yaml:
 #    smoke: "PLAYWRIGHT_BROWSERS_PATH=$PWD/.cache/ms-playwright npx playwright test"
 ```
 
 Both steps or neither: the install alone leaves the dependency present in the
-worktree and invisible to the tool."""
+worktree and invisible to the tool. If this repository has only `factory.yaml`,
+edit that one; do not add `ergane.yaml` beside it, because then only the new file
+is read."""
 
 _OUTPUT_PREFLIGHT = """## Exact output preflight
 
