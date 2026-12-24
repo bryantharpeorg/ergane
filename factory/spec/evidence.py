@@ -167,6 +167,25 @@ _COMMAND_RE = re.compile(
 )
 
 
+#: How a clause says a command has to turn out. The same command is as often text
+#: the diff will show (`the hook runs …`, `the message names …`), and that needs no
+#: gate. Read over the clause with its code spans taken out, each quoted command
+#: leaving `_COMMAND_MARK`: what a command prints is an outcome only when it is the
+#: command that prints it. Closed, like `_RUNTIME_MARKERS`, and for its reason.
+_COMMAND_MARK = "\0"
+_OUTCOME_RE = re.compile(
+    r"\b(?:pass(?:es|ed|ing)?|succeed(?:s|ed)?|fail(?:s|ed)?|exit(?:s|ed)?"
+    r"|complet(?:es|ed)|finish(?:es|ed)|builds|compiles|works|cleanly|green|silent)\b"
+    r"|\b(?:docs|must|shall|should|still|will) (?:build|compile|complete|finish|work)\b"
+    r"|\b(?:is|are|be|stays?|remains?|runs?|comes? back) clean\b"
+    r"|\b(?:no|without|zero|0)(?: an?| any)?(?: \w+)? "
+    r"(?:warning|error|failure|finding|issue|problem|violation|complaint)s?\b"
+    rf"|{_COMMAND_MARK} (?:(?:must|shall|should|still|now) )?"
+    r"(?:prints?|reports?|finds?|lists?|shows?|outputs?|returns?)\b",
+    re.IGNORECASE,
+)
+
+
 def _plain_words(command: str) -> list[str]:
     """The words of one command that say what it runs.
 
@@ -208,6 +227,15 @@ def _quoted_commands(text: str) -> dict[str, tuple[str, ...]]:
         if match is not None:
             commands[quoted] = _job(match["command"])
     return commands
+
+
+def _states_an_outcome(clause: str) -> bool:
+    """True when `clause` says how a command it quotes has to turn out."""
+    prose = _CODE_SPAN_RE.sub(
+        lambda span: _COMMAND_MARK if _quoted_commands(span.group(0)) else "",
+        " ".join(clause.split()),
+    )
+    return _OUTCOME_RE.search(prose) is not None
 
 
 def _unrun_commands(clause: str, gate_commands: Sequence[str]) -> list[str]:
@@ -579,7 +607,11 @@ def _check_evidence(
             carries_evidence = _DIFF_EVIDENCE_RE.search(scenario.raw_text) is not None
             for clause in _then_clauses(scenario):
                 unrun = _unrun_commands(clause, declared.commands)
-                if unrun and not _carries_evidence_beyond_its_commands(scenario):
+                if (
+                    unrun
+                    and _states_an_outcome(clause)
+                    and not _carries_evidence_beyond_its_commands(scenario)
+                ):
                     warnings.extend(
                         _BorderlineClause(
                             scenario_id=scenario.scenario_id,

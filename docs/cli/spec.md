@@ -93,13 +93,15 @@ what the judge will be shown for each node: the diff, the criteria (each story's
 own scenarios), and the declared gates.
 
 That report also carries warnings, which never fail the run. One names a
-Then-clause that quotes a build or test command, such as `cargo doc --no-deps`,
-when no declared gate's command names it and the scenario points at nothing the
-diff would carry. Runners and flags are looked past, so a gate running
-`uv run pytest` answers for `python -m pytest tests/x.py`. A gate that runs a
-script hides what the script runs: if that includes the command, leave the clause
-as it is. Otherwise the judge never sees the command's result, so add it to a gate
-in the manifest or restate the clause.
+Then-clause that says how a quoted build or test command has to turn out, such as
+"`cargo doc --no-deps` is clean", when no declared gate's command names it and the
+scenario points at nothing the diff would carry. A command that is only named, as
+in "the hook runs `python3 -I brief.py`", is text the diff shows and is left
+alone. Runners and flags are looked past, so a gate running `uv run pytest`
+answers for `python -m pytest tests/x.py`. A gate that runs a script hides what
+the script runs: if that includes the command, leave the clause as it is.
+Otherwise the judge never sees the command's result, so add it to a gate in the
+manifest or restate the clause.
 
 ---
 

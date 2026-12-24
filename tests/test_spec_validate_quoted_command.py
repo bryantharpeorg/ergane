@@ -50,9 +50,20 @@ def _report(tmp_path: Path, clause: str, gates: dict[str, str]) -> Any:
          "python -m scripts.check"),
         # Two commands of one gate do not add up to a third.
         ("`cargo doc` is clean.", {"lint": "cargo clippy && make doc"}, "cargo doc"),
+        # Every way of saying how the command has to turn out.
+        ("they document `--state`, and `cargo doc -p finder` builds.", {"lint": "cargo clippy"},
+         "cargo doc -p finder"),
+        ("the docs build under `cargo doc --no-deps`.", {"lint": "cargo clippy"},
+         "cargo doc --no-deps"),
+        ("there are no warnings from `cargo doc --no-deps`.", {"lint": "cargo clippy"},
+         "cargo doc --no-deps"),
+        ("`uv run mypy app` reports nothing.", {"test": "uv run pytest"}, "uv run mypy app"),
+        ("`python -m app list` prints one line for each.", {"test": "uv run pytest"},
+         "python -m app list"),
     ],
     ids=["finp", "test-in-the-command", "npm-test", "npm-run", "wrapped", "longer-word",
-         "another-script", "another-tool", "another-module", "across-commands"],
+         "another-script", "another-tool", "another-module", "across-commands",
+         "builds", "docs-build", "no-warnings", "reports-nothing", "prints"],
 )
 def test_a_quoted_command_no_gate_runs_is_a_warning(
     tmp_path: Path, clause: str, gates: dict[str, str], command: str
@@ -96,10 +107,18 @@ def test_a_quoted_command_no_gate_runs_is_a_warning(
         ("`src/cargo/doc.rs` holds the reader.", {"lint": "cargo clippy"}),
         ("`cargo` is named and so is `make_page`.", {"lint": "cargo clippy"}),
         ("`git status` is clean.", {"lint": "cargo clippy"}),
+        # The command is text the diff will show. No outcome of it is asked for.
+        ("its only hook runs `python3 -I {tree}/brief.py --checkout {checkout}`.",
+         {"lint": "cargo clippy"}),
+        ("the verb directly follows `python3 -I <tree>/act.py `.", {"lint": "cargo clippy"}),
+        ("Specs runs `uv run app spec list` in E, and Findings says it is host-wide.",
+         {"lint": "cargo clippy"}),
+        ("the page has `npm run build` under its `passes` heading.", {"lint": "cargo clippy"}),
     ],
     ids=["gate-runs-it", "suite", "suite-through-uv", "gate-flags", "python-m", "every-runner",
          "module", "npx", "npm-run", "npm", "make-flags", "make-flags-quoted", "in-a-shell",
-         "committed-test", "path", "symbol", "not-a-build-tool"],
+         "committed-test", "path", "symbol", "not-a-build-tool", "hook", "follows", "runs-in",
+         "outcome-word-in-code"],
 )
 def test_a_clause_the_judge_can_score_is_not_warned_about(
     tmp_path: Path, clause: str, gates: dict[str, str]
