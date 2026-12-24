@@ -63,9 +63,8 @@ class RequiredCheckFailure:
 class CheckFailure:
     """US2: one failing check's evidence.
 
-    `log_tail` is the last of `gh run view --log-failed` for the run id parsed
-    from `url`; `note` is empty when the tail was fetched, and states why it was
-    not fetched when `log_tail` is empty.
+    `log_tail` is the end of the failed log behind `url`; `note` is empty when the
+    tail was fetched, and states why it was not fetched when `log_tail` is empty.
     """
 
     name: str

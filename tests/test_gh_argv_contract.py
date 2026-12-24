@@ -109,6 +109,11 @@ def _extract_argvs(method_name: str) -> list[list[str]]:
         # a list or dict need the right container so the method returns.
         if argv[0] == "api" and argv[-1].endswith("/rulesets"):
             return _FakeCompleted(stdout="[]", stderr="", returncode=0)
+        if argv[:2] == ["api", "graphql"]:
+            return _FakeCompleted(
+                stdout='{"data": {"repository": {"pullRequest": {"timelineItems": {"nodes": []}}}}}',
+                stderr="", returncode=0,
+            )
         if argv[0] == "api" and "/rules/branches/" in argv[-1]:
             return _FakeCompleted(stdout="[]", stderr="", returncode=0)
         if argv[:2] == ["pr", "create"]:
@@ -145,7 +150,7 @@ def _extract_argvs(method_name: str) -> list[list[str]]:
             method("123")
         elif method_name == "job_failed_log":
             method(456)
-        elif method_name == "failed_queue_runs":
+        elif method_name == "rejected_queue_build":
             method(7)
         elif method_name == "repo_view":
             method()

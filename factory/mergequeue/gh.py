@@ -117,6 +117,22 @@ _QUEUE_PR_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
   }
 }"""
 
+# The commit the merge queue was testing when it last removed a pull request. The
+# additions are listed beside the removals so that a pull request put back in the
+# queue, whose next removal has not been published, is not read as the last one's.
+_REJECTED_BUILD_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      timelineItems(last: 20, itemTypes: [ADDED_TO_MERGE_QUEUE_EVENT, REMOVED_FROM_MERGE_QUEUE_EVENT]) {
+        nodes {
+          ... on AddedToMergeQueueEvent { createdAt }
+          ... on RemovedFromMergeQueueEvent { createdAt beforeCommit { oid } }
+        }
+      }
+    }
+  }
+}"""
+
 #: The `_VIEW_FIELDS` entries this factory knowingly sends ahead of the oldest
 #: `gh` still in the wild — the ones a sufficiently old binary will not declare.
 #: `baseRefOid` reached `gh pr view` well after the rest of the set, so a host
@@ -493,28 +509,36 @@ class GhClient:
 
     def job_failed_log(self, job_id: int) -> str:
         """The same log for one job of a run. A run's own log is every failed
-        job's in turn, so its tail is only ever the last one's."""
-        result = self._run("run", "view", "--job", str(job_id), "--log-failed")
-        return _failure_tail(result.stdout)
+        job's in turn, so its tail is only ever the last one's.
 
-    def failed_queue_runs(self, pr_number: int) -> list[dict[str, Any]]:
-        """The failed runs of the merge queue's builds for this PR, newest first.
-
-        The queue builds each entry on a branch of its own, whose last segment is
-        `pr-<number>-<base sha>`. Its checks attach there and never to the PR's
-        head, so this listing is where a queue rejection can be read.
+        `gh` starts every line with the job's name and the step's, and a step
+        without a name of its own is named by its whole command. Both are dropped
+        here, because repeating them can fill the limit by itself. `gh` refuses
+        this log until the job's whole run has ended.
         """
-        payload = self._run_json(
-            "api",
-            "repos/{owner}/{repo}/actions/runs?event=merge_group&status=failure&per_page=100",
+        result = self._run("run", "view", "--job", str(job_id), "--log-failed")
+        return _failure_tail(_LOG_LINE_ORIGIN_RE.sub("", result.stdout))
+
+    def rejected_queue_build(self, pr_number: int) -> str | None:
+        """The commit the merge queue was testing when it last removed this PR.
+
+        The queue builds each entry on a commit of its own, and its checks attach
+        there and never to the PR's head. The removal event names that commit,
+        which is what tells this rejection's build from an earlier one's.
+        `None` when the PR's latest queue event is not a removal that names one.
+        """
+        result = self._run_json(
+            "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
+            "-F", f"number={pr_number}", "-f", f"query={_REJECTED_BUILD_QUERY}",
         )
-        built = [
-            run for run in _entries(payload, "workflow_runs")
-            if str(run.get("head_branch") or "").rpartition("/")[2].startswith(
-                f"pr-{pr_number}-"
-            )
-        ]
-        return sorted(built, key=lambda run: int(run.get("id") or 0), reverse=True)
+        try:
+            nodes = result["data"]["repository"]["pullRequest"]["timelineItems"]["nodes"]
+            latest = max(nodes, key=lambda event: event["createdAt"], default={})
+            return (latest.get("beforeCommit") or {}).get("oid")
+        except (AttributeError, KeyError, TypeError) as error:
+            raise GhError(
+                GH_REFUSED, "queue removal: GraphQL error or invalid response"
+            ) from error
 
     # --- 069-US3 reset cleanup (FR-010) --------------------------------------
 
@@ -1222,9 +1246,13 @@ def _entries(payload: Any, key: str) -> list[dict[str, Any]]:
     return [entry for entry in listed if isinstance(entry, dict)]
 
 
-#: How the Actions runner marks an error in a job's log, a failed step's own
-#: "exit code" line included.
-_RUNNER_ERROR_MARK = "##[error]"
+#: How the Actions runner marks the end of a failed command in a job's log, then
+#: how it marks any error. The second also marks what an action says went wrong,
+#: such as an upload that found no file because the command before it failed.
+_RUNNER_FAILURE_MARKS = ("##[error]Process completed with exit code", "##[error]")
+
+#: What `gh run view --log-failed` puts before each line: job, tab, step, tab.
+_LOG_LINE_ORIGIN_RE = re.compile(r"^[^\t\n]*\t[^\t\n]*\t", re.MULTILINE)
 
 
 def _failure_tail(log: str) -> str:
@@ -1234,7 +1262,9 @@ def _failure_tail(log: str) -> str:
     limit holds, so a plain tail can hold none of the failure. A log carrying no
     error mark keeps its plain tail.
     """
-    failed_at = log.rfind(_RUNNER_ERROR_MARK)
+    failed_at = next(
+        (at for mark in _RUNNER_FAILURE_MARKS if (at := log.rfind(mark)) != -1), -1
+    )
     if failed_at != -1:
         end_of_line = log.find("\n", failed_at)
         log = log if end_of_line == -1 else log[: end_of_line + 1]
@@ -1251,6 +1281,9 @@ def _tail(text: str, limit: int = _STDERR_TAIL_LIMIT) -> str:
 
 _RUN_ID_RE = re.compile(r"/actions/runs/(\d+)")
 
+#: The job a check run links to, which is the job that check reports.
+_JOB_ID_RE = re.compile(r"/actions/runs/\d+/job/(\d+)")
+
 #: US2: extract the PR number from the URL `gh pr create` prints on stdout.
 _PR_NUMBER_RE = re.compile(r"/pull/(\d+)")
 
@@ -1261,6 +1294,12 @@ def _parse_run_id(link: str) -> str | None:
     if match is None:
         return None
     return match.group(1)
+
+
+def _parse_job_id(link: str) -> int | None:
+    """The job id of a GitHub Actions job link, if it is one."""
+    match = _JOB_ID_RE.search(link)
+    return None if match is None else int(match.group(1))
 
 
 def _pr_number_from_url(url: str) -> int | None:

@@ -649,9 +649,9 @@ async def fetch_check_failure(request: FetchCheckFailureInput) -> tuple[CheckFai
     Runs on a thread via `asyncio.to_thread` so the forge's I/O never blocks the
     worker's event loop (trap 4). How the evidence is gathered was GitHub detail
     living in an activity and is the forge's since US3; what survives here is the
-    promise the workflow depends on — one record per requested name, degraded
-    with the absence stated rather than raised. A landing the queue rejected on
-    its own build names no check, and its evidence is that build's.
+    promise the workflow depends on — at least one record per requested name,
+    degraded with the absence stated rather than raised. A landing the queue
+    rejected on its own build names no check, and its evidence is that build's.
     """
 
     def _fetch() -> tuple[CheckFailure, ...]:
