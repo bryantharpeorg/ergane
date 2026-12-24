@@ -562,11 +562,11 @@ def _all_pass_phrases(checked: list[str]) -> list[str]:
     """The ordered phrases in the all-pass sentence.
 
     `fixes` is inserted only when the layer actually ran, so a spec that omits
-    the key prints the same sentence as before this story. `anchor_resolution`
-    and `symbol_anchors` are likewise appended only when their layer actually
-    ran and did not skip, and in the order the layers run — a target repository
-    this host does not carry skips both, and the sentence must not name a check
-    nobody made.
+    the key prints the same sentence as before this story. `anchor_resolution`,
+    `symbol_anchors` and `landing_reachability` are likewise appended only when
+    their layer actually ran and did not skip, and in the order the layers run —
+    a target repository this host does not carry skips them all, and the sentence
+    must not name a check nobody made.
     """
     phrases = [
         "frontmatter",
@@ -581,4 +581,6 @@ def _all_pass_phrases(checked: list[str]) -> list[str]:
         phrases.append("anchor resolution")
     if "symbol_anchors" in checked:
         phrases.append("symbol anchors")
+    if "landing_reachability" in checked:
+        phrases.append("landing reachability")
     return phrases

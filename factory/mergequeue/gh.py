@@ -13,13 +13,15 @@ The command surface is exactly the plan's table:
 | open PR | `gh pr create --base <default> --head <branch> --title <t> --body-file <f>` |
 | enqueue | `gh pr merge <n> --auto --<merge_method>` |
 | poll | `gh pr view <n> --json state,isDraft,mergedAt,mergeCommit,closedAt,mergeStateStatus,autoMergeRequest,statusCheckRollup` |
-| kill cleanup | `gh pr merge <n> --disable-auto` |
+| withdraw, armed | `gh pr merge <n> --disable-auto` |
+| withdraw, queued | `gh api graphql` with the `dequeuePullRequest` mutation |
 
 Two structural guards hold here, and the tests assert them against the module
 source so a future edit cannot silently widen the surface:
 
 - **The only merge invocation is the queue's** (FR-002). `enqueue_pr` issues
-  `gh pr merge --auto --<method>`; `disable_auto_merge` issues `--disable-auto`.
+  `gh pr merge --auto --<method>`; `disable_auto_merge` issues `--disable-auto`,
+  which takes back an armed request and does nothing to a queued one.
   There is no direct-merge form anywhere in this module.
 - **No path ever asks a landing command to take the branch with it** (FR-008).
   The branch is the queue's to land; the node's cleanup never deletes it. `gh`'s
@@ -115,6 +117,17 @@ _QUEUE_PR_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
       }
     }
   }
+}"""
+
+# How a pull request is currently held for merging, and the id a mutation needs.
+_HELD_PR_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) { id state isInMergeQueue autoMergeRequest { enabledAt } }
+  }
+}"""
+
+_DEQUEUE_PR_MUTATION = """mutation($id: ID!) {
+  dequeuePullRequest(input: {id: $id}) { clientMutationId }
 }"""
 
 # The commit the merge queue was testing when it last removed a pull request. The
@@ -463,9 +476,61 @@ class GhClient:
             raise GhError(GH_REFUSED, f"required check observation: {error}") from error
         return {**pr, "statusCheckRollup": entries}
 
+    def withdraw_pr(self, pr_number: int, *, unless_queued: bool = False) -> bool:
+        """Stop GitHub from merging this PR, however it is being held (FR-008).
+
+        GitHub holds a merge request in one of two places, and each has its own
+        way out. An armed PR is disarmed. A queued one has left auto-merge
+        behind: `gh pr merge --disable-auto` exits 0 on it and leaves it in the
+        queue, so its exit code proves nothing and the queue entry is removed by
+        mutation instead. A PR can join the queue while it is being disarmed,
+        which is why that path reads once more.
+
+        A closed, merged or unrequested PR needs nothing. A read or a mutation
+        that fails raises: the caller has to know the PR may still merge.
+
+        `unless_queued` only disarms. A PR found in the queue, on either read, is
+        left there and `True` says so: taking it out would cost it its place.
+        """
+        node_id, queued, armed = self._held_pr_observation(pr_number)
+        if armed and not queued:
+            self.disable_auto_merge(pr_number)
+            node_id, queued, _ = self._held_pr_observation(pr_number)
+        if queued and not unless_queued:
+            self._graphql_reading(
+                "dequeue", "-f", f"id={node_id}", "-f", f"query={_DEQUEUE_PR_MUTATION}"
+            )
+            queued = False
+        return queued
+
     def disable_auto_merge(self, pr_number: int) -> None:
-        """Take the PR out of the queue — best-effort kill cleanup (FR-008)."""
+        """Disarm auto-merge. No effect on a queued PR: `withdraw_pr` is the way out."""
         self._run("pr", "merge", str(pr_number), "--disable-auto")
+
+    def _held_pr_observation(self, pr_number: int) -> tuple[str, bool, bool]:
+        """The PR's node id, whether it is queued, and whether it is armed."""
+        data = self._graphql_reading(
+            "withdraw", "-F", "owner={owner}", "-F", "name={repo}",
+            "-F", f"number={pr_number}", "-f", f"query={_HELD_PR_QUERY}",
+        )
+        try:
+            pr = data["repository"]["pullRequest"]
+            if pr is None:
+                raise GhError(GH_NOT_FOUND, f"withdraw: PR {pr_number} not found")
+            node_id, state, queued = pr["id"], pr["state"], pr["isInMergeQueue"]
+            armed = pr["autoMergeRequest"] is not None
+        except (KeyError, TypeError) as error:
+            raise GhError(GH_REFUSED, f"withdraw: incomplete PR reading: {error}") from error
+        is_open = state == "OPEN"
+        return str(node_id), is_open and queued is True, is_open and armed
+
+    def _graphql_reading(self, what: str, *fields: str) -> dict[str, Any]:
+        """One GraphQL call's `data`, or a refusal: an error is never a reading."""
+        result = self._run_json("api", "graphql", *fields)
+        data = result.get("data") if isinstance(result, dict) else None
+        if not isinstance(data, dict) or result.get("errors"):
+            raise GhError(GH_REFUSED, f"{what}: GraphQL error or invalid response")
+        return data
 
     # --- US2 check-failure evidence (FR-005/006/007) -------------------------
 

@@ -51,6 +51,7 @@ US1:
   depends_on: []
   implements: [FR-001]
 US2:
-  depends_on: [US1]
+  depends_on: []
+  depends_on_merged: [US1]
   implements: [FR-002]
 ```

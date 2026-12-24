@@ -3344,6 +3344,81 @@ lose.
 **Number**: The landed log ends at D-124 at `5d6ccb5a`. Each lane of the bug bash
 was given its own number so that none collide, and this one was given D-127.
 
+## D-128 · While a pull request is in the merge queue, the queue's checks decide its landing (decided)
+
+**Date**: 2026-12-23
+
+**Source**: The 2026-12-23 bug bash. The operator gave a general instruction to
+fix open bugs; the operator has not ruled on this entry individually.
+
+**Decision**: A landing whose pull request GitHub positively reports as being in
+the merge queue is not rejected for a red required check on the pull request
+itself. The poll keeps waiting, and the queue's own answer ends the wait: the
+merge lands it, or an ejection event sends it down the route 258 gave that
+event. Everything else reads as before:
+- a merged, closed or conflicted pull request is decided first;
+- a red required check on a pull request that is not queued, or whose
+  membership is unknown, is still `CHECKS_FAILED`;
+- the stall window still runs while the pull request is queued.
+
+This narrows 258's FR-006, which kept a red required check ahead of every queue
+reading, for the one shape where the queue reading is a positive one. A
+cancelled or timed-out required check, which 247 ends the node on, also waits
+while the pull request is queued.
+
+**Why**: The two sets of checks test different things. The pull request's own
+run tests the branch head; the merge group's run tests that branch merged with
+everything ahead of it, and it is the one GitHub merges or removes on. On
+2026-11-03 plate-solver's pull request 171 was in the queue when its own run
+failed on an unrelated flaky test. The poll recorded that it was queued and
+still paged the operator about a rejection; the queue merged the pull request
+nine minutes later.
+
+**Number**: The bug bash reserved D-128 and D-129 for its landing fixes, so
+D-127 may still be open or in another change.
+
+## D-129 · A landing whose recovery is spent can offer its verified tree again, when an operator says so (decided)
+
+**Date**: 2026-12-23
+
+**Source**: The 2026-12-23 bug bash. The operator gave a general instruction to
+fix open bugs; the operator has not ruled on this entry individually.
+
+**Decision**: When a red required check rejects a landing whose automatic
+recovery is spent, and the worktree still holds the tree that passed its gates
+and its judge, the page offers `RETRY`. There it means "offer that tree again":
+the target branch's head is merged in, the tree goes back to the queue under the
+verdict it already earned, and it goes on a new commit so the forge runs the
+checks again. It issues no key, runs no agent and spends no attempt. One node
+may have this twice.
+
+It is offered from that one page. A recovery attempt that failed, a sync that
+failed in the worktree or that conflicted, and a landing rejected for a conflict
+still page with the endings only. If the target has moved so that the tree no
+longer merges cleanly, the same press starts one recovery attempt, and the page
+says so. If the target branch could not even be fetched, nothing has touched the
+worktree: the press is not counted, and the same page is raised again with the
+reason.
+
+This adjusts 079-US1's FR-002, which offered `RETRY` on a landing page only while
+a recovery cycle remained. Its rule holds: a button is shown only when pressing
+it does something. What changed is that this page now has something it can do.
+
+**Unchanged**: the first rejection on an unmoved base is still charged as the
+node's own; silence for an hour still ends the node; D-044 still leaves the
+judgment that a red is a flake to an operator, and nothing re-offers a tree
+without one.
+
+**Why**: A required check can fail for a reason that is not in the tree. On
+2026-11-02 a security advisory published overnight failed one of plate-solver's
+required checks twice, on a node whose change touched neither the dependency nor
+its lock file. The page offered `KILL`, `PAUSE_EPIC` and `KILL_EPIC`, the hour
+ran out, and six stories ended KILLED. The repository's own fix was a small pull
+request, and the stories were then built again from the start.
+
+**Left open for the operator**: whether silence on this page should pause the
+epic instead of ending the node, as it does for a dead credential (095-US2).
+
 ## D-130 · A judge whose every reply is unreadable is unavailable, not a FAIL (decided)
 
 **Date**: 2026-12-23

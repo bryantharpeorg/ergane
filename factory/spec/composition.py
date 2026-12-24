@@ -30,18 +30,38 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from factory.roadmap.models import SpecState
 from factory.workgraph.cli import SPEC_NAME
-from factory.workgraph.contention import contention_messages, declared_contention
-from factory.workgraph.derive import DerivationError, contention_advice, derive_workgraph
+from factory.workgraph.contention import (
+    contention_messages,
+    declared_contention,
+    pass_edge_messages,
+)
+from factory.workgraph.derive import (
+    DerivationError,
+    contention_advice,
+    derive_workgraph,
+    silent_slice_advice,
+)
 from factory.workgraph.models import WorkGraph
 from factory.workgraph.shape import graph_shape
-from factory.workgraph.preflight import check_prompt_assembly, check_slice_coverage
+from factory.workgraph.prompt import TASKS_DOCUMENT
+from factory.workgraph.preflight import (
+    check_prompt_assembly,
+    check_slice_coverage,
+    requirement_partition_findings,
+)
 
 from factory.spec.report import SpecFinding as _ValidateFinding
 from factory.spec.report import SpecValidation
-from factory.spec.anchors import _check_anchor_resolution, _check_symbol_anchors
+from factory.spec.anchors import (
+    _check_anchor_resolution,
+    _check_landing_reachability,
+    _check_symbol_anchors,
+    _spec_state,
+)
 from factory.spec.evidence import _check_evidence
-from factory.spec.refinement import check_refinement_record
+from factory.spec.refinement import check_refinement_record, declared_writes
 from factory.spec.layers import (
     _candidate_graph,
     _check_fixes,
@@ -110,6 +130,10 @@ def validate_spec(
     # only ordering would close a cycle is a refusal an author must meet here
     # rather than at `spec derive`.
     tasks_text = _tasks_text(spec_dir)
+    # Advice about what a story will be built from is for stories still to be
+    # built. In a landed spec it could only be followed by editing a landed
+    # story's declaration, which reopens it under `--delta`.
+    unbuilt = _spec_state(spec_text) != SpecState.LANDED
     contention = declared_contention(target_repo, spec_text=spec_text)
     graph: WorkGraph | None = None
     try:
@@ -129,6 +153,14 @@ def validate_spec(
     if graph is not None:
         _check_workgraph(graph, findings)
         _check_personas(graph, findings)
+        # An opted-in spec never gets here with a pass-edge: derivation refused
+        # it (D-086). In any other spec the edge is legal, and it may still be
+        # the wrong one, so it is said and never refused.
+        if unbuilt:
+            findings.extend(
+                _ValidateFinding("workgraph", message, severity="advisory")
+                for message in pass_edge_messages(graph)
+            )
     else:
         # Derivation failed, but the spec still declares stories and the
         # registry check is meaningful: a missing persona is a dispatch-time
@@ -179,6 +211,13 @@ def validate_spec(
         for entry in coverage:
             target = information if entry.informational else findings
             target.append(_ValidateFinding("slice_coverage", str(entry)))
+        # The same slices, asked about requirements instead of tasks. Advice: a
+        # story may satisfy a requirement its task prose never cites.
+        if unbuilt:
+            findings.extend(
+                _ValidateFinding("slice_coverage", str(entry), severity="advisory")
+                for entry in requirement_partition_findings(graph, tasks_text=tasks_text)
+            )
         checked.append("slice_coverage")
     else:
         skipped.append(
@@ -219,6 +258,20 @@ def validate_spec(
                     "slice_contention", message,
                     severity="refusal" if contention.mode is None else "advisory",
                 ))
+        # Said after the overlaps, and always as advice: a story whose tasks name
+        # no file overlaps with nothing, which is not the same as being clear. A
+        # `tasks.md` with blanks still to fill is silent because it is unwritten;
+        # layer 8 says so, and derivation refuses it until they are gone.
+        if unbuilt and not any(
+            document == TASKS_DOCUMENT
+            for document, _line, _text in _scan_sentinels_in_trio(spec_dir)
+        ):
+            findings.extend(
+                _ValidateFinding("slice_contention", message, severity="advisory")
+                for message in silent_slice_advice(
+                    spec_text, graph, tasks_text, declared_writes(spec_dir)
+                )
+            )
         checked.append("slice_contention")
     else:
         skipped.append(
@@ -281,7 +334,13 @@ def validate_spec(
     # 10. Whether cited Python symbols land inside their declared spans (072-US2).
     _check_symbol_anchors(spec_dir, spec_text, target_repo, findings, skipped, checked)
 
-    # 11. Whether each Then-clause can be evidenced at all (102-US1), and what
+    # 11. Whether each cited file is on the landing branch, and not only in the
+    #     checkout every layer above has been reading.
+    _check_landing_reachability(
+        spec_dir, spec_text, target_repo, findings, skipped, checked
+    )
+
+    # 12. Whether each Then-clause can be evidenced at all (102-US1), and what
     #     the judge will be shown for this spec (102-US2).
     #
     # The layer that would have saved fifteen attempts: the judge is shown the

@@ -216,8 +216,9 @@ class ArmableForge:
         assert self.let_go.wait(GIVE_UP_S)
         self.armed = True
 
-    def withdraw_landing(self, _proposal: int) -> None:
+    def withdraw_landing(self, _proposal: int, *, unless_queued: bool = False) -> bool:
         self.armed = False
+        return False
 
 
 async def test_a_withdrawal_waits_for_the_request_it_withdraws(

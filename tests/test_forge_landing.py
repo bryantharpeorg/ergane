@@ -360,11 +360,16 @@ WORKFLOW_IMPORTS = {
         # routes on and the result is a payload dataclass — neither reaches the
         # forge, which is what `SEAM_MODULES` below actually fences out.
         "LANDING_REF_CONFLICT", "OpenLandingPrResult",
+        # A withdrawal's answer, a payload type too: the re-arm asks it whether
+        # the forge had queued the PR meanwhile.
+        "DisableResult",
     },
     "factory.mergequeue.classify": {"classify"},
     "factory.mergequeue.models": {
         "CheckFailure", "Landing", "LandingConfig", "LandingState",
         "ObservedOutcome", "QueueOutcome", "RejectionCause", "TargetRepoProfile",
+        # The poll's own payload type, named where a stalled one is described.
+        "PrSnapshot",
     },
     # 069-US1: `rejection_cause` is the second pure decision the workflow makes
     # over a poll — `classify` says what the queue answered, this says whose
@@ -388,7 +393,7 @@ def test_the_epic_workflow_imports_and_calls_exactly_what_it_did() -> None:
     shape. Every replay defect this repository has shipped came from a workflow
     edit. Equality against non-empty literals rather than a subset check, so a
     *removed* import fails too; `classify` is still called positionally with
-    three records and one keyword clock, since a signature change would force the
+    three records and a required keyword clock, since a signature change would force the
     workflow edit FR-011 forbids. What edit would make it fail? Importing the
     forge there, renaming a landing activity, or changing that signature.
     """
@@ -416,7 +421,10 @@ def test_the_epic_workflow_imports_and_calls_exactly_what_it_did() -> None:
     )
 
     parameters = list(inspect.signature(classify).parameters.values())
-    assert [p.name for p in parameters] == ["snapshot", "landing", "config", "now"]
+    # `queue_decides` (D-128) is optional, so every older call reads as it did.
+    assert [p.name for p in parameters] == [
+        "snapshot", "landing", "config", "now", "queue_decides"]
+    assert parameters[4].default is False
     assert [p.kind for p in parameters[:3]] == [
         inspect.Parameter.POSITIONAL_OR_KEYWORD
     ] * 3

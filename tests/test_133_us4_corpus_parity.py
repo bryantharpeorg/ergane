@@ -329,6 +329,12 @@ def test_the_cli_face_is_driven_in_process(tmp_path: Path) -> None:
 
     def _refuse(name: str) -> Callable[..., Any]:
         def _spy(*args: Any, **kwargs: Any) -> Any:
+            # The landing layer asks git which files the landing branch holds.
+            # That is the layer's own read, and a few milliseconds; the spawn
+            # this refuses is a second Python running the verb. Answered as a
+            # git that failed, so the drive needs nothing from the host's refs.
+            if name == "run" and args and args[0][:1] == ["git"]:
+                return subprocess.CompletedProcess(args[0], 128, "", "refused by the spy")
             spawned.append(name)
             raise AssertionError(f"subprocess.{name} spawned during the CLI drive")
         return _spy

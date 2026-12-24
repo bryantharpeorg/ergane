@@ -1023,6 +1023,10 @@ class SalvageWorktreeInput:
     node_id: str
     termination: Termination
     attempt: int
+    #: D-129: which re-offer of this attempt's unchanged tree this is. Nonzero
+    #: makes a commit even of a clean tree already salvaged, because a forge
+    #: runs its checks again only for a head it has not seen.
+    reoffer: int = 0
 
 
 @activity.defn
@@ -1061,6 +1065,7 @@ async def salvage_worktree(request: SalvageWorktreeInput) -> str:
             termination=request.termination,
             attempt=request.attempt,
             factory_root=factory_root(),
+            reoffer=request.reoffer,
         )
     except WorktreeError as exc:
         raise ApplicationError(str(exc), type=WORKTREE_FAILED) from exc

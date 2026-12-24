@@ -312,6 +312,8 @@ async def test_retained_worker_owner_kills_without_further_verification(
     assert world.calls.count('run_judge') == int(recovery)
     names = scheduled(await world.handle.fetch_history())
     assert names.count('release_codex_owner') == int(recovery)
+    # The recovery's node had a pull request open, and it must not merge now.
+    assert names.count('disable_auto_merge') == int(recovery)
     assert len(world.attempts) == (2 if recovery else 1)
     for context in world.attempts:
         assert context.codex_owner.owner_directory == str(declared[0])

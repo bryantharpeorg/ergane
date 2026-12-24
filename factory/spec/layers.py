@@ -42,8 +42,14 @@ from factory.config import (
 )
 from factory.doctor.store import connect_readonly, get_finding
 from factory.doctor.triage import _declaration
-from factory.roadmap.models import RoadmapError, SpecState, _split_frontmatter, read_roadmap
-from factory.verify.criteria import mask_fences, parse_spec
+from factory.roadmap.models import (
+    _KNOWN_KEYS,
+    RoadmapError,
+    SpecState,
+    _split_frontmatter,
+    read_roadmap,
+)
+from factory.verify.criteria import hidden_scenarios, mask_fences, parse_spec
 from factory.verify.models import RequirementKind
 from factory.workgraph.cli import SPEC_NAME
 from factory.workgraph.landed import (
@@ -73,6 +79,9 @@ from factory.spec.anchors import _DISPATCHABLE_STATES, _spec_state
 
 #: The id grammar the criteria parser mints for acceptance scenarios.
 _SCENARIO_ID_RE = re.compile(r"US\d+-S\d+")
+
+#: A line of a spec's frontmatter: a key the roadmap reads.
+_FRONTMATTER_KEY_RE = re.compile(rf"^(?:{'|'.join(_KNOWN_KEYS)})\s*:", re.MULTILINE)
 
 #: A body status line that opens with a bare state word. `Drafted the night …` is
 #: a sentence about the spec, not a claim about its state, and does not match.
@@ -158,10 +167,11 @@ def _check_frontmatter(spec_dir: Path, epic_id: str, findings: list[_ValidateFin
 
     try:
         spec_text = (spec_dir / SPEC_NAME).read_text(encoding="utf-8")
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         # `read_roadmap` already named what it could not read.
         return
     _check_status_line(spec_text, findings)
+    _check_fence(spec_text, findings)
 
 
 def _check_status_line(spec_text: str, findings: list[_ValidateFinding]) -> None:
@@ -192,6 +202,40 @@ def _check_status_line(spec_text: str, findings: list[_ValidateFinding]) -> None
                 )
             )
         return
+
+
+def _check_fence(spec_text: str, findings: list[_ValidateFinding]) -> None:
+    """Refuse a frontmatter fence the roadmap does not read as one.
+
+    The roadmap reads an unclosed fence as no frontmatter at all, on purpose
+    (FR-002): `draft` is the safe answer for a dispatcher. It is not an answer an
+    author can see, and a `state: ready` nobody reads never dispatches.
+    """
+    if _split_frontmatter(spec_text)[0] is not None:
+        return
+    opened = spec_text.lstrip("\ufeff \t\r\n")
+    if opened.partition("\n")[0].strip() != "---":
+        return
+    before = spec_text[: len(spec_text) - len(opened)]
+    line = before.count("\n") + 1
+    if not before.strip(" \t"):
+        problem, remedy = "opens a frontmatter fence that never closes", "add the closing `---`"
+    elif _FRONTMATTER_KEY_RE.search(
+        _split_frontmatter(opened)[0] or re.split(r"\n\s*\n", opened, maxsplit=1)[0]
+    ):
+        problem = "opens a frontmatter fence that is not at the very start of line 1"
+        remedy = "delete the blank lines or the byte-order mark before it"
+    else:
+        # A rule under a blank line. Nothing between it and the next is a key.
+        return
+    findings.append(
+        _ValidateFinding(
+            "frontmatter",
+            f"{SPEC_NAME}:{line} {problem}, so the roadmap reads this spec as `draft` "
+            "and ignores every key in it, `state`, `depends_on_landed` and `fixes` "
+            f"among them; {remedy}",
+        )
+    )
 
 
 def _check_fixes(
@@ -351,6 +395,16 @@ def _check_scenario_coverage(
         # A spec that does not parse is already reported by the work-graph layer;
         # do not double-report here.
         return
+
+    # Before anything is counted: a scenario the parser never reached has no id
+    # to be missing from tasks.md, and the judge is never shown it.
+    for hidden in hidden_scenarios(spec_text):
+        findings.append(
+            _ValidateFinding(
+                "scenario_coverage",
+                f"{hidden.story}: {SPEC_NAME}:{hidden.line} {hidden.problem}",
+            )
+        )
 
     declared: set[str] = set()
     for requirement in requirements:

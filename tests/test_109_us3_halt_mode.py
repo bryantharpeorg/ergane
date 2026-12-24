@@ -84,11 +84,12 @@ class _RaisingForge(Forge):
     def observe_proposal(self, proposal: int) -> PrSnapshot:
         raise AssertionError("forge.observe_proposal was called in halting mode")
 
-    def withdraw_landing(self, proposal: int) -> None:
+    def withdraw_landing(self, proposal: int, *, unless_queued: bool = False) -> bool:
         raise AssertionError("forge.withdraw_landing was called in halting mode")
 
     def failing_check_evidence(
-        self, proposal: int, check_names: tuple[str, ...]
+        self, proposal: int, check_names: tuple[str, ...], *,
+        head_revision: str | None = None,
     ) -> tuple[CheckFailure, ...]:
         raise AssertionError("forge.failing_check_evidence was called in halting mode")
 

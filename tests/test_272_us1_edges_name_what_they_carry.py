@@ -300,3 +300,81 @@ def test_s11_architecture_and_vocabulary_explain_the_contract():
         body = context[entry:].split("\n\n", 1)[0]
         assert "_Avoid_:" in body and "D-086" not in body
         previous = entry
+
+
+# --- the pass-edge a spec that has not opted in still compiles --------------------
+#
+# D-086 refuses a pass-edge only in a spec that names what its edges carry. A spec
+# that does not opt in keeps its grammar, so 073's shape still compiles: a story
+# that needs its predecessor's code, waiting only on that predecessor's verdict.
+# Validation says so, and refuses nothing (bug bash 2026-12-23).
+
+
+def edge_advice(tmp_path, block: str, *, state: str | None = None):
+    from factory.spec import validate_spec
+
+    spec_dir = tmp_path / "specs" / "073-an-edge"
+    spec_dir.mkdir(parents=True)
+    frontmatter = "" if state is None else f"---\nstate: {state}\n---\n\n"
+    (spec_dir / "spec.md").write_text(frontmatter + respecified(block), encoding="utf-8")
+    (spec_dir / "plan.md").write_text("# Plan\n\nOne reader.\n", encoding="utf-8")
+    (spec_dir / "tasks.md").write_text(tasks({
+        "US1": ["factory/one.py"], "US2": ["factory/two.py"], "US3": ["factory/three.py"],
+    }), encoding="utf-8")
+    report = validate_spec(
+        spec_dir, target_repo=str(ROOT), specs_root=str(spec_dir.parent)
+    )
+    return report, [item for item in report.findings if item.layer == "workgraph"]
+
+
+def test_a_pass_edge_in_a_spec_that_did_not_opt_in_is_advised(tmp_path):
+    report, advice = edge_advice(tmp_path, work_graph(
+        US1="depends_on: []", US2="depends_on: [US1]", US3="depends_on: []",
+    ))
+    assert report.verdict == "pass", report.refusals
+    assert [item.severity for item in advice] == ["advisory"]
+    message = advice[0].message
+    assert message.startswith("US2 waits on US1 with a pass-edge")
+    assert "will not contain US1's code" in message
+    assert "`depends_on_merged`" in message
+    # The edge is part of what `--delta` compares, so a landed waiter keeps it.
+    assert "has not landed" in message and "`--delta`" in message
+
+
+@pytest.mark.parametrize("state,said", [("ready", 1), ("deferred", 1), ("landed", 0)])
+def test_a_landed_spec_is_not_told_to_change_its_edges(tmp_path, state, said):
+    """073 keeps its landed pass-edge on purpose: editing it would reopen the story."""
+    _report, advice = edge_advice(tmp_path, work_graph(
+        US1="depends_on: []", US2="depends_on: [US1]", US3="depends_on: []",
+    ), state=state)
+    assert len(advice) == said
+
+
+@pytest.mark.parametrize("block", [
+    work_graph(US1="depends_on: []", US2="depends_on: []\n  depends_on_merged: [US1]",
+               US3="depends_on: []"),
+    # US1 has already merged by the time US3 is cut, whatever US3's own edge says.
+    work_graph(US1="depends_on: []", US2="depends_on: []\n  depends_on_merged: [US1]",
+               US3="depends_on: [US1]\n  depends_on_merged: [US2]"),
+], ids=["merge-edge", "merged-upstream"])
+def test_an_edge_whose_parent_has_merged_is_not_advised(tmp_path, block):
+    _report, advice = edge_advice(tmp_path, block)
+    assert advice == []
+
+
+def test_an_opted_in_pass_edge_is_refused_and_not_also_advised(tmp_path):
+    report, findings = edge_advice(tmp_path, opted_in(US2="depends_on: [US1]\n  consumes: {}"))
+    assert report.verdict == "fail"
+    assert [item.severity for item in findings] == ["refusal"]
+    assert "[pass_edge]" in findings[0].message
+
+
+def test_the_architecture_example_waits_on_a_merge():
+    """The example an author copies must not be the shape that builds without the code."""
+    architecture = (ROOT / "docs/architecture.md").read_text(encoding="utf-8")
+    section = architecture.split("### 3.1 ", 1)[1].split("### 3.2 ", 1)[0]
+    example = yaml.safe_load(section.split("```yaml\n", 1)[1].split("```", 1)[0])
+    assert example["US2"]["depends_on"] == []
+    assert example["US2"]["depends_on_merged"] == ["US1"]
+    assert list(example["US2"]["consumes"]) == ["US1"]
+    assert example["US1"]["consumes"] == {}

@@ -95,6 +95,13 @@ SPENT_NOTE = (
     "tree — grant one only to see it fail again"
 )
 
+#: The same spent dial on the page that can offer the verified tree again
+#: (D-129), where a grant is not another cycle and so is not called futile.
+REOFFER_BOUND_NOTE = (
+    "the landing's recovery allowance is spent, so no further automatic recovery "
+    "will run"
+)
+
 
 def operator_message(request: SendEscalationInput) -> str:
     """The Telegram body an operator is paged with, from what the workflow sent.
@@ -200,10 +207,11 @@ async def test_a_landing_escalation_with_its_cycles_spent_names_max_recovery_cyc
     assert status.nodes[NODE].recovery_cycles == SPENT.max_recovery_cycles
     assert "Recovery cycles: 1" in escalation.history_summary
     assert escalation.choices == [
+        EscalationChoice.RETRY,
         EscalationChoice.KILL,
         EscalationChoice.PAUSE_EPIC,
         EscalationChoice.KILL_EPIC,
-    ], "the budget was spent, so no RETRY could have been honoured"
+    ], "the worktree still holds the verified tree, so RETRY can offer it (D-129)"
 
     message = operator_message(escalation)
 
@@ -222,7 +230,8 @@ async def test_a_landing_escalation_with_its_cycles_spent_names_max_recovery_cyc
     )
     # ...and the note carries the landing diagnosis, so the operator is not
     # left reading a ladder sentence about a queue dial.
-    assert SPENT_NOTE in message, (
+    assert SPENT_NOTE not in message
+    assert REOFFER_BOUND_NOTE in message, (
         f"the landing bound names its dial without saying what a grant would "
         f"buy:\n{message}"
     )
