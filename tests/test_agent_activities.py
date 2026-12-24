@@ -1640,7 +1640,10 @@ async def test_the_log_says_a_cancelled_attempt_was_killed(
     write_control(home_path(factory_root, EPIC, NODE), sleep_s=300.0)
 
     running = asyncio.create_task(env.run(run_agent_attempt, context()))
-    await wait_until(lambda: stub_is_up(worktree), what="the agent to launch")
+    await wait_until(
+        lambda: transcript_has_started(factory_root, worktree),
+        what="the agent to start its transcript",
+    )
     env.cancel()
     with pytest.raises(CancelledError):
         await running
