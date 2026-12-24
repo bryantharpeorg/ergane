@@ -1,8 +1,8 @@
 """Implementation of `ergane roadmap`.
 
 `start` compiles a `RoadmapInput` from the operator's flags and starts the
-long-running `RoadmapWorkflow`. `pause`, `resume`, `promote` and `unpark` send
-signals; `status` queries `roadmap_status`. All traffic uses the notify bridge's
+long-running `RoadmapWorkflow`. `pause`, `resume`, `promote`, `unpark` and
+`rescan` send signals; `status` queries `roadmap_status`. All traffic uses the notify bridge's
 environment contract for Temporal.
 
 `unpark` is the reply to what `status` reports: a spec the roadmap refused
@@ -34,7 +34,7 @@ from typing import Any
 
 from temporalio.client import Client, WorkflowExecutionStatus
 from temporalio.exceptions import WorkflowAlreadyStartedError
-from temporalio.service import RPCError
+from temporalio.service import RPCError, RPCStatusCode
 
 from factory.cli.errors import EXIT_OK, EXIT_TRANSPORT, OperatorError
 from factory.cli.landing import (
@@ -47,7 +47,7 @@ from factory.cli.promotion import (
     add_promotion_persona_flag,
     checked_promotion_persona,
 )
-from factory.cli.status import QUERY_REFUSED
+from factory.cli.status import QUERY_REFUSED, closed_run_status, held_slots_lines
 from factory.controlplane.resolve import resolve_temporal_target
 from factory.roadmap.discovery import (
     RoadmapLocation,
@@ -170,6 +170,12 @@ def add_roadmap_parser(subparsers: argparse._SubParsersAction) -> argparse.Argum
         help="spec directory name to unpark",
     )
     unpark.set_defaults(run=_run_async(roadmap_unpark_command))
+
+    rescan = verbs.add_parser(
+        "rescan", help="read the corpus again now and fill any free slot"
+    )
+    rescan.add_argument("specs_root", help="path to the specs corpus")
+    rescan.set_defaults(run=_run_async(roadmap_rescan_command))
 
     return parser
 
@@ -418,6 +424,46 @@ async def roadmap_unpark_command(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+async def roadmap_rescan_command(args: argparse.Namespace) -> int:
+    """Tell a running roadmap that the corpus has changed.
+
+    A roadmap with an epic in flight reads the corpus when that epic ends, so a
+    spec made ready meanwhile waits for it even with a slot free. This is how
+    the operator says it need not. With no run open there is nothing to wake:
+    a scheduled roadmap reads the corpus at the start of its next run, which is
+    the answer rather than a failure.
+    """
+    client, location = await _locate(args)
+    if location.workflow_id is not None:
+        try:
+            await client.get_workflow_handle(location.workflow_id).signal("rescan")
+            return EXIT_OK
+        except RPCError as error:
+            if error.status is not RPCStatusCode.NOT_FOUND:
+                raise OperatorError(
+                    f"cannot reach roadmap '{location.root_name}': {error}",
+                    EXIT_TRANSPORT,
+                ) from error
+    if location.schedule_id is None:
+        # A closed bare run answers for the root before any schedule is looked
+        # for, so this cannot say that none exists.
+        raise OperatorError(
+            f"no run of roadmap '{location.root_name}' is open, so there is "
+            "nothing to wake; `ergane roadmap start` starts one, and a schedule, "
+            "if this roadmap has one, reads the corpus at its next tick"
+        )
+    paused = (
+        "; it is paused, so `ergane roadmap resume` comes first"
+        if location.schedule_paused
+        else ""
+    )
+    print(
+        f"no run is open, so there is nothing to wake: the next run schedule "
+        f"{location.schedule_id} starts reads the corpus afresh{paused}"
+    )
+    return EXIT_OK
+
+
 async def roadmap_status_command(args: argparse.Namespace) -> int:
     client, location = await _locate(args)
     if location.workflow_id is None:
@@ -475,7 +521,14 @@ async def roadmap_status_command(args: argparse.Namespace) -> int:
         # disposition beside the status — is `ergane status --json` (US1).
         print(json.dumps(asdict(status), indent=2))
     else:
-        print(_render_disposition(location) + _render_status(status))
+        # A closed run answers from its history, so the document below reads the
+        # same whether the scheduler is alive or died hours ago.
+        closed = await closed_run_status(handle)
+        print(
+            _render_disposition(location)
+            + (f"last run: closed {closed}\n" if closed else "")
+            + _render_status(status)
+        )
     return EXIT_OK
 
 
@@ -526,6 +579,7 @@ def _render_status(status: RoadmapStatus) -> str:
         f"concurrency: {status.max_concurrent_epics} epic(s), "
         f"{status.max_concurrent_nodes} node(s)",
         f"running: {', '.join(status.running) or '-'}",
+        *held_slots_lines(status.held_by),
         f"parked: {len(status.parked)}",
     ]
     for finding in status.parked:

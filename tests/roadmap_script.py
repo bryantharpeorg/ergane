@@ -123,6 +123,10 @@ class ScriptedEpicWorkflow:
         status = _SCRIPT.statuses.get(epic_id)
         if status is _SCRIPT_RETURN_NONE:
             return None
+        if isinstance(status, Exception):
+            # A child that ends without returning anything at all: its failure
+            # is what the roadmap's reap finds in place of a result.
+            raise status
         if status is None:
             status = _landed_status({"us1": _merged_node()})
         if _SCRIPT.on_complete is not None:
