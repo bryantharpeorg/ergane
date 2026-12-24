@@ -47,7 +47,7 @@ from factory.cli.promotion import (
     add_promotion_persona_flag,
     checked_promotion_persona,
 )
-from factory.cli.status import QUERY_REFUSED
+from factory.cli.status import QUERY_REFUSED, closed_run_status
 from factory.controlplane.resolve import resolve_temporal_target
 from factory.roadmap.discovery import (
     RoadmapLocation,
@@ -475,7 +475,14 @@ async def roadmap_status_command(args: argparse.Namespace) -> int:
         # disposition beside the status — is `ergane status --json` (US1).
         print(json.dumps(asdict(status), indent=2))
     else:
-        print(_render_disposition(location) + _render_status(status))
+        # A closed run answers from its history, so the document below reads the
+        # same whether the scheduler is alive or died hours ago.
+        closed = await closed_run_status(handle)
+        print(
+            _render_disposition(location)
+            + (f"last run: closed {closed}\n" if closed else "")
+            + _render_status(status)
+        )
     return EXIT_OK
 
 

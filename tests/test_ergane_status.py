@@ -783,6 +783,42 @@ def test_a_schedule_driven_floor_names_the_schedule_its_state_and_its_run(
     assert client.schedule_lists == 1
 
 
+@pytest.mark.parametrize(
+    ("status_name", "expected"),
+    [
+        ("FAILED", "last run: closed FAILED"),
+        ("TERMINATED", "last run: closed TERMINATED"),
+        ("RUNNING", None),
+        ("COMPLETED", None),
+    ],
+)
+def test_the_roadmap_section_says_when_the_run_it_quotes_is_dead(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    specs_root: Path,
+    evidence_store: Path,
+    status_name: str,
+    expected: str | None,
+) -> None:
+    """A failed run answers its query as readily as a live one does."""
+    fake_temporal(
+        workflows={
+            "roadmap-specs": FakeWorkflow(roadmap_document(), status_name=status_name)
+        }
+    )
+
+    result = invoke("status", str(specs_root))
+    document = json.loads(invoke("status", str(specs_root), "--json").stdout)
+
+    lines = [line.strip() for line in section(result.stdout, "roadmap").splitlines()]
+    assert "dispatch: running" in lines
+    if expected is None:
+        assert "last run" not in result.stdout
+        assert document["roadmap"]["last_run_closed"] is None
+    else:
+        assert lines[lines.index("dispatch: running") - 1] == expected
+        assert document["roadmap"]["last_run_closed"] == status_name
+
+
 def test_an_empty_floor_says_what_it_looked_for(
     fake_temporal: Callable[..., FakeTemporalClient],
     specs_root: Path,
@@ -1773,6 +1809,9 @@ EXPECTED_GUARDS: dict[str, dict[str, set[tuple[str, ...]]]] = {
     "factory/cli/status.py": {
         "collect_floor": {("OperatorError",), ("TRANSPORT_FAILED",), ("QUERY_REFUSED",)},
         "_disposition": {("TRANSPORT_FAILED",), ("QUERY_REFUSED",)},
+        # Asked only once the run has answered its query; one line of the report
+        # depends on it, so whatever it raises costs that line and nothing else.
+        "closed_run_status": {("Exception",)},
         "_running_epics": {("TRANSPORT_FAILED",), ("QUERY_REFUSED",)},
     },
     "factory/cli/nouns/__init__.py": {

@@ -56,7 +56,14 @@ roadmap run for the corpus regardless of whether that run failed, so one failed
 run can break the answer until it ages out of the retention window. When it
 reports something implausible, check Temporal's Web UI before believing it.
 
-`--json` prints the query result verbatim.
+**`last run: closed FAILED`** (or `TERMINATED`, `TIMED_OUT`, `CANCELED`) above
+the `dispatch:` line means the run being quoted is dead. A closed run still
+answers, with the last thing it knew, so everything below that line is history.
+A schedule starts a fresh run at its next tick; a roadmap started by hand has to
+be started again.
+
+`--json` prints the query result verbatim, which does not say whether the run is
+still open. `ergane status --json` does, as `roadmap.last_run_closed`.
 
 ---
 
@@ -89,7 +96,15 @@ parked count; `roadmap status` names them.
 
 ---
 
-## Two behaviours that surprise operators
+## Three behaviours that surprise operators
+
+**Ending an epic does not end the roadmap, and does not retire the spec.** When
+an epic the roadmap started is terminated or fails, the roadmap reports it,
+records the spec as finished but not landed, leaves the specs that depend on it
+blocked, and goes on with the rest. That record lasts as long as the run and the
+runs that continue it. The next run a schedule starts begins without it, so a
+spec that is still `ready` will be dispatched again; change its state first if
+that is not what you want.
 
 **A ready spec is not inert just because it has not been promoted.** The roadmap
 dispatches ready specs on its own, with its own dials. Marking a spec `ready`

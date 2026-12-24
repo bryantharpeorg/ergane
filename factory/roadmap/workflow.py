@@ -1037,7 +1037,23 @@ class RoadmapWorkflow:
                     # the sandbox resolves the child's return value into it, so
                     # awaiting it raises (an `EpicStatus` is not awaitable). The
                     # `done()` guard above makes the value available now.
-                    status = handle.result()
+                    try:
+                        status = handle.result()
+                    except FailureError as exc:
+                        # The child was terminated, cancelled or timed out, or it
+                        # failed: there is no result to read, and `result()`
+                        # raises instead. Ending a wedged epic by hand is the
+                        # operator's only remedy for one, so it costs that epic
+                        # and nothing else. Marked only here, where a run that
+                        # predates it would have failed.
+                        if not workflow.patched("roadmap-child-failure-is-reaped"):
+                            raise
+                        await self._report_ended_child(request, spec_dir, exc)
+                        self._landed[spec_dir] = LandedStatus(
+                            landed=False, kind=LandedKind.OBSERVED
+                        )
+                        completed_this_run = True
+                        continue
                     if not _is_epic_status(status):
                         received = type(status).__name__
                         await self._report_roadmap_failure(
@@ -1220,6 +1236,26 @@ class RoadmapWorkflow:
                 workflow.logger.exception(
                     "roll_up_landed_spec(%s) failure reporting raised: %s", spec_dir, report_exc
                 )
+
+    async def _report_ended_child(
+        self, request: RoadmapInput, spec_dir: str, exc: FailureError
+    ) -> None:
+        """Tell the operator a child epic ended with no result to read.
+
+        Best-effort, as the rollup's report is: a reporter that is down must not
+        bring back the failure this branch exists to contain.
+        """
+        kind = type(exc.cause or exc).__name__
+        try:
+            await self._report_roadmap_failure(
+                request,
+                f"child epic for {spec_dir} ended without a result: "
+                f"{kind}: {self._roadmap_failure_message(exc)}",
+            )
+        except Exception as report_exc:
+            workflow.logger.exception(
+                "reporting the ended child epic for %s raised: %s", spec_dir, report_exc
+            )
 
     async def _report_roadmap_failure(
         self, request: RoadmapInput, failure_text: str

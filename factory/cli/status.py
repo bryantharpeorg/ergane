@@ -190,6 +190,11 @@ class RoadmapDisposition:
     #: reading and a refused one look the same in the fields above, and only one
     #: of them is worth an operator's attention.
     dispatch_unavailable: str | None = None
+    #: How the run that answered ended — `FAILED`, `TERMINATED`, `TIMED_OUT` or
+    #: `CANCELED` — or `None` while it is open or simply finished. A closed run
+    #: still answers its query, with the last thing it knew, so without this the
+    #: fields above describe a dead scheduler as a healthy one.
+    last_run_closed: str | None = None
     #: What the schedule is actually *doing* — `paused`, `running`, `starved` or
     #: `unknown` — decided on the location and copied here whole. The renderer
     #: below is handed a finished verdict rather than the `schedule_paused`
@@ -610,6 +615,24 @@ def _declared_story_keys(spec_path: Path) -> tuple[str, ...]:
 # --- the Temporal half --------------------------------------------------------
 
 
+#: The endings after which nothing is scheduling: the run stopped, and not
+#: because its work was done. `COMPLETED` is a scheduled run between two ticks.
+_ENDED_BADLY = frozenset({"FAILED", "TERMINATED", "TIMED_OUT", "CANCELED"})
+
+
+async def closed_run_status(handle: Any) -> str | None:
+    """How a roadmap run ended, when it ended badly; `None` for any other answer.
+
+    Asked after the run has answered its query, so a description that cannot be
+    read costs this one line and never the reading beside it.
+    """
+    try:
+        name = getattr((await handle.describe()).status, "name", None)
+    except Exception:
+        return None
+    return name if name in _ENDED_BADLY else None
+
+
 async def _disposition(client: Any, specs_root: Path) -> RoadmapDisposition:
     """Where the roadmap is, what owns it, and what it says it is doing.
 
@@ -620,11 +643,11 @@ async def _disposition(client: Any, specs_root: Path) -> RoadmapDisposition:
     location = await resolve_roadmap(client, str(specs_root))
     document: Mapping[str, Any] | None = None
     refusal: str | None = None
+    last_run_closed: str | None = None
     if location.workflow_id is not None:
+        handle = client.get_workflow_handle(location.workflow_id)
         try:
-            document = await client.get_workflow_handle(location.workflow_id).query(
-                "roadmap_status"
-            )
+            document = await handle.query("roadmap_status")
         except TRANSPORT_FAILED:
             # The run exists but will not answer: the disposition is still real,
             # and it is more useful than nothing.
@@ -640,6 +663,8 @@ async def _disposition(client: Any, specs_root: Path) -> RoadmapDisposition:
             # the discovery ladder, not from the query, and it is still true.
             document = None
             refusal = str(error) or type(error).__name__
+        if document is not None:
+            last_run_closed = await closed_run_status(handle)
 
     # One clock for the verdict and for the evidence it names, so the two halves
     # of a starved sentence cannot be measured a moment apart.
@@ -664,6 +689,7 @@ async def _disposition(client: Any, specs_root: Path) -> RoadmapDisposition:
             for entry in document.get("parked") or []
         ],
         dispatch_unavailable=refusal,
+        last_run_closed=last_run_closed,
         schedule_state=str(location.schedule_state_at(now)),
         seconds_since_last_start=location.seconds_since_last_start(now),
         skipped_overlap_count=location.skipped_overlap_count,
@@ -886,6 +912,8 @@ def _roadmap_lines(floor: FloorStatus) -> list[str]:
     if disposition.next_action_at is not None:
         lines.append(f"next tick: {disposition.next_action_at}")
     if disposition.dispatch_paused is not None:
+        if disposition.last_run_closed is not None:
+            lines.append(f"last run: closed {disposition.last_run_closed}")
         lines.append(f"dispatch: {'paused' if disposition.dispatch_paused else 'running'}")
         lines.append(f"running: {', '.join(disposition.running) or '-'}")
         lines.append(f"parked: {len(disposition.parked or [])}")

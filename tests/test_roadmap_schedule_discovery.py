@@ -87,6 +87,7 @@ from temporalio.client import (
     ScheduleActionStartWorkflow,
     ScheduleIntervalSpec,
     ScheduleSpec,
+    WorkflowExecutionStatus,
 )
 from temporalio.service import RPCError, RPCStatusCode
 
@@ -205,7 +206,11 @@ class _FakeWorkflowHandle:
         self._client.described.append(self.id)
         if self.id not in self._client.workflows:
             raise RPCError("workflow not found", RPCStatusCode.NOT_FOUND, b"")
-        return SimpleNamespace(id=self.id, workflow_type="RoadmapWorkflow")
+        return SimpleNamespace(
+            id=self.id,
+            workflow_type="RoadmapWorkflow",
+            status=self._client.workflows[self.id].close_status,
+        )
 
     async def query(self, name: str, *args: Any, **kwargs: Any) -> Any:
         self._client.queried.append((self.id, name))
@@ -219,6 +224,7 @@ class _FakeWorkflowHandle:
 class FakeWorkflow:
     status: RoadmapStatus
     start_time: datetime
+    close_status: WorkflowExecutionStatus = WorkflowExecutionStatus.RUNNING
 
 
 class _AsyncIter:
@@ -417,6 +423,58 @@ def test_status_reports_the_newest_run_and_names_both(
     assert client.queried == [(NEWEST_RUN, "roadmap_status")]
     # And it did not invent the schedule id: it read the action's workflow id.
     assert client.schedule_lists == 1
+
+
+@pytest.mark.parametrize(
+    "close_status",
+    [
+        WorkflowExecutionStatus.FAILED,
+        WorkflowExecutionStatus.TERMINATED,
+        WorkflowExecutionStatus.TIMED_OUT,
+        WorkflowExecutionStatus.CANCELED,
+    ],
+)
+def test_status_says_when_the_run_it_quotes_is_dead(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    close_status: WorkflowExecutionStatus,
+) -> None:
+    """A closed run still answers its query, with the last thing it knew.
+
+    Printed alone, `dispatch: running` told an operator that a roadmap which had
+    failed four hours earlier was healthy.
+    """
+    client = scheduled_floor(fake_temporal)
+    client.workflows[NEWEST_RUN].close_status = close_status
+
+    result = invoke("roadmap", "status", SPECS_ROOT)
+
+    assert result.code == 0, result.stderr
+    lines = result.stdout.splitlines()
+    assert lines[lines.index("dispatch: running") - 1] == (
+        f"last run: closed {close_status.name}"
+    )
+
+
+@pytest.mark.parametrize(
+    "close_status",
+    [
+        WorkflowExecutionStatus.RUNNING,
+        WorkflowExecutionStatus.COMPLETED,
+        WorkflowExecutionStatus.CONTINUED_AS_NEW,
+    ],
+)
+def test_status_adds_nothing_about_a_run_that_is_open_or_finished(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    close_status: WorkflowExecutionStatus,
+) -> None:
+    """Finished is the ordinary state of a scheduled run between two ticks."""
+    client = scheduled_floor(fake_temporal)
+    client.workflows[NEWEST_RUN].close_status = close_status
+
+    result = invoke("roadmap", "status", SPECS_ROOT)
+
+    assert result.code == 0, result.stderr
+    assert "last run" not in result.stdout
 
 
 def test_status_names_the_schedules_paused_state_and_next_tick(
