@@ -5,11 +5,13 @@ one subsystem, a frozen snapshot, and a pure `evaluate()` over that snapshot.
 Findings are rendered in the mergequeue `Finding(check, passed, detail)` grammar
 that FR-006 actually describes — never written to the findings ledger.
 
-The three "did not really run" cases are kept distinct:
+The four "did not really run" cases are kept distinct:
 - skipped-by-declaration: the operator set `memory = none` or left no OTLP endpoint;
 - deferred: escalation lifecycle verification belongs to 041, so today's probe
   reports that the bot can see the chat, and says so;
-- not-answering: a dependency that failed within its timeout is a failed finding.
+- not-answering: a dependency that failed within its timeout is a failed finding;
+- skipped-by-this-door: a caller left the probe un-run, reported as a warning
+  that names the command which runs it.
 
 All probe gathers are async coroutines so they can be driven from either sync CLI
 context (`verify_controlplane()`) or async test context (`verify_controlplane_async()`).
@@ -45,7 +47,7 @@ from factory.mergequeue.gh import (
     ForgeCapability,
     inspect_forge_capability,
 )
-from factory.mergequeue.models import Finding
+from factory.mergequeue.models import Finding, Severity
 from factory.usage.litellm_client import LiteLLMClient
 from factory.verify.sandbox_remedy import sandbox_remedy
 from factory.verify.toolchain import SystemTreeError, system_tree_argv
@@ -1442,9 +1444,17 @@ REGISTRY: list[Probe] = [
 
 
 async def verify_controlplane_async(
-    config_path: str | None = None, *, send_test_message: bool = False
+    config_path: str | None = None,
+    *,
+    skip: frozenset[str] = frozenset(),
+    send_test_message: bool = False,
 ) -> tuple[list[Finding], int]:
     """Async entry: run every probe and return findings plus an exit code.
+
+    `skip` names probes this door leaves un-run (D-127). Each still yields a
+    finding, a warning naming the command that does run it: a report that left
+    one out in silence would read as complete. A name no probe has is a refusal,
+    or a renamed probe would quietly start running again.
 
     `send_test_message` makes the escalation probe deliver one real message. It
     is off for every caller but `ergane install --verify --send-test-message`
@@ -1452,9 +1462,23 @@ async def verify_controlplane_async(
     """
     from factory.controlplane.config import load_controlplane_config
 
+    unknown = skip - {probe.name for probe in REGISTRY}
+    if unknown:
+        raise ValueError(f"no control-plane probe is named {', '.join(sorted(unknown))}")
+
     config = load_controlplane_config(config_path)
     findings: list[Finding] = []
     for probe in REGISTRY:
+        if probe.name in skip:
+            findings.append(
+                Finding(
+                    check=probe.name,
+                    passed=False,
+                    detail="not probed here; `ergane install --verify` proves it",
+                    severity=Severity.WARNING,
+                )
+            )
+            continue
         if send_test_message and isinstance(probe, EscalationProbe):
             probe = EscalationProbe(send_test_message=True)
         try:
@@ -1473,23 +1497,24 @@ async def verify_controlplane_async(
             continue
         findings.append(probe.evaluate(snapshot))
 
-    exit_code = 0 if all(f.passed for f in findings) else 1
+    exit_code = 1 if any(f.blocking for f in findings) else 0
     return findings, exit_code
 
 
 def verify_controlplane(
-    config_path: str | None = None, *, send_test_message: bool = False
+    config_path: str | None = None,
+    *,
+    skip: frozenset[str] = frozenset(),
+    send_test_message: bool = False,
 ) -> tuple[list[Finding], int]:
     """Sync entry for the CLI: run every probe in a fresh event loop."""
     return asyncio.run(
-        verify_controlplane_async(config_path, send_test_message=send_test_message)
+        verify_controlplane_async(
+            config_path, skip=skip, send_test_message=send_test_message
+        )
     )
 
 
 def render_findings(findings: list[Finding]) -> str:
     """Render findings as a concise report for the operator."""
-    lines: list[str] = []
-    for finding in findings:
-        status = "PASS" if finding.passed else "FAIL"
-        lines.append(f"[{status}] {finding.check}: {finding.detail}")
-    return "\n".join(lines)
+    return "\n".join(f"[{f.mark}] {f.check}: {f.detail}" for f in findings)

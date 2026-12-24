@@ -122,7 +122,7 @@ from factory.controlplane.config import (
     parse_controlplane_config,
 )
 from factory.mergequeue.gh import FORGE_CAPABLE, ForgeCapability
-from factory.mergequeue.models import Finding
+from factory.mergequeue.models import Finding, Severity
 from factory.usage.litellm_client import LiteLLMClient
 
 
@@ -1160,6 +1160,82 @@ async def _answering_temporal_namespace(config: Cfg.Temporal, namespace: str) ->
     rather than by inheriting a check that could not fail.
     """
     return namespace
+
+
+# ---------------------------------------------------------------------------
+# A door may leave a probe un-run, and the report says it did
+# ---------------------------------------------------------------------------
+
+
+class _CountingProbe:
+    """A probe that passes, and counts how often it was asked to look."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.gathered = 0
+
+    async def gather(self, config: Cfg) -> None:
+        self.gathered += 1
+
+    def evaluate(self, snapshot: None) -> Finding:
+        return Finding(check=self.name, passed=True, detail="answered")
+
+
+@pytest.fixture
+def two_probes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[_CountingProbe, _CountingProbe]:
+    probes = (_CountingProbe("temporal"), _CountingProbe("llm"))
+    monkeypatch.setattr(verify_module, "REGISTRY", list(probes))
+    monkeypatch.setattr(
+        controlplane_config,
+        "load_controlplane_config",
+        lambda path=None: parse_controlplane_config(_full_config_toml()),
+    )
+    return probes
+
+
+@pytest.mark.asyncio
+async def test_a_skipped_probe_is_reported_and_does_not_fail_the_run(
+    two_probes: tuple[_CountingProbe, _CountingProbe],
+) -> None:
+    findings, exit_code = await verify_module.verify_controlplane_async(
+        skip=frozenset({"llm"})
+    )
+
+    temporal, llm = two_probes
+    assert (temporal.gathered, llm.gathered) == (1, 0)
+    assert exit_code == 0
+    skipped = next(f for f in findings if f.check == "llm")
+    assert skipped.passed is False
+    assert skipped.severity is Severity.WARNING
+    assert "`ergane install --verify`" in skipped.detail
+    # A warning is not printed under the label of a failure, nor of a proof.
+    assert verify_module.render_findings(findings).splitlines() == [
+        "[PASS] temporal: answered",
+        f"[WARN] llm: {skipped.detail}",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_nothing_is_skipped_unless_a_door_asks(
+    two_probes: tuple[_CountingProbe, _CountingProbe],
+) -> None:
+    findings, exit_code = await verify_module.verify_controlplane_async()
+
+    assert [probe.gathered for probe in two_probes] == [1, 1]
+    assert exit_code == 0
+    assert all(f.passed for f in findings)
+
+
+@pytest.mark.asyncio
+async def test_skipping_a_probe_that_does_not_exist_is_refused(
+    two_probes: tuple[_CountingProbe, _CountingProbe],
+) -> None:
+    """A renamed probe must not quietly start running again behind a stale name."""
+    with pytest.raises(ValueError, match="llmm"):
+        await verify_module.verify_controlplane_async(skip=frozenset({"llmm"}))
+    assert [probe.gathered for probe in two_probes] == [0, 0]
 
 
 # ---------------------------------------------------------------------------

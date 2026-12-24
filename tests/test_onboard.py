@@ -520,6 +520,41 @@ def test_no_probes_and_no_error_is_still_a_failure_not_a_pass() -> None:
     assert finding.passed is False
 
 
+#: What the control-plane battery reports for a probe a door left un-run.
+_NOT_PROBED = Finding(
+    "llm", False, "not probed here; `x` proves it", severity=Severity.WARNING
+)
+
+
+def test_an_unrun_probe_is_named_and_does_not_fail_the_summary() -> None:
+    profile = _judge(
+        control_plane=(Finding("temporal", True, "answered"), _NOT_PROBED)
+    )
+    finding = _finding_by_check(profile.findings, "control_plane")
+    assert finding.passed is True, finding.detail
+    assert "1 probes passed (temporal)" in finding.detail
+    assert "llm: not probed here; `x` proves it" in finding.detail
+
+
+def test_an_unrun_probe_does_not_hide_or_dilute_a_failure() -> None:
+    profile = _judge(
+        control_plane=(Finding("temporal", False, "not answering"), _NOT_PROBED)
+    )
+    finding = _finding_by_check(profile.findings, "control_plane")
+    assert finding.passed is False
+    assert "1 of 1 control-plane probes failed" in finding.detail
+    assert "temporal: not answering" in finding.detail
+    assert "llm: not probed here" in finding.detail
+
+
+def test_a_battery_that_ran_nothing_still_fails() -> None:
+    """Fail closed: every probe left out is the same unknown as no probe at all."""
+    profile = _judge(control_plane=(_NOT_PROBED,))
+    finding = _finding_by_check(profile.findings, "control_plane")
+    assert finding.passed is False
+    assert "no control-plane probe ran" in finding.detail
+
+
 def test_several_broken_preconditions_all_render_none_masked() -> None:
     """Trap 3: the render never stops at the first failure."""
     profile = _judge(

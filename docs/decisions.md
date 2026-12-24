@@ -3239,7 +3239,7 @@ specs), so this entry takes D-124 and leaves those numbers to them. The
 number was re-checked against the landed log at `8953a413` when this spec
 was flipped.
 
-## D-127 · A readiness check proves the escalation channel and sends nothing unless asked (decided)
+## D-127 · A readiness check sends no message unless asked, and `ergane init` spends no token (decided)
 
 **Date**: 2026-12-23
 
@@ -3262,9 +3262,18 @@ delivered", for every run without the flag. The spec's text stays as it landed.
 The deferral it records, that delivery and expiry are proven by 041's lifecycle
 and not here, is unchanged and is still printed.
 
+`ergane init`, `--wire` and `--check` also leave the LLM check un-run. It mints a
+key and completes a token on every alias, so it stays with
+`ergane install --verify` and with the write paths of `ergane install`. The
+`control_plane` line in the readiness report names the check it left out and the
+command that runs it, does not count it as passed, and still fails when nothing
+ran at all. The escalation check stays in, because it now sends nothing.
+
 **What it gives up**: seeing a chat does not prove the bot may post in it. The
 finding claims only that the bot can see the chat, says no message was sent,
-and names the flag that settles the rest.
+and names the flag that settles the rest. A repository can also read as ready
+while a model alias is broken; `ergane install --verify` is the check that finds
+that out.
 
 **Why**: One operator repairing one install received eight messages in thirteen
 minutes from checks meant to be run again and again. That trains an operator to

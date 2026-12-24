@@ -168,10 +168,17 @@ _forge_factory: Callable[..., Any] = _default_forge
 
 
 def _default_controlplane_probe() -> tuple[list[Finding], int]:
-    """Run 033's probes unmodified: this check owns the summary, 033 the probing."""
+    """Run 033's probes, all but the one that spends: 033 owns the probing.
+
+    `ergane init`, `--wire` and `--check` all come through here, and `--check` is
+    run whenever an operator wonders whether a repository is ready. The LLM probe
+    mints a key and completes a token on every alias each time, so it stays with
+    `ergane install --verify`, and the summary says so (D-127). The escalation
+    probe stays in: it asks Telegram two questions and sends nothing.
+    """
     from factory.controlplane.verify import verify_controlplane
 
-    return verify_controlplane()
+    return verify_controlplane(skip=frozenset({"llm"}))
 
 
 #: Seam: how `--check` reaches the control plane.  Rebound in tests.
