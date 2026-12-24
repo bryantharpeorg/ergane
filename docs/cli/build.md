@@ -4,7 +4,8 @@
 
 Verbs over one object: the epic. Everything is keyed by the **epic id**,
 which is the spec directory's name — `072-a-stale-anchor-fails-validate-not-the-attempt`,
-not a UUID and not a workflow run id.
+not a UUID and not a workflow run id. The workflow id Temporal prints, the same
+name behind `epic-`, is accepted everywhere the epic id is.
 
 ```
 ergane build ship                        <spec-dir> --target-repo PATH [dials] [--yes]
@@ -157,8 +158,10 @@ id, use [`ergane answer`](answer.md) instead.
 With no escalation id, list the epic's pending escalations. With one, record the
 choice.
 
-Both listings print each deadline with the time left of it, as [`ergane
-escalations list`](escalations.md) does.
+Both listings print each deadline with the time left of it, the way
+[`ergane escalations list`](escalations.md) does. A listing with nothing for the
+epic you named says which other epics do have something pending, so a mistyped id
+does not read as an all-clear.
 
 An escalation is a **fixed choice**, not free text — that is the difference from
 `answer`. See [escalations.md](escalations.md) for what the offered choices mean

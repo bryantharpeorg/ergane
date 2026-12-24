@@ -2308,6 +2308,32 @@ def _verification_store_path() -> Path:
     )
 
 
+def _names_epic(row_epic_id: str, epic_id: str) -> bool:
+    """Whether a stored row belongs to the epic this argument names.
+
+    Compared through the id seam, never against the raw argument: rows are keyed
+    on the spec directory's name while `build status` prints the workflow id, so
+    a pasted id compared raw reads as an epic with nothing pending.
+    """
+    return workflow_id(row_epic_id) == workflow_id(epic_id)
+
+
+def _nothing_pending_line(
+    kind: str, epic_id: str, pending_elsewhere: Iterable[str]
+) -> str:
+    """The empty listing, naming the epics that do have something pending.
+
+    A mistyped id and an epic with nothing waiting would otherwise print the
+    same all-clear, and the question would expire behind it.
+    """
+    line = f"no pending {kind} for epic '{epic_id}'"
+    counted = Counter(pending_elsewhere)
+    if counted:
+        named = ", ".join(f"{epic} ({n})" for epic, n in sorted(counted.items()))
+        line += f"; pending for other epics: {named}"
+    return line
+
+
 def answer_command(args: argparse.Namespace) -> int:
     """List pending questions or send `question_answered`."""
     return asyncio.run(_answer(args.epic_id, args.question_id, args.text))
@@ -2318,9 +2344,14 @@ async def _answer(epic_id: str, question_id: str | None, text: str | None) -> in
     conn = verify_connect(store_path)
     try:
         if question_id is None:
-            questions = [q for q in pending_questions(conn) if q.epic_id == epic_id]
+            pending = pending_questions(conn)
+            questions = [q for q in pending if _names_epic(q.epic_id, epic_id)]
             if not questions:
-                print(f"no pending questions for epic '{epic_id}'")
+                print(
+                    _nothing_pending_line(
+                        "questions", epic_id, (q.epic_id for q in pending)
+                    )
+                )
                 return EXIT_OK
             now = datetime.now(timezone.utc)
             for q in questions:
@@ -2340,7 +2371,7 @@ async def _answer(epic_id: str, question_id: str | None, text: str | None) -> in
         # checks ownership before it dials, so a pasted workflow id would be
         # refused here and never reach the normalization at all.  This is the
         # same function every verb resolves with, not a second one.
-        if workflow_id(record.epic_id) != workflow_id(epic_id):
+        if not _names_epic(record.epic_id, epic_id):
             raise OperatorError(
                 f"question '{question_id}' belongs to epic '{record.epic_id}', "
                 f"not '{epic_id}'; nothing was signalled"
@@ -2762,11 +2793,14 @@ async def _resolve(
     conn = verify_connect(store_path)
     try:
         if escalation_id is None:
-            escalations = [
-                e for e in pending_escalations(conn) if e.epic_id == epic_id
-            ]
+            pending = pending_escalations(conn)
+            escalations = [e for e in pending if _names_epic(e.epic_id, epic_id)]
             if not escalations:
-                print(f"no pending escalations for epic '{epic_id}'")
+                print(
+                    _nothing_pending_line(
+                        "escalations", epic_id, (e.epic_id for e in pending)
+                    )
+                )
                 return EXIT_OK
             now = datetime.now(timezone.utc)
             for e in escalations:
@@ -2785,7 +2819,7 @@ async def _resolve(
                 "nothing was signalled"
             )
         # Through the seam, for the reason `_answer` records above.
-        if workflow_id(record.epic_id) != workflow_id(epic_id):
+        if not _names_epic(record.epic_id, epic_id):
             raise OperatorError(
                 f"escalation '{escalation_id}' belongs to epic "
                 f"'{record.epic_id}', not '{epic_id}'; nothing was signalled"

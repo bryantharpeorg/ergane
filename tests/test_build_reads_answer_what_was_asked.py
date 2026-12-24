@@ -251,3 +251,62 @@ def test_a_pending_listing_says_whether_the_window_is_still_open(
 
     assert listed.code == 0, listed.stderr
     assert f"expires {EXPIRES_AT} (passed " in listed.stdout
+
+
+# --- both spellings of an epic id read the same rows -----------------------------
+
+PASTED_ID = f"epic-{EPIC_ID}"
+BOTH_FORMS = pytest.mark.parametrize("epic_id", [EPIC_ID, PASTED_ID])
+
+
+@PENDING
+@BOTH_FORMS
+def test_both_id_forms_list_what_is_pending(
+    epic_id: str,
+    verb: str,
+    raise_one: Callable[[Path, str, str], None],
+    run: Callable[..., Run],
+    store: Path,
+) -> None:
+    """`build status` prints and takes the `epic-` form; the rows are keyed bare."""
+    raise_one(store, EPIC_ID, "aaaa11112222")
+    raise_one(store, "015-another", "bbbb33334444")
+
+    listed = run("build", verb, epic_id)
+
+    assert listed.code == 0, listed.stderr
+    assert "aaaa11112222" in listed.stdout
+    assert "bbbb33334444" not in listed.stdout
+
+
+@PENDING
+def test_an_empty_listing_names_the_epics_that_do_have_something_pending(
+    verb: str,
+    raise_one: Callable[[Path, str, str], None],
+    run: Callable[..., Run],
+    store: Path,
+) -> None:
+    """A mistyped id must not read as an all-clear."""
+    raise_one(store, "100-a", "aaaa11112222")
+    raise_one(store, "100-a", "bbbb33334444")
+    raise_one(store, "101-b", "cccc55556666")
+
+    listed = run("build", verb, "999-mistyped")
+
+    assert listed.code == 0, listed.stderr
+    assert "for epic '999-mistyped'" in listed.stdout
+    assert "pending for other epics: 100-a (2), 101-b (1)" in listed.stdout
+
+
+@PENDING
+def test_an_empty_store_claims_no_other_epic(
+    verb: str,
+    raise_one: Callable[[Path, str, str], None],
+    run: Callable[..., Run],
+    store: Path,
+) -> None:
+    listed = run("build", verb, EPIC_ID)
+
+    assert listed.code == 0, listed.stderr
+    assert "no pending " in listed.stdout
+    assert "other epics" not in listed.stdout
