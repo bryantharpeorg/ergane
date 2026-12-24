@@ -248,6 +248,16 @@ def test_a_plan_never_names_a_decision_number_that_does_not_exist_yet() -> None:
     assert "constitution version" in guidance
 
 
+def test_stories_that_share_an_output_each_read_only_their_own_part() -> None:
+    """Two stories green alone can merge into an assertion that cannot fail."""
+    guidance = _canonical(SKILL)
+    assert "each assertion reads only its own section or marker" in guidance
+    # The worked example the rule cites is really there.
+    path, _, symbol = "tests/test_ergane_init_wiring.py:wiring_report".partition(":")
+    assert f"`{path}:{symbol}`" in guidance
+    assert f"def {symbol}(" in (REPO_ROOT / path).read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize("skill", ["away-mode", SKILL])
 def test_a_mutation_only_counts_when_the_named_test_ran_and_failed(skill: str) -> None:
     """`no tests ran` also exits nonzero, and is not a test catching a break."""

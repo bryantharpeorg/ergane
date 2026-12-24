@@ -62,6 +62,17 @@ tasks say what counts as a result. With pytest:
 4. Restore the code, including files git does not track, and see the same tests
    pass again.
 
+When two stories of one spec print to, or assert on, the same output (one
+command's stdout, one report, one file), each assertion reads only its own section
+or marker, never the whole stream. Otherwise one story can print the phrase the
+other asserts, and that test then passes whatever its own code does. Name this as
+a trap in both stories' plan text; each can satisfy it alone. The worked example,
+in the Ergane repository, is `tests/test_ergane_init_wiring.py:wiring_report`. Do
+not add an ordering edge for it. After both have landed, the operator breaks the
+first story's production line in a scratch checkout of the landing branch and
+watches its test go red. Neither parallel story can do that, so do not assign it
+to one.
+
 ## Separate checks by boundary
 
 The record separates development, handoff, independent verification, and
