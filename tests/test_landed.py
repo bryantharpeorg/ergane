@@ -562,6 +562,93 @@ def test_cli_prints_rescue_title_and_trailer_for_unlanded_stories(
     assert f"Rescue: {EPIC_ID}/us3: US3" in out
 
 
+# --- a hand-typed title that names the story and then says more ---------------
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [
+        # The two shapes this repository's own operators have used, 035 and 027.
+        "(operator-landed after a late change) (#172)",
+        "(operator-completed, externally built) (#56)",
+        "(operator-landed after a late change)",
+        # The shape `spec landed` prints.
+        "- Save a link (#172)",
+        "- Save a link",
+        "- Save a link (and find it again) (#172)",
+    ],
+)
+def test_a_title_that_says_more_after_the_story_key_is_a_rescued_landing(
+    repo_builder: Callable[..., Path], suffix: str
+) -> None:
+    repo = repo_builder({"spec.md": _spec(stories=["US1", "US2"])})
+    env = _git_env(Path(os.environ.get("HOME", "/tmp")))
+    sha = _commit(repo, f"{EPIC_ID}/us1: US1 {suffix}", env=env, allow_empty=True)
+    facts = landed_facts(repo, EPIC_ID, default_branch=DEFAULT_BRANCH)
+    assert facts == {"US1": LandedFact(story_key="US1", commit=sha, kind=LandedKind.RESCUED)}
+
+
+@pytest.mark.parametrize(
+    "subject",
+    [
+        # Words straight after the key: a plan or criteria change, not a landing.
+        f"{EPIC_ID}/us1: US1 criteria fix (#9)",
+        f"{EPIC_ID}/us1: US1-S3 (#9)",
+        # The node and the story disagree.
+        f"{EPIC_ID}/us2: US1 (by hand) (#9)",
+        # A story this spec does not declare.
+        f"{EPIC_ID}/us9: US9 (by hand) (#9)",
+        # Another epic.
+        "999-other/us1: US1 (by hand) (#9)",
+        # The real subjects that only look close.
+        f"salvage({EPIC_ID}/us1): completed attempt 1 (#28)",
+        f"{EPIC_ID}: US1 (by hand) (#9)",
+        f"Revert \"{EPIC_ID}/us1: US1 (by hand) (#9)\" (#10)",
+    ],
+)
+def test_a_subject_that_is_not_a_landing_stays_unattributed(
+    repo_builder: Callable[..., Path], subject: str
+) -> None:
+    """107 FR-015: no hand-typed subject may mark an unbuilt story landed."""
+    repo = repo_builder({"spec.md": _spec(stories=["US1", "US2"])})
+    env = _git_env(Path(os.environ.get("HOME", "/tmp")))
+    _commit(repo, subject, env=env, allow_empty=True)
+    assert landed_facts(repo, EPIC_ID, default_branch=DEFAULT_BRANCH) == {}
+
+
+@pytest.mark.parametrize(
+    ("message", "kind"),
+    [
+        (f"{EPIC_ID}/us1: US1 (#1)", LandedKind.OBSERVED),
+        (f"Recovered work\n\nRescue: {EPIC_ID}/us1: US1", LandedKind.RESCUED),
+    ],
+)
+def test_a_later_hand_typed_title_does_not_move_a_landing_already_found(
+    repo_builder: Callable[..., Path], message: str, kind: LandedKind
+) -> None:
+    """It fills a gap and never displaces: a follow-up fix titled like the story
+    must not become the commit the story's fingerprint is pinned at."""
+    repo = repo_builder({"spec.md": _spec(stories=["US1"])})
+    env = _git_env(Path(os.environ.get("HOME", "/tmp")))
+    landing = _commit(repo, message, env=env, allow_empty=True)
+    _commit(repo, f"{EPIC_ID}/us1: US1 (follow-up) (#2)", env=env, allow_empty=True)
+    facts = landed_facts(repo, EPIC_ID, default_branch=DEFAULT_BRANCH)
+    assert facts == {"US1": LandedFact(story_key="US1", commit=landing, kind=kind)}
+
+
+def test_a_hand_typed_landing_beats_the_attestation_fallback(
+    repo_builder: Callable[..., Path],
+) -> None:
+    repo = repo_builder({"spec.md": _spec(state="landed", stories=["US1", "US2"])})
+    env = _git_env(Path(os.environ.get("HOME", "/tmp")))
+    attesting = _git(repo, "rev-parse", "HEAD", env=env).strip()
+    sha = _commit(repo, f"{EPIC_ID}/us1: US1 (by hand) (#2)", env=env, allow_empty=True)
+    assert landed_facts(repo, EPIC_ID, default_branch=DEFAULT_BRANCH) == {
+        "US1": LandedFact(story_key="US1", commit=sha, kind=LandedKind.RESCUED),
+        "US2": LandedFact(story_key="US2", commit=attesting, kind=LandedKind.ATTESTED),
+    }
+
+
 # --- T004: attestation fallback per story, not per spec ----------------------
 
 

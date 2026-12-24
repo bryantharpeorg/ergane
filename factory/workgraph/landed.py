@@ -62,6 +62,19 @@ _RESCUE_TRAILER_RE = re.compile(
     r"^Rescue:\s*(?P<epic_id>[^/\s]+)/(?P<node_id>[^:\s]+):\s*(?P<story_key>US\d+)\s*$"
 )
 
+#: A title a person typed: the landing subject, and then something more. Two
+#: shapes only: ` - <text>`, which is the title `ergane spec landed` prints, and
+#: parentheticals, which is how operators have annotated a landing by hand. Any
+#: other words after the story key ("US1 criteria fix") are a change *about* the
+#: story, not its landing, and stay unattributed (107 FR-015).
+#:
+#: It is weaker evidence than the three grammars above, so it only ever fills a
+#: story none of them found: see `landed_facts`.
+_HAND_TYPED_LANDING_RE = re.compile(
+    r"^(?P<epic_id>[^/\s]+)/(?P<node_id>[^:\s]+):\s*(?P<story_key>US\d+)\s+"
+    r"(?:-\s+\S.*|\([^()]*\)(?:\s*\([^()]*\))*)\s*$"
+)
+
 
 def rescue_trailer(*, epic_id: str, node_id: str, story_key: str) -> str:
     """The exact trailer line a rescue must carry, ready to paste (107 FR-017).
@@ -83,7 +96,8 @@ _LOG_RECORD_SEP = "\x00"
 
 class LandedKind(StrEnum):
     """Provenance of a landing fact: observed by queue grammar, attested by spec,
-    historical git merge, or rescued by a hand-opened PR carrying the body trailer."""
+    historical git merge, or rescued by a hand-opened PR, which names its story in
+    a body trailer or in a title with something typed after the story key."""
 
     OBSERVED = "observed"
     ATTESTED = "attested"
@@ -197,6 +211,10 @@ def landed_facts(
     # wins over an older historical merge for the same story.  If the loop order
     # ever changes, that precedence rule (FR-007) must be preserved explicitly.
     observed: dict[str, LandedFact] = {}
+    # Kept apart until the scan ends: a hand-typed title fills a story no other
+    # grammar found, and never displaces one that did. Otherwise a follow-up
+    # titled like the story would move the commit its fingerprint is pinned at.
+    hand_typed: dict[str, LandedFact] = {}
     valid_story_keys = set(_story_keys(_spec_requirements_at(repo_path, head, spec_dir)))
     for commit, subject, body in _git_log_subjects(repo_path, head):
         # Precedence (107 FR-015, plan R11): a commit that matches a subject
@@ -232,6 +250,21 @@ def landed_facts(
                 )
             continue
 
+        typed = _HAND_TYPED_LANDING_RE.match(subject)
+        if typed is not None and typed.group("epic_id") == epic_id:
+            story_key = typed.group("story_key")
+            if (
+                typed.group("node_id") == story_key.lower()
+                and story_key in valid_story_keys
+                and story_key not in hand_typed
+            ):
+                hand_typed[story_key] = LandedFact(
+                    story_key=story_key,
+                    commit=commit,
+                    kind=LandedKind.RESCUED,
+                )
+            # No `continue`: the same commit may carry the trailer as well.
+
         # Rescue grammar: a trailer in the body naming epic, node and story.
         # It must refuse an epic or story the spec does not declare, exactly as
         # an unrecognised subject is refused — a rescue may never mark an unbuilt
@@ -256,8 +289,11 @@ def landed_facts(
                 )
             continue
 
+    for story_key, fact in hand_typed.items():
+        observed.setdefault(story_key, fact)
+
     # Attestation fallback is per story, not per spec: gap-fill only stories that
-    # did not have a reachable attributed or historical commit. The attesting commit is the one
+    # did not have a reachable attributed, historical or rescued commit. The attesting commit is the one
     # that introduced the frontmatter `state: landed`.
     frontmatter = _frontmatter_at(repo_path, head, spec_dir)
     if frontmatter.get("state") == "landed":
