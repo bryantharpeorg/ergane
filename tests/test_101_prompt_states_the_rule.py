@@ -304,6 +304,19 @@ def test_guidance_sends_the_gate_command_to_the_manifest_the_factory_reads(
     assert f"do not add `{MANIFEST_NAME}`" in closing
 
 
+def test_guidance_asks_before_an_undeclared_edit_to_the_manifest() -> None:
+    """The recipe ends in an edit to the file that decides what grades the node.
+
+    A builder may not make that edit on its own authority, so the recipe has to
+    say so itself. Left out, it is once more guidance that is almost right.
+    """
+    closing = " ".join(guidance_of(build()).rsplit("```", 1)[1].split())
+
+    assert "decides what grades your work" in closing
+    assert "if none of this story's `spec.md`, `plan.md` and `tasks.md` names it" in closing
+    assert "ask under `## OPERATOR QUESTION` before you edit it" in closing
+
+
 # --- T003 (spec US1-S3, FR-003) -----------------------------------------------
 
 

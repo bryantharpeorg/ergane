@@ -279,8 +279,12 @@ rest as it was printed."""
 #: The gate command lives in the file `resolve_manifest_path` reads: `ergane.yaml`,
 #: or the retired `factory.yaml` where that is the only one. The example names the
 #: first, because an edit to an ignored file is the 3/3 failure over again, and
-#: the last sentence covers the second, because a new manifest beside an old one
+#: the text after it covers the second, because a new manifest beside an old one
 #: replaces every gate the old one declares.
+#:
+#: That file also decides what grades the node, so the last sentence sends a
+#: builder whose spec does not name it to the operator before the edit. Told only
+#: how to make the edit, a builder would follow the recipe into a refusal.
 #:
 #: A git-ignored directory is what keeps the two invariants apart: an ignored
 #: path is not in the judge's diff and does not read as a gate that dirtied the
@@ -308,7 +312,9 @@ PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" npx playwright install chro
 Both steps or neither: the install alone leaves the dependency present in the
 worktree and invisible to the tool. If this repository has only `factory.yaml`,
 edit that one; do not add `ergane.yaml` beside it, because then only the new file
-is read."""
+is read. The one you edit decides what grades your work, so if none of this story's
+`spec.md`, `plan.md` and `tasks.md` names it, ask under `## OPERATOR QUESTION`
+before you edit it."""
 
 _OUTPUT_PREFLIGHT = """## Exact output preflight
 

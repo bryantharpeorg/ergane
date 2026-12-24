@@ -1114,4 +1114,6 @@ PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" npx playwright install chro
 Both steps or neither: the install alone leaves the dependency present in the
 worktree and invisible to the tool. If this repository has only `factory.yaml`,
 edit that one; do not add `ergane.yaml` beside it, because then only the new file
-is read."""
+is read. The one you edit decides what grades your work, so if none of this story's
+`spec.md`, `plan.md` and `tasks.md` names it, ask under `## OPERATOR QUESTION`
+before you edit it."""
