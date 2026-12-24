@@ -1,6 +1,7 @@
 # Contributing to Ergane
 
 Thanks for looking. Ergane is in beta, and one maintainer decides what goes in.
+Everyone taking part is expected to follow the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Before you write anything
 

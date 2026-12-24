@@ -68,6 +68,15 @@ Its license file carries `Copyright 2013-2018 Docker, Inc.`
 
 ---
 
+## Contributor Covenant
+
+- **Upstream:** <https://www.contributor-covenant.org>, version 2.1
+- **License:** [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/)
+- **Where it lives here:** `CODE_OF_CONDUCT.md`. The only change is the contact
+  for reports.
+
+---
+
 ## MIT License
 
 Spec Kit is distributed under the following terms.

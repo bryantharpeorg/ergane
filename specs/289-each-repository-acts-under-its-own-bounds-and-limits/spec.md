@@ -177,8 +177,8 @@ fact is spec 286's or spec 291's code, it is named as such.
   worktree of `~/code/plate-solver`, sharing its objects and refs, and its
   refs are node-writable. Since spec 291 a node's writes to that checkout's
   configuration do not persist, while plate-solver's own sessions, which work
-  in that checkout, can still change it. That checkout has two remotes,
-  `origin` and `slalom`.
+  in that checkout, can still change it. That checkout has a second
+  remote beside `origin`.
 - **286's brief shows another repository's bounds from that checkout.** It
   reads plate-solver's bounds with `git show origin/main:operator/bounds.yaml`
   in `~/code/plate-solver`, whose `refs/remotes/origin/main` any plate-solver
