@@ -14,6 +14,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Iterator
@@ -23,6 +24,9 @@ from temporalio.client import WorkflowExecutionStatus
 from temporalio.service import RPCError, RPCStatusCode
 
 import factory.doctor.probes as probes
+from factory.activities.usage_activities import DEFAULT_LEDGER_PATH
+from factory.activities.verify_activities import DEFAULT_VERIFICATION_DB_PATH
+from factory.attestation.journal import DEFAULT_JOURNAL_PATH
 from factory.doctor.models import Severity
 from factory.doctor.store import connect
 from factory.doctor.probes import (
@@ -866,6 +870,29 @@ class TestEvidenceStoreResolution:
         assert "ops/evidence-store-corruption/ledger" in {f.key for f in findings}
         assert "canary-not-for-anyone" not in repr(snapshot) + repr(findings)
 
+    def test_a_worker_that_names_no_path_is_checked_where_it_writes(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, host: Path
+    ) -> None:
+        """An installation with no overrides: the worker's stores are inside its
+        own deployment. A store it has not written is looked for under the root."""
+        tree = tmp_path / "deployments" / "abc1234" / "tree"
+        tree.mkdir(parents=True)
+        self._worker(monkeypatch, tmp_path, tree)
+        self._corrupt(tree / DEFAULT_LEDGER_PATH)
+        self._sound(tree / DEFAULT_VERIFICATION_DB_PATH)
+        self._sound(host / "attestation.db")
+
+        assert self._checked() == [
+            host / "doctor.db",
+            tree / DEFAULT_LEDGER_PATH,
+            tree / DEFAULT_VERIFICATION_DB_PATH,
+            host / "attestation.db",
+        ]
+        assert list(self._findings()) == ["ops/evidence-store-corruption/ledger"]
+
+        self._sound(tree / DEFAULT_JOURNAL_PATH)
+        assert tree / DEFAULT_JOURNAL_PATH in self._checked()
+
     def test_this_shells_own_path_wins_over_the_workers(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
@@ -911,10 +938,36 @@ class TestEvidenceStoreResolution:
     def test_a_store_that_cannot_be_opened_is_not_called_corruption(
         self, host: Path
     ) -> None:
-        """SQLite's operational errors (locked, unable to open) say nothing
-        about the bytes on disk. A directory at the path raises one."""
         (host / "ledger.db").mkdir()
 
         finding = self._findings()["ops/evidence-store-unreadable/ledger"]
         assert finding.severity == Severity.WARNING
         assert str(host / "ledger.db") in finding.summary
+
+    def test_a_locked_store_is_not_called_corruption(
+        self, monkeypatch: pytest.MonkeyPatch, host: Path
+    ) -> None:
+        """Another connection holding the file says nothing about its bytes."""
+        writer = sqlite3.connect(self._sound(host / "ledger.db"))
+        # Only so the probe does not wait out its own timeout here.
+        monkeypatch.setattr(sqlite3, "connect", partial(sqlite3.connect, timeout=0))
+        try:
+            writer.execute("BEGIN EXCLUSIVE")
+            finding = self._findings()["ops/evidence-store-unreadable/ledger"]
+        finally:
+            writer.close()
+        assert finding.severity == Severity.WARNING
+
+    def test_a_damaged_header_is_corruption_whatever_class_sqlite_raises(
+        self, host: Path
+    ) -> None:
+        """Byte 47 ends the schema format number. SQLite refuses a wrong one with
+        the exception class it also uses for a locked file."""
+        ledger = self._sound(host / "ledger.db")
+        damaged = bytearray(ledger.read_bytes())
+        damaged[47] = 200
+        ledger.write_bytes(damaged)
+
+        findings = self._findings()
+        assert "ops/evidence-store-unreadable/ledger" not in findings
+        assert findings["ops/evidence-store-corruption/ledger"].severity == Severity.CRITICAL

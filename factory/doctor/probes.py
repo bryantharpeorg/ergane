@@ -38,7 +38,11 @@ from factory.env import (
 )
 from factory.usage.litellm_client import LiteLLMClient, LiteLLMError
 from factory.workgraph.cli import workflow_id
-from factory.workgraph.worktree import resolve_factory_root, worktree_path
+from factory.workgraph.worktree import (
+    LEGACY_FACTORY_ROOT,
+    resolve_factory_root,
+    worktree_path,
+)
 
 #: The default specs corpus the production roadmap scheduler watches.  Tests
 #: and other deployments can override with `ERGANE_SPECS_ROOT`.
@@ -181,8 +185,10 @@ def _evidence_stores() -> dict[str, Path]:
 
     A store this shell names is where it says. One it does not name is where the
     running worker says, because the worker is what writes it and its unit may
-    carry paths no operator's shell does. Failing both, it is under the runtime
-    root. The findings store has no variable of its own and is always there.
+    carry paths no operator's shell does. A worker that names no path writes
+    under its own directory, so a file already there is the one. Failing all
+    three, it is under the runtime root. The findings store has no variable of
+    its own and is always there.
 
     Resolved lazily so tests that chdir into a tmp layout see the layout's root,
     not the repo's.
@@ -192,28 +198,33 @@ def _evidence_stores() -> dict[str, Path]:
     stores = {"doctor": root / "doctor.db"}
     for name, (modern, legacy) in _MOVABLE_STORES.items():
         default = root / f"{name}.db"
-        if modern in worker or legacy in worker:
+        if worker_cwd is not None:
             # Joined to the worker's directory, not ours. An absolute value wins
             # the join.
-            default = worker_cwd / resolve_env_path(modern, legacy, default, env=worker)
+            theirs = worker_cwd / resolve_env_path(
+                modern, legacy, LEGACY_FACTORY_ROOT / f"{name}.db", env=worker
+            )
+            if modern in worker or legacy in worker or os.path.exists(theirs):
+                default = theirs
         stores[name] = resolve_env_path(modern, legacy, default)
     return stores
 
 
-def _worker_store_variables() -> tuple[dict[str, str], Path]:
-    """The store paths the running worker was started with, and its directory.
+def _worker_store_variables() -> tuple[dict[str, str], Path | None]:
+    """The store paths the running worker was started with, and its directory,
+    which is None when there is no worker or it cannot be read.
 
     Its environment holds credentials too. Only the names in `_MOVABLE_STORES`
     are ever taken out of it; every other entry is dropped where it is read.
     """
     pid = _discover_worker_pid()
     if pid is None:
-        return {}, Path()
+        return {}, None
     try:
         environ = (_PROC / str(pid) / "environ").read_bytes()
         cwd = Path(os.readlink(_PROC / str(pid) / "cwd"))
     except OSError:
-        return {}, Path()
+        return {}, None
     wanted = {name.encode() for names in _MOVABLE_STORES.values() for name in names}
     found: dict[str, str] = {}
     for entry in environ.split(b"\0"):
@@ -429,6 +440,21 @@ def _discover_worker_pid() -> int | None:
 _MISSING = "missing"
 _UNREADABLE = "unreadable"
 
+#: The SQLite result codes behind `_UNREADABLE`: somebody else holds the file, or
+#: this process may not open it. Named by code because the exception class does
+#: not separate them. `OperationalError` also carries a damaged header ("unsupported
+#: file format") and a disk that will not read, and those are what the probe is for.
+_NOT_OPENED = frozenset(
+    {
+        sqlite3.SQLITE_BUSY,
+        sqlite3.SQLITE_LOCKED,
+        sqlite3.SQLITE_PROTOCOL,
+        sqlite3.SQLITE_CANTOPEN,
+        sqlite3.SQLITE_PERM,
+        sqlite3.SQLITE_READONLY,
+    }
+)
+
 
 def _quick_check(path: Path) -> str:
     """Run `PRAGMA quick_check` on one SQLite store, on a connection that cannot
@@ -436,6 +462,8 @@ def _quick_check(path: Path) -> str:
     try:
         if not path.exists():
             return _MISSING
+        if not path.is_file():
+            return f"{_UNREADABLE}: not a regular file"
         conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
         try:
             rows = conn.execute("PRAGMA quick_check").fetchall()
@@ -444,12 +472,12 @@ def _quick_check(path: Path) -> str:
             return "; ".join(r[0] for r in rows)
         finally:
             conn.close()
-    except (sqlite3.OperationalError, OSError) as exc:
-        # Locked, or not openable. OperationalError is a DatabaseError, so it has
-        # to be told apart before the arm that means the file is damaged.
+    except OSError as exc:
         return f"{_UNREADABLE}: {exc}"
     except sqlite3.DatabaseError as exc:
-        return f"corrupt: {exc}"
+        # The low byte is the primary code; the rest says which kind of it.
+        code = getattr(exc, "sqlite_errorcode", sqlite3.SQLITE_ERROR) & 0xFF
+        return f"{_UNREADABLE if code in _NOT_OPENED else 'corrupt'}: {exc}"
 
 
 # --- probes -------------------------------------------------------------------
