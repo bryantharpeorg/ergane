@@ -5,6 +5,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import resource
 import shutil
 import subprocess
 import sys
@@ -34,6 +35,24 @@ def test_collection_failure_retains_supervisor_refusal(tmp_path):
     assert ownership['reason'] == 'supervisor_error'
     assert ownership['recorder_pid'] is None
     assert ownership['remaining'] == []
+
+
+@pytest.mark.parametrize('inherited', ['systemd-default', 'already-high'])
+def test_a_worker_never_runs_at_a_low_open_files_limit(tmp_path, inherited):
+    root = fixture_repo(tmp_path / 'repo')
+    output = root / '.cache/owned'
+    output.mkdir(parents=True)
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    given = min(hard, 1024) if inherited == 'systemd-default' else hard
+    report = 'import json,resource,sys; json.dump(resource.getrlimit(resource.RLIMIT_NOFILE),open(sys.argv[1],"w"))'
+    resource.setrlimit(resource.RLIMIT_NOFILE, (given, hard))
+    try:
+        result = gate.run_owned([sys.executable, '-c', report, str(output / 'limits.json')], root, output, 10,
+                                gate.partition.collect_inventory(root, gate.ARGS)['selected'])
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+    assert result.returncode == 0, result.stdout
+    assert gate.read(output / 'limits.json') == [max(given, min(hard, 65536)), hard]
 
 
 def fixture_repo(root: Path, *, failure: bool = False) -> Path:

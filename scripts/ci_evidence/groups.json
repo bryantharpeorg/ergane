@@ -34,6 +34,8 @@
         "tests/test_110_us2_demo_dispatch.py::test_an_unreadable_status_is_retried_and_then_refused",
         "tests/test_110_us2_demo_dispatch.py::test_a_workflow_that_refuses_to_describe_itself_is_not_watched_forever",
         "tests/test_237_parallel_gate.py::test_collection_failure_retains_supervisor_refusal",
+        "tests/test_237_parallel_gate.py::test_a_worker_never_runs_at_a_low_open_files_limit[systemd-default]",
+        "tests/test_237_parallel_gate.py::test_a_worker_never_runs_at_a_low_open_files_limit[already-high]",
         "tests/test_237_parallel_gate.py::test_exhaustive_real_workers_and_raw_phases",
         "tests/test_237_parallel_gate.py::test_fresh_serial_reference_and_real_qualification_consumer",
         "tests/test_237_parallel_gate.py::test_real_consumer_refuses_corrupted_complete_run[absent]",
