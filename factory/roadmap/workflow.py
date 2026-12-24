@@ -69,6 +69,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
+from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 from temporalio import activity, workflow
@@ -598,13 +599,27 @@ async def read_corpus_activity(request: ReadCorpusInput) -> Roadmap:
     A `RoadmapError` (a broken corpus) propagates as an activity failure the
     workflow raises — a corpus that does not parse is a hard stop, not a
     parked spec: there is no spec to park, and the operator's move is to fix
-    the grammar.
+    the grammar. So does a specs root whose repository is not on this host.
     """
     return await asyncio.to_thread(_read_corpus, request)
 
 
 def _read_corpus(request: ReadCorpusInput) -> Roadmap:
     """The blocking half: git, which may wait on a remote, and then the files."""
+    root = Path(request.specs_root)
+    if not root.exists() and not root.parent.exists():
+        # A repository with no specs yet is an empty corpus. No repository at all
+        # is a wrong path, and reading that as empty would dispatch nothing on
+        # every tick and call each one a success.
+        raise ApplicationError(
+            f"specs root {root} does not exist on this worker's host, and neither "
+            "does the directory that would hold it. What started this roadmap was "
+            "probably set up on another host, or before the repository moved. Run "
+            "`ergane init` in the repository's current checkout; if a schedule "
+            "Ergane did not name is what starts it, remove that with "
+            "`temporal schedule delete --schedule-id <id>`.",
+            non_retryable=True,
+        )
     follow_landing_branch(request.specs_root, request.target_repo)
     return read_roadmap(request.specs_root)
 
@@ -612,8 +627,6 @@ def _read_corpus(request: ReadCorpusInput) -> Roadmap:
 @activity.defn
 async def read_spec_text_activity(request: ReadSpecInput) -> str:
     """Read one spec's text for derivation (the workflow cannot read files)."""
-    from pathlib import Path
-
     return (Path(request.specs_root) / request.spec_dir / "spec.md").read_text(
         encoding="utf-8"
     )

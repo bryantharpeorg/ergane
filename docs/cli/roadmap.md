@@ -72,6 +72,11 @@ open epics had taken every slot. They may be epics this roadmap did not start,
 which `running` does not list. If one of them has outlived its spec,
 [`ergane status`](status.md) says so and names the command that ends it.
 
+**A run that fails with `specs root … does not exist on this worker's host`** was
+started by a schedule made on another host, or before the repository moved. See
+[`ergane repo forget`](repo.md). A repository that merely has no `specs/` yet is
+an empty corpus, and not an error.
+
 `--json` prints the query result verbatim, which does not say whether the run is
 still open. `ergane status --json` does, as `roadmap.last_run_closed`.
 
