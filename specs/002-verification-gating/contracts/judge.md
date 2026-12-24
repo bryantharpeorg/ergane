@@ -34,6 +34,11 @@ scenario includes reachable defaults and omitted-option invocations unless the
 criterion explicitly narrows them; and that a concrete contradiction must fail the
 closest dispatched scenario rather than be relegated only to PASS feedback.
 
+A test the gate results list as skipped did not run, so it is not evidence that an
+outcome happened. A scenario with other evidence is scored on that evidence; one
+resting only on the skipped test does not pass, and the feedback says the operator
+must run it where its guard is open.
+
 Universal safety claims — for example "sanitized", "never", "every" and
 "unchanged" — cover every externally controlled field and every reachable branch
 visible in the evidence, including a path that bypasses a nested helper. A single
@@ -54,8 +59,10 @@ criterion.
    `scenario_id` (`US<n>-S<k>`; the response must echo these ids).
 3. `prior_feedback` when this is a judge-initiated retry (verbatim, FR-006).
 4. This attempt's gate results, when the caller supplies them (116): each gate's
-   name, status, exit code and command, plus the end of a failing gate's recorded
-   output, cut with an explicit `[... N earlier characters elided ...]` marker.
+   name, status, exit code and command. A failing gate adds the end of its recorded
+   output, cut with an explicit `[... N earlier characters elided ...]` marker. A
+   passing gate adds only the lines that report skipped tests, bounded, with the
+   tests in files the diff changes first.
 5. The diff: unified format, whole, behind its full file list and diffstat.
 
 The diff and the gate results together may not exceed 128 KiB

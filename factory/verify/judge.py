@@ -177,6 +177,12 @@ contradicts the scenario is a counterexample: the closest dispatched scenario \
 must fail, and you must not return PASS for that scenario while relegating the \
 same counterexample to feedback.
 
+A test the gate results list as skipped did not run, so its presence in the \
+diff is not evidence that the outcome happened. If other evidence shows the \
+scenario, score it on that. If the skipped test is the only evidence, the \
+scenario does not pass, and your feedback should say that the operator must run \
+it where its guard is open.
+
 Treat universal safety claims — including "sanitized", "never", "every" and \
 "unchanged" — as covering every externally controlled field and every \
 reachable branch visible in the evidence, including a path that bypasses a \
@@ -213,10 +219,11 @@ Rules:
 - Use "pass" only when every scenario passed; "retry" when the work is close and
   your feedback would let the next attempt finish it; "fail" when the diff is not
   on the way to satisfying the requirement.
-- The diff and the gate results are sent to you complete and are never abridged,
-  with one exception: a failing gate's recorded output may be cut to its last
-  part. A "[... N earlier characters elided ...]" marker shows where, and it is
-  this factory's cut, not the command's.
+- The diff is sent to you complete and is never abridged, and so is each gate's
+  result. Of a gate's recorded output you are sent only a part: the lines of a
+  passing gate that report skipped tests, or the last part of a failing gate's
+  output. A "[... N earlier characters elided ...]" marker shows where that was
+  cut, and it is this factory's cut, not the command's.
 """
 
 #: Heading of the section that carries what the factory already measured
@@ -246,6 +253,17 @@ GATE_SECTION_PREAMBLE = (
 #: first place. Stated in the prompt beside the elision marker, so a judge reads
 #: a cut as a cut rather than as a command that stopped talking.
 GATE_OUTPUT_TAIL_LIMIT = 2 * 1024
+
+#: What a line of a passing gate's output looks like when it reports a skip: a
+#: test runner's `SKIPPED <test>` line, or a `3 skipped` count. Best effort over
+#: whatever a target's gate prints: a runner that says it another way leaves the
+#: section as it was, and nothing is decided on the match.
+_SKIPPED_TEST_RE = re.compile(r"\bSKIPPED\b")
+_SKIP_COUNT_RE = re.compile(r"\b[1-9]\d* skipped\b", re.IGNORECASE)
+
+#: Characters of one such line the section keeps, so that a single long line
+#: cannot spend the whole of `GATE_OUTPUT_TAIL_LIMIT`.
+_SKIP_LINE_LIMIT = 300
 
 #: What a gate carries in place of an exit code when there was no exit to read:
 #: a command that hit its deadline, or one that never ran. Never `0`, which is
@@ -363,7 +381,7 @@ def build_prompt(
             "gates and output check instead"
         )
 
-    gate_blocks = _gate_blocks(gate_results)
+    gate_blocks = _gate_blocks(gate_results, diff_text)
     diff_bytes, gate_bytes = review_evidence_size(diff_text, gate_blocks)
     limit = JUDGE_EVIDENCE_LIMIT
     if complete_input is not None:
@@ -478,11 +496,13 @@ def complete_review_preflight(criteria, diff_text, grant, gate_results):
     the same gate formatter used at scoring. No model alias is a capacity claim.
     """
     prompt = build_prompt(criteria, diff_text, gate_results=gate_results, complete_input=grant)
-    total, gates = complete_review_size(diff_text, _gate_blocks(gate_results), grant)
+    total, gates = complete_review_size(diff_text, _gate_blocks(gate_results, diff_text), grant)
     return total, gates, sum(len(m['content'].encode('utf-8')) for m in prompt.messages)
 
 
-def _gate_blocks(gate_results: Sequence[GateResult] | None) -> list[str]:
+def _gate_blocks(
+    gate_results: Sequence[GateResult] | None, diff_text: str = ""
+) -> list[str]:
     """The gate-results section, or nothing at all (116 FR-001, FR-002).
 
     Nothing at all is the point of the empty return: `None` and an empty
@@ -498,6 +518,11 @@ def _gate_blocks(gate_results: Sequence[GateResult] | None) -> list[str]:
     that case cannot reach the judge today, since `judge_required` consults one
     only when every gate passed, but an assembler written as though that
     guarantee were load-bearing would start lying the day it stopped holding.
+
+    A gate that passed carries the lines of its output that report skipped
+    tests, and nothing else from it. A skip leaves the gate green, so without
+    them a guarded test that never runs anywhere is indistinguishable from one
+    that ran and passed (109 US2). `diff_text` only orders those lines.
     """
     if not gate_results:
         return []
@@ -521,8 +546,49 @@ def _gate_blocks(gate_results: Sequence[GateResult] | None) -> list[str]:
                 "",
                 _bounded_tail(gate.output_tail),
             ]
+        elif gate.status == GateStatus.PASS:
+            blocks += _skip_blocks(gate.output_tail, diff_text)
 
     return blocks
+
+
+def _skip_blocks(output_tail: str, diff_text: str) -> list[str]:
+    """The lines of a passing gate's output that report skipped tests, bounded.
+
+    Tests in files this diff changes come first, because the list is cut at
+    `GATE_OUTPUT_TAIL_LIMIT` and those are the skips a scenario can rest on. What
+    is cut is counted, so a test the list does not name is not taken to have run.
+    """
+    lines = [line.strip()[:_SKIP_LINE_LIMIT] for line in output_tail.splitlines()]
+    named = [line for line in lines if _SKIPPED_TEST_RE.search(line)]
+    counts = [
+        line for line in lines if _SKIP_COUNT_RE.search(line) and line not in named
+    ]
+    if not named and not counts:
+        return []
+
+    changed = [section.path for section in _split_sections(diff_text)[1] if section.path]
+    named.sort(key=lambda line: not any(path in line for path in changed))
+
+    shown: list[str] = []
+    room = GATE_OUTPUT_TAIL_LIMIT
+    for line in counts + named:
+        room -= len(line) + 1
+        if room < 0:
+            break
+        shown.append(line)
+
+    note = "skipped tests this gate reported; a skipped test did not run"
+    if not named:
+        note += ". The gate gave a count and named none of them"
+    dropped = len(counts) + len(named) - len(shown)
+    return [
+        "",
+        f"{note}:",
+        "",
+        *shown,
+        *([f"[... {dropped} more lines reporting skips not shown ...]"] if dropped else []),
+    ]
 
 
 def _bounded_tail(output_tail: str) -> str:

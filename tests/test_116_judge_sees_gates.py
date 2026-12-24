@@ -41,16 +41,20 @@ nothing else — the looks-reasonable prohibition stays (plan trap 2).
 
 from __future__ import annotations
 
+import subprocess
+import sys
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from factory.verify.diffbounds import assembled
+from factory.verify.diffbounds import assembled, review_evidence_size
 from factory.verify.judge import (
     DIFF_INPUT_LIMIT,
     GATE_OUTPUT_TAIL_LIMIT,
     GATE_SECTION_HEADING,
     SYSTEM_PROMPT,
+    _gate_blocks,
     build_prompt,
 )
 from factory.verify.models import (
@@ -518,3 +522,99 @@ def test_pasted_command_output_is_named_as_text_not_as_a_run() -> None:
     ) in flat
     assert "never say that the command was run" in flat
     assert "changes how you describe that evidence, not how you score it" in flat
+
+
+# --- a skipped test is not a passing one --------------------------------------
+#
+# 109 US2 landed on a guarded live test that skips everywhere the factory runs:
+# the gate was green, the test was in the diff, and nothing told the judge that
+# the test had never executed.
+
+SKIP_BLOCK = "skipped tests this gate reported"
+
+
+def passing_tail(output_tail: str, diff_text: str = SMALL_DIFF) -> str:
+    """The user message for one green gate that printed `output_tail`."""
+    prompt = build_prompt(
+        CRITERIA, diff_text, gate_results=[gate("test", output_tail=output_tail)]
+    )
+    return prompt.messages[1]["content"]
+
+
+def test_a_passing_gate_shows_the_tests_pytest_skipped(tmp_path: Path) -> None:
+    """pytest is asked for its own report here rather than quoted (D-098): what
+    matters is that the wording it really prints reaches the judge."""
+    suite = tmp_path / "test_guarded.py"
+    suite.write_text(
+        "import pytest\n"
+        "def test_ordinary(): pass\n"
+        "@pytest.mark.skipif(True, reason='no daemon here')\n"
+        "def test_live(): raise AssertionError\n"
+    )
+    report = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider",
+         "--rootdir", str(tmp_path), str(suite)],
+        cwd=tmp_path, capture_output=True, text=True,
+    )
+    assert report.returncode == 0, report.stdout + report.stderr
+
+    content = passing_tail(report.stdout)
+
+    shown = content[content.index(SKIP_BLOCK) : content.index(DIFF_HEADING)]
+    assert suite.name in shown
+    assert "no daemon here" in shown
+
+
+def test_a_bare_skip_count_says_that_no_test_was_named() -> None:
+    content = passing_tail("11 passed, 1 skipped in 0.23s\n")
+
+    shown = content[content.index(SKIP_BLOCK) : content.index(DIFF_HEADING)]
+    assert "11 passed, 1 skipped in 0.23s" in shown
+    assert "named none of them" in shown
+
+
+@pytest.mark.parametrize("tail", ["12 passed in 0.14s\n", "12 passed, 0 skipped\n", ""])
+def test_a_gate_with_no_skips_reads_as_it_did(tail: str) -> None:
+    assert SKIP_BLOCK not in passing_tail(tail)
+    assert passing_tail(tail) == passing_tail("")
+
+
+def test_skips_in_the_files_this_diff_changes_are_shown_first() -> None:
+    """The list is bounded, so what the bound drops must not be the one skip the
+    story is about, and a dropped line is counted rather than lost."""
+    touched = "SKIPPED tests/test_live.py::test_comes_up"
+    others = [f"SKIPPED tests/test_other_{index}.py::test_live" for index in range(400)]
+    diff = SMALL_DIFF + SMALL_DIFF.replace("factory/verify/judge.py", "tests/test_live.py")
+
+    content = passing_tail("\n".join([*others, touched, "401 skipped"]), diff)
+
+    shown = content[content.index(SKIP_BLOCK) : content.index(DIFF_HEADING)]
+    assert touched in shown and "401 skipped" in shown
+    assert shown.index(touched) < shown.index(others[0])
+    kept = sum(line in shown for line in others)
+    assert 0 < kept < len(others)
+    assert f"{len(others) - kept} more" in shown
+    assert len(shown) < GATE_OUTPUT_TAIL_LIMIT + 400
+
+
+def test_the_skipped_lines_are_charged_to_the_same_evidence_limit() -> None:
+    """The size check and the prompt have to measure one set of bytes."""
+    results = [gate("test", output_tail="SKIPPED tests/test_live.py::test_up\n1 skipped\n")]
+    blocks = _gate_blocks(results, SMALL_DIFF)
+
+    _, gate_bytes = review_evidence_size(SMALL_DIFF, blocks)
+
+    assert "\n".join(blocks) in build_prompt(
+        CRITERIA, SMALL_DIFF, gate_results=results
+    ).messages[1]["content"]
+    assert gate_bytes == sum(len(block.encode()) + 1 for block in blocks)
+    assert "tests/test_live.py::test_up" in "\n".join(blocks)
+
+
+def test_the_instruction_says_a_skipped_test_did_not_run() -> None:
+    flat = flattened_prompt()
+
+    assert "A test the gate results list as skipped did not run" in flat
+    # Narrow on purpose: a story that also has ordinary tests is not failed.
+    assert "If other evidence shows the scenario, score it on that." in flat
+    assert "the operator must run it where its guard is open" in flat
