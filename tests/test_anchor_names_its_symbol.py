@@ -319,3 +319,93 @@ def test_symbol_anchors_layer_appears_in_all_pass_sentence(
 
     assert result.code == 0
     assert "symbol anchors" in result.stdout
+
+
+# --- An anchor that wraps is still an anchor (bug bash 2026-12-23) --------------
+#
+# Markdown wraps prose, so the path and the symbol of one citation often sit on
+# two lines. The layer read one line at a time and bound neither half, which is
+# how 1,081 of this corpus's 7,254 symbol citations came to be passed unread.
+
+_OUTSIDE = "`src/widget.py:5`"
+_INSIDE = "`src/widget.py:4`"
+
+
+def _symbol_messages(run: Callable[..., Run], tmp_path: Path, plan: str) -> list[str]:
+    target_repo = _make_target_repo(tmp_path, _MODULE_WITH_ONE_FUNCTION)
+    spec_dir = _make_spec_dir(tmp_path, target_repo, plan)
+    result = run("spec", "validate", "--json", str(spec_dir), "--target-repo", str(target_repo))
+    assert "symbol_anchors" in result.json["checked"]
+    return [f["message"] for f in result.json["findings"] if f["layer"] == "symbol_anchors"]
+
+
+@pytest.mark.parametrize(
+    "wrapped",
+    [
+        f"{_OUTSIDE}\n— `do_thing`",
+        f"{_OUTSIDE}\n  -- `do_thing`",
+        f"{_OUTSIDE} —\n`do_thing`",
+        f"{_OUTSIDE} -\n  `do_thing`",
+    ],
+    ids=["em-dash-leads", "double-hyphen-leads", "em-dash-trails", "hyphen-trails"],
+)
+def test_an_anchor_that_wraps_is_still_bound_to_its_symbol(
+    run: Callable[..., Run], tmp_path: Path, wrapped: str
+) -> None:
+    """The finding is reported at the line the citation starts on."""
+    messages = _symbol_messages(run, tmp_path, f"# Plan\n\nIt lives at\n{wrapped}.\n")
+
+    assert len(messages) == 1, messages
+    assert messages[0].startswith("plan.md:4: ")
+    assert "`do_thing` which actually occupies lines 3-4" in messages[0]
+
+
+@pytest.mark.parametrize(
+    "prose",
+    [
+        f"See {_INSIDE}\n— `do_thing`.",
+        # A list bullet is not a dash: the next item names something else.
+        f"- see {_OUTSIDE}\n- `do_thing` is the entry point.",
+        # A blank line ends the paragraph, and so the citation.
+        f"See {_OUTSIDE}\n\n— `do_thing` is the entry point.",
+        f"See {_OUTSIDE} —\n\n`do_thing` is the entry point.",
+        # Text inside a fence is text about a citation, and a fence between the
+        # two halves separates them.
+        f"```text\n{_OUTSIDE}\n— `do_thing`\n```",
+        f"See {_OUTSIDE} —\n```text\nquoted\n```\n`do_thing` is the entry point.",
+    ],
+    ids=["inside-span", "bullet", "blank-then-dash", "dash-then-blank", "fenced", "fence-between"],
+)
+def test_a_wrap_binds_no_more_than_the_reader_does(
+    run: Callable[..., Run], tmp_path: Path, prose: str
+) -> None:
+    assert _symbol_messages(run, tmp_path, f"# Plan\n\n{prose}\n") == []
+
+
+def test_a_wrapped_anchor_does_not_swallow_the_one_after_it(
+    run: Callable[..., Run], tmp_path: Path
+) -> None:
+    """A dash that trails into the next citation must not hide that citation."""
+    messages = _symbol_messages(
+        run, tmp_path, f"# Plan\n\nFrom {_INSIDE} —\n{_OUTSIDE} — `do_thing`.\n"
+    )
+
+    assert any(
+        message.startswith("plan.md:4: ") and "actually occupies lines 3-4" in message
+        for message in messages
+    ), messages
+
+
+def test_a_cited_module_that_does_not_parse_is_left_unanswered(
+    run: Callable[..., Run], tmp_path: Path
+) -> None:
+    """Reading more citations opens more files; one broken file is not a crash."""
+    target_repo = _make_target_repo(tmp_path, "def do_thing(:\n    return 1\n")
+    spec_dir = _make_spec_dir(
+        tmp_path, target_repo, "# Plan\n\nSee `src/widget.py:1` — `do_thing`.\n"
+    )
+
+    result = run("spec", "validate", "--json", str(spec_dir), "--target-repo", str(target_repo))
+
+    assert result.code == 0
+    assert not any(f["layer"] == "symbol_anchors" for f in result.json["findings"])

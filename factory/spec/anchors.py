@@ -34,10 +34,23 @@ _ANCHOR_RE = re.compile(r"`([^`]+?:\d+(?:-\d+)?)`")
 _BARE_LINE_RE = re.compile(r"`:(\d+(?:-\d+)?)`")
 
 
+#: Whitespace inside one line, as `_SYMBOL_ANCHOR_RE` spells it.
+_INLINE_SPACE = r"[^\S\n]*"
+
 #: A citation written as `path.py:NN` — `symbol` or `path.py:NN` -- `symbol`.
 #: Group 1 is the path, group 2 is the line number, group 3 is the symbol name.
+#:
+#: Read over the whole document, because prose wraps: the separator may cross one
+#: line break, on either side of the dash. A second break is a blank line, which
+#: ends the paragraph and so the citation. A single `-` that *starts* a line is a
+#: list bullet and not a dash, so only an em dash, an en dash or `--` may lead a
+#: continuation line. The symbol is matched ahead without being consumed: one
+#: that turns out to be the next citation's path still gets read as that citation.
 _SYMBOL_ANCHOR_RE = re.compile(
-    r"`([^`\n]+\.py):(\d+)`\s*[-–—]{1,2}\s*`([^`\n]+)`"
+    r"`([^`\n]+\.py):(\d+)`" + _INLINE_SPACE
+    + rf"(?:[-–—]{{1,2}}{_INLINE_SPACE}(?:\n{_INLINE_SPACE})?"
+    + rf"|\n{_INLINE_SPACE}(?:[–—]{{1,2}}|--){_INLINE_SPACE})"
+    + r"(?=`([^`\n]+)`)"
 )
 
 #: States that can still dispatch; anchor findings for these are refusals.
@@ -66,18 +79,21 @@ def _severity_for_state(state: str | None) -> str:
     return "advisory"
 
 
-def _symbol_spans(module_text: str) -> dict[str, list[tuple[int, int]]]:
+def _symbol_spans(
+    module_text: str,
+) -> tuple[dict[str, list[tuple[int, int]]], set[str]] | None:
     """Map each defined name to its 1-indexed line-span ranges.
 
     Names are resolved from `FunctionDef`, `AsyncFunctionDef` and `ClassDef`
     nodes using `lineno` and `end_lineno`.  A dotted citation is resolved on
     its last segment: `Widget.do_thing` is accepted if `do_thing` is defined
-    inside a class named `Widget`.
+    inside a class named `Widget`.  None means the module does not parse, so
+    nothing can be said about where its names are.
     """
     try:
         tree = ast.parse(module_text)
     except SyntaxError:
-        return {}
+        return None
 
     by_name: dict[str, list[tuple[int, int]]] = {}
     class_names: set[str] = set()
@@ -137,7 +153,8 @@ def _check_symbol_anchors(
 ) -> None:
     """Report backticked Python citations whose cited line is outside the named symbol's span.
 
-    The convention is `` `path.py:NN` — `symbol` `` or `` `path.py:NN` -- `symbol` ``.
+    The convention is `` `path.py:NN` — `symbol` `` or `` `path.py:NN` -- `symbol` ``,
+    wrapped across one line break or not; a finding names the line it starts on.
     A citation with no symbol name in its prose is left to the resolution check
     (072-US1).  Paths are resolved against `target_repo`; an unreadable target
     repo causes the whole layer to be skipped rather than reporting every
@@ -180,61 +197,64 @@ def _check_symbol_anchors(
 
     for doc_name, doc_text in documents:
         lines = doc_text.splitlines()
-        in_code = mask_fences(lines)
-        for line_no, line in enumerate(lines, start=1):
-            if in_code[line_no - 1]:
+        # A fenced line is blanked, never dropped: the numbering holds, and the
+        # blank it leaves keeps an anchor above a fence from reaching past it.
+        prose = "\n".join(
+            "" if fenced else line for line, fenced in zip(lines, mask_fences(lines))
+        )
+        for match in _SYMBOL_ANCHOR_RE.finditer(prose):
+            # Where the citation starts, however many lines it runs to.
+            line_no = prose.count("\n", 0, match.start()) + 1
+            cited_path = match.group(1)
+            cited_line = int(match.group(2))
+            symbol = match.group(3)
+
+            full_path = target_path / cited_path
+            path_key = str(full_path)
+
+            if path_key not in file_cache:
+                try:
+                    file_cache[path_key] = full_path.read_text(encoding="utf-8")
+                except (OSError, UnicodeDecodeError):
+                    file_cache[path_key] = None
+
+            module_text = file_cache[path_key]
+            if module_text is None:
+                # The file is absent or unreadable; leave that to US1's
+                # resolution check rather than double-reporting here.
                 continue
-            for match in _SYMBOL_ANCHOR_RE.finditer(line):
-                cited_path = match.group(1)
-                cited_line = int(match.group(2))
-                symbol = match.group(3)
 
-                full_path = target_path / cited_path
-                path_key = str(full_path)
+            if path_key not in span_cache:
+                span_cache[path_key] = _symbol_spans(module_text)
 
-                if path_key not in file_cache:
-                    try:
-                        file_cache[path_key] = full_path.read_text(encoding="utf-8")
-                    except (OSError, UnicodeDecodeError):
-                        file_cache[path_key] = None
+            cached = span_cache[path_key]
+            if cached is None:
+                # Syntax error: the layer cannot answer for this file.
+                continue
 
-                module_text = file_cache[path_key]
-                if module_text is None:
-                    # The file is absent or unreadable; leave that to US1's
-                    # resolution check rather than double-reporting here.
-                    continue
+            spans, class_names = cached
+            hit, reason = _line_hits_symbol(cited_line, symbol, spans, class_names)
+            if hit:
+                continue
 
-                if path_key not in span_cache:
-                    span_cache[path_key] = _symbol_spans(module_text)
+            if reason == "absent":
+                message = (
+                    f"{doc_name}:{line_no}: `cited symbol {symbol}` in "
+                    f"{cited_path}:{cited_line} is not defined in that file"
+                )
+            elif reason is not None:
+                message = (
+                    f"{doc_name}:{line_no}: {cited_path}:{cited_line} cites "
+                    f"`{symbol}` which actually occupies lines {reason}"
+                )
+            else:
+                # Dotted root did not name a class; report as absent symbol.
+                message = (
+                    f"{doc_name}:{line_no}: `cited symbol {symbol}` in "
+                    f"{cited_path}:{cited_line} is not defined in that file"
+                )
 
-                cached = span_cache[path_key]
-                if cached is None:
-                    # Syntax error: the layer cannot answer for this file.
-                    continue
-
-                spans, class_names = cached
-                hit, reason = _line_hits_symbol(cited_line, symbol, spans, class_names)
-                if hit:
-                    continue
-
-                if reason == "absent":
-                    message = (
-                        f"{doc_name}:{line_no}: `cited symbol {symbol}` in "
-                        f"{cited_path}:{cited_line} is not defined in that file"
-                    )
-                elif reason is not None:
-                    message = (
-                        f"{doc_name}:{line_no}: {cited_path}:{cited_line} cites "
-                        f"`{symbol}` which actually occupies lines {reason}"
-                    )
-                else:
-                    # Dotted root did not name a class; report as absent symbol.
-                    message = (
-                        f"{doc_name}:{line_no}: `cited symbol {symbol}` in "
-                        f"{cited_path}:{cited_line} is not defined in that file"
-                    )
-
-                findings.append(_ValidateFinding("symbol_anchors", message, severity=severity))
+            findings.append(_ValidateFinding("symbol_anchors", message, severity=severity))
 
     if layer_ran:
         checked.append("symbol_anchors")
