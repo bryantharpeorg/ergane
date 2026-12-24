@@ -108,6 +108,41 @@ FROM ghcr.io/bryantharpeorg/ergane:X.Y.Z
 RUN apt-get update && apt-get install -y libpq-dev
 ```
 
+**Nothing installed under `HOME` reaches a gate.** Each gate runs with its own
+new, empty `HOME` (a tmpfs), which is gone when the gate ends. So a browser, an
+SDK or a global package that the image build, the agent or an earlier gate put
+there is missing when the gate runs, however often it is installed again. This
+is the same on a native worker. Put it in one of three places instead. A browser
+that Playwright downloads is the example here.
+
+1. **In the image, under `/usr`.** The sandbox shows a gate the image's `/usr`,
+   read-only. Install to `/usr/local/ms-playwright`, and name that path in the
+   gate command too:
+   `PLAYWRIGHT_BROWSERS_PATH=/usr/local/ms-playwright npx playwright test`.
+   An `ENV` line in the Dockerfile is not enough, because a gate is passed only a
+   short, fixed list of the worker's variables.
+2. **In the worktree, git-ignored.** The worktree does reach the gate. Name the
+   path in the gate command here as well. The download is repeated for every new
+   worktree.
+3. **In a directory the target declares under `caches:`.** The sandbox mounts it
+   writable and sets the variable for you, so the gate command stays plain:
+
+```yaml
+version: 1
+runtime: bwrap
+gates:
+  test: npx playwright test
+caches:
+  - path: ~/.cache/ms-playwright
+    env: PLAYWRIGHT_BROWSERS_PATH
+```
+
+A declared cache has three limits. Its path must be under the home directory of
+the user the worker runs as. The directory must already exist there: when it does
+not, the gate still runs, without the cache, and only the worker's log says so.
+And inside the container it lasts only as long as the container, unless you mount
+it.
+
 The tag `X.Y.Z` is always equal to the CLI version; the startup handshake
 refuses to run a mismatched engine and prints both remedies — the exact
 `docker pull ghcr.io/bryantharpeorg/ergane:<cli>` command to run, and
