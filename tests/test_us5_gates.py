@@ -20,6 +20,7 @@ alone satisfies the judge (constitution VIII).
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import tempfile
@@ -524,11 +525,9 @@ def test_the_operators_git_config_is_not_mounted_to_supply_that_identity() -> No
 
 
 @pytest.mark.skipif(not BWRAP_PRESENT, reason="bwrap not installed")
-@pytest.mark.skipif(
-    not Path("/home/admin/.local/share/claude").is_dir(),
-    reason="agent runner not installed on this host",
-)
-def test_a_gate_can_launch_the_agent_runner_inside_the_boundary() -> None:
+def test_a_gate_can_launch_the_agent_runner_inside_the_boundary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A suite that exercises its own dispatch path launches the agent in a gate.
 
     This repository's boundary tests start the agent runner, and that inner
@@ -543,13 +542,23 @@ def test_a_gate_can_launch_the_agent_runner_inside_the_boundary() -> None:
     and as a bare mount error in three more. Reading the install directory is
     the whole assertion; whether the runner then runs is the agent boundary's
     business, not this one's.
+
+    The runner is planted, laid out as its installer does it, so that the test
+    runs on a host that has none.
     """
     root = Path(tempfile.mkdtemp(prefix="ergane-us5-runner-"))
     try:
+        prefix = root / "home" / ".local"
+        runner = prefix / "share" / "claude" / "versions" / "9.9.9"
+        runner.parent.mkdir(parents=True)
+        runner.write_text("#!/bin/sh\n", encoding="utf-8")
+        runner.chmod(0o755)
+        (prefix / "bin").mkdir()
+        (prefix / "bin" / "claude").symlink_to(runner)
+        monkeypatch.setenv("HOME", str(root / "home"))
+        monkeypatch.setenv("PATH", f"{prefix / 'bin'}:{os.environ['PATH']}")
         _, worktree = _build_nested_worktree_repo(
-            root,
-            "ls /home/admin/.local/share/claude/versions >/dev/null "
-            "&& echo runner-install-visible",
+            root, f"ls {runner} && echo runner-install-visible"
         )
 
         results = _results_by_name(run_gates(worktree, executor=BwrapGateExecutor()))
