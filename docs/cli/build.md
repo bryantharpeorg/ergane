@@ -12,6 +12,7 @@ ergane build ship                        <spec-dir> --target-repo PATH [dials] [
 ergane build start                       <graph> [dials]
 ergane build status                      <epic-id> [--json]
 ergane build attempts                    <epic-id>
+ergane build why                         <epic-id> [<node-id>]
 ergane build answer                      <epic-id> [<question-id> <text>]
 ergane build resolve                     <epic-id> [<escalation-id> <choice>]
 ergane build pause                       <epic-id>
@@ -117,6 +118,23 @@ If the verification store does not exist, the current command prints a human
 absence message, naming the path it looked at, even with `--json`. An existing
 empty store produces an empty JSON attempt list. Consumers must distinguish
 those cases; neither establishes a completed or fully observed attempt.
+
+### `ergane build why <epic-id> [<node-id>]`
+
+Read-only. Why a node failed, in one answer: each recorded attempt with its
+verdict, the failing gate and a bounded tail of its output, and the judge's
+feedback, latest first; then the transcript directory, the merge queue's outcomes
+and the terminal reason. Without a node id it answers for every node of the epic.
+
+It does not wait for the node to end. A node on its second attempt prints
+`now: RUNNING attempt 2` and then what failed the first. Attempt numbers restart
+with each dispatch, so rows an earlier one left are headed `earlier dispatch`.
+`no failure to explain` means the node passed or merged, or is still going with
+no failed attempt behind it.
+
+The attempts come from the verification store and outlive the workflow. The queue
+outcomes and the terminal reason come from the running epic, and are named as
+unavailable once it is gone.
 
 ### `ergane build salvage <graph | epic-id>`
 

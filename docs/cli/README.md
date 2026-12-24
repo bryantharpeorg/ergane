@@ -79,7 +79,8 @@ teardown at the end.
 | What defects are open? | `ergane findings list` |
 | What did an epic cost? | `ergane usage --by epic` |
 | Is my environment wired correctly? | `ergane env --sources`, `ergane install --verify` |
-| Why did a node fail its verification? | `ergane build attempts <epic-id>` |
+| Why did a node fail its verification? | `ergane build why <epic-id>` |
+| What was each of an epic's attempts verified on? | `ergane build attempts <epic-id>` |
 | An epic is gone and the work is not | `ergane build salvage <epic-id>` |
 
 ## Exit codes
@@ -106,7 +107,8 @@ JSON is the machine contract and the human view is rendered from the same data.
 Script against the JSON.
 
 **Read-only verbs say so.** `status`, `env`, `usage`, `findings list`,
-`escalations list`, `build salvage`, `build attempts`, `repo list`, and
+`escalations list`, `build salvage`, `build attempts`, `build why`,
+`repo list`, and
 `--check` on `init` and `uninstall` write nothing, signal nothing,
 and create nothing.
 

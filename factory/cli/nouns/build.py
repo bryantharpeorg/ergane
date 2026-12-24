@@ -1938,7 +1938,7 @@ def _judge_input_token(check: OutputCheck) -> str:
 
 
 def why_command(args: argparse.Namespace) -> int:
-    """Assemble the causal chain behind a dead node — one command, two sources.
+    """Assemble the causal chain behind a node's failure — one command, two sources.
 
     The evidence is spread across two places, and nothing joined them: the
     verification store holds the verdicts, the gate results and the judge's
@@ -2134,6 +2134,10 @@ def _why_ending_for_node(node: Mapping[str, Any]) -> list[str]:
     return lines
 
 
+#: The states a node does not leave, in the query document's own spelling.
+_ENDED_STATES = ("MERGED", "FAILED", "KILLED")
+
+
 def render_why(
     epic_id: str,
     node_id: str | None,
@@ -2152,11 +2156,12 @@ def render_why(
     printed without being opened, listed or tailed (127 plan trap 11).
 
     What counts as a failure worth explaining is the node's own state read off
-    the query answer — KILLED, FAILED, or a landing that did not end MERGED —
-    not whether a node argument was passed: US3-S3 names a passed node
-    explicitly and must still be told it has no failure to explain rather than
-    be shown an empty chain. A node the query knows nothing about (no rows yet,
-    a store half only) falls back to its verification record alone.
+    the query answer — KILLED, FAILED, a landing that did not end MERGED, or
+    any failed attempt while the node is still going — not whether a node
+    argument was passed: US3-S3 names a passed node explicitly and must still
+    be told it has no failure to explain rather than be shown an empty chain. A
+    node the query knows nothing about (no rows yet, a store half only) falls
+    back to its verification record alone.
     """
     factory_root = resolve_env_path(
         ERGANE_ROOT_ENV, FACTORY_ROOT_ENV, DEFAULT_FACTORY_ROOT_PATH
@@ -2200,8 +2205,20 @@ def render_why(
             lines.append(f"{id_of_node}: no failure to explain")
             continue
         lines.append(f"{id_of_node}:")
-        for result in reversed(results):
-            lines += _why_attempt_lines(result)
+        if node_status is not None and node_status.get("state") not in _ENDED_STATES:
+            # First, so that the failures below do not read as an ending.
+            lines.append(
+                f"  now: {node_status.get('state')} attempt {node_status.get('attempt')}"
+            )
+        groups = dispatch_groups(results)
+        # Attempt numbers restart with each dispatch. A node with an empty
+        # history has recorded nothing in this one, so every row is older.
+        recorded_here = node_status is None or node_status.get("history") != []
+        for number, group in enumerate(reversed(groups)):
+            if number > 0 or not recorded_here:
+                lines.append(f"  earlier dispatch {group.dispatch}")
+            for result in reversed(group.results):
+                lines += _why_attempt_lines(result)
         if results:
             latest = results[-1]
             transcript = transcript_dir(
@@ -2243,11 +2260,12 @@ def _is_failure_to_explain(
 ) -> bool:
     """Whether a node's chain has anything to explain (US3-S3).
 
-    A node the query holds is read by its own state: terminal-and-failed or a
-    landing that ended anywhere but MERGED is a failure; MERGED or still
-    running is not. A node the query knows nothing about falls back to its
-    verification record — a FAIL verdict is a failure wherever the execution
-    went afterwards.
+    A node the query holds is read by its own state first: terminal-and-failed
+    or a landing that ended anywhere but MERGED is a failure, and a node that
+    passed or merged has none, whatever its earlier attempts did. Any other node
+    is still going, and what it is doing now is usually a retry of something, so
+    it falls back to its verification record, as a node the query knows nothing
+    about does: a FAIL verdict is a failure to explain.
     """
     if status is not None:
         state = status.get("state")
@@ -2256,11 +2274,8 @@ def _is_failure_to_explain(
         landing_state = status.get("landing_state")
         if landing_state is not None and landing_state != "MERGED":
             return True
-        if state == "MERGED":
+        if state in ("MERGED", "PASSED"):
             return False
-        # Still running: nothing terminal yet, so nothing to explain — the
-        # operator asked why a node died, and this one has not.
-        return False
     return any(result.verdict.value == "FAIL" for result in results)
 
 
@@ -3263,14 +3278,14 @@ def add_parser(subparsers: Any) -> None:
 
     why = commands.add_parser(
         "why",
-        help="assemble the causal chain behind a node's death",
+        help="assemble the causal chain behind a node's failure, ended or not",
         description=(
-            "Read-only. For one node — or every terminal node of the epic — "
-            "print the last verdict, the failing gate with a bounded tail of "
+            "Read-only. For one node — or every node of the epic — "
+            "print each recorded verdict, the failing gate with a bounded tail of "
             "its output, the judge's feedback where one exists, the queue "
             "outcomes the landing recorded, the transcript directory of the "
             "latest attempt (composed, never read), and the terminal reason. "
-            "Joins the verification store with the live epic_status query; the "
+            "A node still going prints where it stands first. Joins the verification store with the live epic_status query; the "
             "ending is available only while the execution is."
         ),
     )
@@ -3279,8 +3294,7 @@ def add_parser(subparsers: Any) -> None:
         "node_id",
         nargs="?",
         help=(
-            "the node to explain; omit to report every terminal node of "
-            "the epic"
+            "the node to explain; omit to report every node of the epic"
         ),
     )
     why.set_defaults(run=why_command)
