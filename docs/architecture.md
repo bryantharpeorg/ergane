@@ -221,16 +221,27 @@ activities; it parses nothing itself.
 
 `workgraph.json` is never hand-authored. The epic's spec carries an additive
 `## Work Graph` section — a fenced YAML block declaring, per user story,
-`depends_on`, `implements`, and an optional `timeout`:
+`depends_on`, `implements`, and an optional `timeout`, `depends_on_merged` and
+`consumes`:
 
 ```yaml
 US1:
   depends_on: []
   implements: [FR-001, FR-002, FR-003, FR-004, FR-009]
+  consumes: {}
 US2:
-  depends_on: [US1]
+  depends_on: []
+  depends_on_merged: [US1]
   implements: [FR-005, FR-006, FR-007, FR-008]
+  consumes:
+    US1: ["app/store.py::open_store"]
 ```
+
+The two edges carry different things. A merge-edge (`depends_on_merged`) opens
+when the parent has *merged*, so the waiter's worktree holds the parent's code. A
+pass-edge (`depends_on`) opens when the parent is *verified*, and the waiter's
+worktree is cut from the landing branch as it stands then, without that code. Use
+the merge-edge for any story that imports or extends what its parent writes.
 
 Derivation is pure and cross-validated against the same criteria parser the verifier
 uses (§2): one node per story, id = lowercased story key, `requirement_keys` = the
@@ -241,16 +252,18 @@ templates under `.specify/templates/` are **not** forked — the convention is
 enforced by validation, which keeps the operator on the upstream upgrade path.
 
 A spec opts in to named consumed artifacts by declaring `consumes` on any story
-(or declaring `kind`); it then declares `consumes` on every story, using `{}` for
-none. Every edge must then be a merge-edge (`depends_on_merged`) naming the file,
-optionally with a `::` symbol, that the dependent consumes from its parent. A
-pass-edge is refused because it puts none of the parent's code in the dependent's
-base. `kind: contract` marks a story whose interfaces, types and stubs others
-build against; it must have consumers, and they consume only by symbol. A contract
-story's files are frozen for every story that waits on its merge; a change to one
-is asked under `## OPERATOR QUESTION`. D-086 records this rule. Opt in only specs
-none of whose stories have landed: adding these declaration keys changes a story's
-fingerprint and reopens its landed stories under `--delta`.
+(or declaring `kind`); it then declares `consumes` on every story, using `{}`
+for none. Every edge must then be a merge-edge (`depends_on_merged`) naming the
+file, optionally with a `::` symbol, that the dependent consumes from its
+parent. A pass-edge is refused because it puts none of the parent's code in the
+dependent's base. In a spec that does not opt in a pass-edge still compiles, and
+`ergane spec validate` advises on each one whose parent may not have merged.
+`kind: contract` marks a story whose interfaces, types and stubs others build
+against; it must have consumers, and they consume only by symbol. A contract
+story's files are frozen for every story that waits on its merge; a change to
+one is asked under `## OPERATOR QUESTION`. D-086 records this rule. Opt in only
+specs none of whose stories have landed: adding these declaration keys changes a
+story's fingerprint and reopens its landed stories under `--delta`.
 
 Derivation reads a second authored document when one is there: `tasks.md`
 (069-US2). Two stories the spec declares independent whose *task slices* name a

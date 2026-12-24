@@ -302,7 +302,7 @@ def test_prompt_assembly_is_reported_skipped_when_there_is_no_graph_to_check(
     spec_dir = _copy_trio(WELL_FORMED, tmp_path / "904-broken-graph")
     spec_text = (spec_dir / "spec.md").read_text(encoding="utf-8")
     (spec_dir / "spec.md").write_text(
-        spec_text.replace("US2:\n  depends_on: [US1]", "US2:\n  depends_on: [US9]"),
+        spec_text.replace("depends_on_merged: [US1]", "depends_on_merged: [US9]"),
         encoding="utf-8",
     )
 

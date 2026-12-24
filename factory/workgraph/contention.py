@@ -378,6 +378,39 @@ def apply_contention_edges(
     return replace(graph, nodes=nodes, inferred_edges=edges), refusals
 
 
+def pass_edge_messages(graph: WorkGraph) -> list[str]:
+    """One line per `depends_on` edge whose parent may not have landed.
+
+    A pass-edge opens when the parent is *verified*, and the waiter's worktree is
+    cut from the landing branch as it stands then. That is right for sequencing
+    and wrong for a story that builds on the parent's code, and nothing in the
+    graph says which one the author meant. D-086 refuses the edge only in a spec
+    that names what its edges carry, so elsewhere this can only be said.
+
+    Silent where the parent has merged anyway: some story the waiter waits on,
+    directly or further up, waits for that parent's merge.
+    """
+    keys = {node.id: node.story_key for node in graph.nodes}
+    adjacency = {
+        node.id: [*node.depends_on, *node.depends_on_merged] for node in graph.nodes
+    }
+    merged_edges = {node.id: set(node.depends_on_merged) for node in graph.nodes}
+    messages: list[str] = []
+    for node in graph.nodes:
+        for parent in node.depends_on:
+            if _merge_ordered(adjacency, merged_edges, node.id, parent):
+                continue
+            waiter, needed = node.story_key, keys.get(parent, parent)
+            messages.append(
+                f"{waiter} waits on {needed} with a pass-edge (`depends_on`): "
+                f"{waiter}'s worktree is cut from the landing branch once {needed} "
+                f"is verified, so it will not contain {needed}'s code unless "
+                f"{needed} has already merged. If {waiter} imports or extends "
+                f"anything {needed} writes, use `depends_on_merged`"
+            )
+    return messages
+
+
 def _declared_between(
     earlier: WorkNode, later: WorkNode, waived: Mapping[str, Sequence[str]]
 ) -> bool:

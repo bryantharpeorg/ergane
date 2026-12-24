@@ -31,7 +31,11 @@ from __future__ import annotations
 from pathlib import Path
 
 from factory.workgraph.cli import SPEC_NAME
-from factory.workgraph.contention import contention_messages, declared_contention
+from factory.workgraph.contention import (
+    contention_messages,
+    declared_contention,
+    pass_edge_messages,
+)
 from factory.workgraph.derive import DerivationError, contention_advice, derive_workgraph
 from factory.workgraph.models import WorkGraph
 from factory.workgraph.shape import graph_shape
@@ -128,6 +132,13 @@ def validate_spec(
     if graph is not None:
         _check_workgraph(graph, findings)
         _check_personas(graph, findings)
+        # An opted-in spec never gets here with a pass-edge: derivation refused
+        # it (D-086). In any other spec the edge is legal, and it may still be
+        # the wrong one, so it is said and never refused.
+        findings.extend(
+            _ValidateFinding("workgraph", message, severity="advisory")
+            for message in pass_edge_messages(graph)
+        )
     else:
         # Derivation failed, but the spec still declares stories and the
         # registry check is meaningful: a missing persona is a dispatch-time
