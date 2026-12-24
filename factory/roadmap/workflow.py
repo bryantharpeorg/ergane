@@ -430,9 +430,9 @@ class RoadmapCarryOver:
     #: this chain, and not in `landed`, because whether their stories landed is
     #: still the landing branch's to answer.
     ended: tuple[str, ...] = ()
-    #: The run id this chain counts its failures under (`RoadmapWorkflow`'s
-    #: `_failure_run_id`). Empty makes the new run count under its own.
-    failure_run_id: str = ""
+    #: The chain this run belongs to when it reports failures
+    #: (`RoadmapWorkflow`'s `_failure_chain_id`). Empty starts a chain of its own.
+    failure_chain_id: str = ""
 
     @classmethod
     def from_state(
@@ -693,10 +693,10 @@ class RoadmapWorkflow:
         #: Specs whose child ended with no result to read. A set, held as a dict
         #: for its order. See `RoadmapCarryOver.ended`.
         self._ended: dict[str, None] = {}
-        #: The run id failures are counted under: the first run of a chain that
+        #: The chain failures are recorded with: the first run of a chain that
         #: continued because its epics concluded. That chain is one piece of
         #: work, so the run after a failed epic is not a recovery from it.
-        self._failure_run_id = ""
+        self._failure_chain_id = ""
         #: Specs parked this run, keyed by spec_dir. A parked spec does not
         #: re-dispatch — one bad spec must not stall the line, and the line does
         #: not retry it forever (FR-006, plan § Edge Cases). Written by `_park`
@@ -1007,8 +1007,8 @@ class RoadmapWorkflow:
 
     async def _run_inner(self, request: RoadmapInput) -> RoadmapStatus:
         """The scheduler body, separated from the failure boundary (FR-009)."""
-        carried = request.carry_over.failure_run_id if request.carry_over else ""
-        self._failure_run_id = carried or workflow.info().run_id
+        carried = request.carry_over.failure_chain_id if request.carry_over else ""
+        self._failure_chain_id = carried or workflow.info().run_id
         replay_early_signals = workflow.patched(
             "roadmap-early-signals-survive-carry-over"
         )
@@ -1289,7 +1289,7 @@ class RoadmapWorkflow:
             carry,
             previous_status=self.roadmap_status(),
             ended=tuple(sorted(self._ended)),
-            failure_run_id=self._failure_run_id if same_work else "",
+            failure_chain_id=self._failure_chain_id if same_work else "",
         )
         return await workflow.continue_as_new(
             RoadmapInput(
@@ -1396,8 +1396,8 @@ class RoadmapWorkflow:
         before the send is attempted (FR-010): a notifier that is down loses the
         message, not the fact. Repetition is throttled so one message carries the
         count instead of one message per failure (FR-009, acceptance 2). The count
-        is per cause and per chain of runs (`_failure_run_id`), and a cause the
-        chain has already recorded comes back as 0, which pages nobody.
+        is per cause, and a cause this run has already recorded comes back as 0,
+        which pages nobody.
 
         The page is a notice, not an escalation: no inline keyboard, no offered
         choice, no response deadline, and no pending escalation row (US2).
@@ -1410,7 +1410,7 @@ class RoadmapWorkflow:
                 db_path=None,
                 roadmap_id=roadmap_id,
                 failure_text=failure_text,
-                run_id=self._failure_run_id,
+                chain_id=self._failure_chain_id,
             ),
             **_FAST,
         )
@@ -1446,7 +1446,7 @@ class RoadmapWorkflow:
             ResetRoadmapFailuresInput(
                 db_path=None,
                 roadmap_id=roadmap_id,
-                run_id=self._failure_run_id,
+                chain_id=self._failure_chain_id,
             ),
             **_FAST,
         )

@@ -1027,7 +1027,8 @@ def _epic_lines(floor: FloorStatus) -> list[str]:
         if epic.only_holds_a_slot:
             lines.append(
                 f"  its spec has landed and no story here is still being worked: if it "
-                f"does not end by itself, `ergane build kill {epic.epic_id}` frees its slot"
+                f"does not end by itself, `ergane build kill {epic.epic_id}` frees its "
+                "slot; mark the spec `landed` first, or specs that depend on it may wait"
             )
     return lines
 

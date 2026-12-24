@@ -201,7 +201,7 @@ def test_roadmap_carry_over_reconstructs_from_a_payload_without_a_snapshot() -> 
     assert reconstructed.previous_status is None
 
 
-@pytest.mark.parametrize("name", ["ended", "failure_run_id"])
+@pytest.mark.parametrize("name", ["ended", "failure_chain_id"])
 def test_roadmap_carry_over_reconstructs_from_a_payload_that_predates_a_field(
     name: str,
 ) -> None:

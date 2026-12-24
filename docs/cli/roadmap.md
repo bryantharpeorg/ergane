@@ -117,9 +117,10 @@ Read the corpus again now, and fill any free slot with what it finds.
 
 A roadmap with an epic running reads the corpus when that epic ends. A spec you
 make ready in the meantime waits for it, even with a slot free, until you say
-`rescan`. `promote`, `unpark` and `resume` need no `rescan` after them: each asks
-for the same pass itself. With every slot taken there is nothing to fill and the
-signal costs nothing.
+`rescan`. While an epic is running, `promote`, `unpark` and `resume` need no
+`rescan` after them: each asks for the same pass itself. An idle roadmap started
+with `--idle-rescan-s` does need one, or the change waits for the interval. With
+every slot taken there is nothing to fill and the signal costs nothing.
 
 With no run open there is nothing to wake. A scheduled roadmap reads the corpus
 at the start of its next run, and the verb says so and exits 0.
@@ -135,7 +136,10 @@ still read from the landing branch: if its stories are all there, the specs that
 depend on it go ahead, and if not they stay blocked. The roadmap remembers the
 ended epic for as long as the run and the runs that continue it. The next run a
 schedule starts begins without that memory, so a spec that is still `ready` will
-be dispatched again; change its state first if that is not what you want. An
+be dispatched again; change its state first if that is not what you want.
+`ergane build kill` is different: a killed epic reports its spec as not landed,
+and the specs that depend on it wait. If the spec has landed, mark it `landed`
+before you kill its epic. An
 epic that fails the same way at every tick is reported at the first, third and
 ninth, and so on.
 
