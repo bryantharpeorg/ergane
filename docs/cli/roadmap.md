@@ -67,6 +67,11 @@ answers, with the last thing it knew, so everything below that line is history.
 A schedule starts a fresh run at its next tick; a roadmap started by hand has to
 be started again.
 
+**`no free slot: held by epic-042-…`** means a spec was ready to dispatch and
+open epics had taken every slot. They may be epics this roadmap did not start,
+which `running` does not list. If one of them has outlived its spec,
+[`ergane status`](status.md) says so and names the command that ends it.
+
 `--json` prints the query result verbatim, which does not say whether the run is
 still open. `ergane status --json` does, as `roadmap.last_run_closed`.
 

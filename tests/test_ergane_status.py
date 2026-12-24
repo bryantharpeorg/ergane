@@ -819,6 +819,35 @@ def test_the_roadmap_section_says_when_the_run_it_quotes_is_dead(
         assert document["roadmap"]["last_run_closed"] == status_name
 
 
+def test_the_roadmap_section_names_the_epics_holding_every_slot(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    specs_root: Path,
+    evidence_store: Path,
+) -> None:
+    document = {**roadmap_document(), "running": [], "held_by": ["epic-042-old"]}
+    fake_temporal(workflows={"roadmap-specs": FakeWorkflow(document)})
+
+    human = invoke("status", str(specs_root))
+    payload = json.loads(invoke("status", str(specs_root), "--json").stdout)
+
+    assert "  no free slot: held by epic-042-old\n" in section(human.stdout, "roadmap")
+    assert payload["roadmap"]["held_by"] == ["epic-042-old"]
+
+
+def test_the_roadmap_section_says_nothing_of_slots_when_none_is_wanted(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    specs_root: Path,
+    evidence_store: Path,
+) -> None:
+    """`roadmap_document` has no such key, as a run from an older worker has not."""
+    bare_floor(fake_temporal)
+
+    result = invoke("status", str(specs_root))
+
+    assert result.code == 0, result.stderr
+    assert "no free slot" not in result.stdout
+
+
 def test_an_empty_floor_says_what_it_looked_for(
     fake_temporal: Callable[..., FakeTemporalClient],
     specs_root: Path,
@@ -1221,6 +1250,73 @@ def test_a_dependency_whose_stories_landed_is_not_a_blocker(
     assert result.code == 0, result.stderr
     assert re.search(rf"{BLOCKED_SPEC}\s+ready\s+dispatchable", queue)
     assert "blocked by" not in queue
+
+
+#: The epic of the report: three stories merged, one given up on, and the epic
+#: paused over it — while that story's work landed some other way.
+SETTLED_NODES = {"us1": ("MERGED", 1), "us2": ("FAILED", 4)}
+
+
+@pytest.mark.parametrize(
+    ("nodes", "state", "amended", "expected"),
+    [
+        (SETTLED_NODES, "ready", False, True),
+        (SETTLED_NODES, "landed", False, True),
+        # A story is still being worked, so ending the epic would lose it.
+        ({**SETTLED_NODES, "us3": ("RUNNING", 1)}, "landed", False, False),
+        # The epic is rebuilding a spec that was changed after it landed.
+        (SETTLED_NODES, "ready", True, False),
+        (SETTLED_NODES, "landed", True, False),
+    ],
+)
+def test_an_epic_that_outlived_its_spec_is_named_as_holding_a_slot(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    tmp_path: Path,
+    evidence_store: Path,
+    nodes: dict[str, tuple[str, int]],
+    state: str,
+    amended: bool,
+    expected: bool,
+) -> None:
+    repo = _repo_with_corpus(tmp_path, land=True)
+    text = spec_text("Dependency", state=state)
+    if amended:
+        text = text.replace("the thing is true", "a different thing is true")
+    plant(repo / "specs", RUNNING_SPEC, text)
+    fake_temporal(
+        workflows={
+            f"epic-{RUNNING_SPEC}": FakeWorkflow(
+                epic_document(nodes, epic_state="PAUSED")
+            )
+        }
+    )
+
+    human = section(invoke("status", str(repo / "specs")).stdout, "epics")
+    payload = json.loads(invoke("status", str(repo / "specs"), "--json").stdout)
+
+    assert (f"ergane build kill {RUNNING_SPEC}" in human) is expected
+    assert payload["epics"][0]["only_holds_a_slot"] is expected
+
+
+def test_an_epic_whose_spec_has_not_landed_is_never_called_finished(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    tmp_path: Path,
+    evidence_store: Path,
+) -> None:
+    """Every node is done and the spec is not: that is work to look at, not to end."""
+    repo = _repo_with_corpus(tmp_path, land=False)
+    fake_temporal(
+        workflows={
+            f"epic-{RUNNING_SPEC}": FakeWorkflow(
+                epic_document(SETTLED_NODES, epic_state="PAUSED")
+            )
+        }
+    )
+
+    result = invoke("status", str(repo / "specs"))
+
+    assert result.code == 0, result.stderr
+    assert "ergane build kill" not in result.stdout
 
 
 def test_control_the_same_dependency_with_no_landings_still_blocks(

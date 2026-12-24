@@ -150,6 +150,16 @@ def test_roadmap_status_reconstructs_from_a_payload_that_predates_either_bound()
     assert reconstructed.max_concurrent_nodes == 1
 
 
+def test_roadmap_status_reconstructs_from_a_payload_that_predates_the_holders() -> None:
+    """An older run says nothing of who holds the slots, which reads as nobody."""
+    older = payload_missing(
+        RoadmapStatus(specs=[], running=[], parked=[], held_by=["epic-042-old"]),
+        "held_by",
+    )
+
+    assert decode_as(older, RoadmapStatus).held_by == []
+
+
 def test_the_zero_state_query_reports_the_bounds_in_force() -> None:
     """The construction site that raised the message the operator actually saw.
 

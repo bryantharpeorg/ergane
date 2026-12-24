@@ -69,7 +69,8 @@ HEALTHY_JSON = '''{
   "parked": [],
   "max_concurrent_epics": 1,
   "max_concurrent_nodes": 1,
-  "paused": false
+  "paused": false,
+  "held_by": []
 }
 '''
 WEDGED_STDERR = (

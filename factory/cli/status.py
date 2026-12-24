@@ -65,7 +65,7 @@ import asyncio
 import json
 import sqlite3
 import subprocess
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
@@ -94,6 +94,7 @@ from factory.roadmap.models import (
     SPEC_NAME,
     LandedKind,
     LandedStatus,
+    Readiness,
     Roadmap,
     RoadmapError,
     SpecState,
@@ -182,6 +183,10 @@ class RoadmapDisposition:
     looked_for: list[str]
     dispatch_paused: bool | None = None
     running: list[str] = field(default_factory=list)
+    #: The open epics that left no slot free for a waiting spec, as the run
+    #: named them. Empty when nothing was waiting, and for a run whose answer
+    #: predates the field.
+    held_by: list[str] = field(default_factory=list)
     #: Each refused spec, in the order the roadmap reported it. The fields are
     #: the roadmap's own; the count is a rendering concern, not the payload.
     parked: list[ParkedFinding] | None = None
@@ -223,6 +228,9 @@ class EpicView:
     #: closed is dropped instead; this field is only ever set for one that is
     #: open, listed, and unwilling to describe itself.
     refusal: str | None = None
+    #: Its spec has landed and no story in it is still being worked, so what is
+    #: left of this epic is the slot it occupies (see `_only_holds_a_slot`).
+    only_holds_a_slot: bool = False
 
 
 @dataclass(frozen=True)
@@ -326,7 +334,13 @@ async def collect_floor(specs_root: Path) -> FloorStatus:
     else:
         try:
             disposition = await _disposition(client, specs_root)
-            epics = await _running_epics(client)
+            epics = [
+                replace(
+                    epic,
+                    only_holds_a_slot=_only_holds_a_slot(epic, readiness, specs_root),
+                )
+                for epic in await _running_epics(client)
+            ]
         except TRANSPORT_FAILED as error:
             notes.append(
                 f"Temporal answered, but not the reads this needs ({error}); "
@@ -546,31 +560,71 @@ def _drifted_landed_resolver(
                 )
             except Exception:
                 facts_by_spec[spec_dir] = {}
-
-        declared = _declared_story_keys(specs_root / spec_dir / SPEC_NAME)
-        if not declared:
-            return False
-
-        for story_key in declared:
-            fact = facts_by_spec[spec_dir].get(story_key)
-            if fact is None:
-                continue
-            try:
-                pinned = fingerprint(repo, fact.commit, spec_dir, story_key)
-            except Exception:
-                continue
-            try:
-                spec_text = (specs_root / spec_dir / SPEC_NAME).read_text(
-                    encoding="utf-8"
-                )
-            except OSError:
-                continue
-            current = fingerprint_for(spec_text, story_key)
-            if pinned.digest is not None and current.digest != pinned.digest:
-                return True
-        return False
+        return _changed_since_landing(
+            repo, specs_root, spec_dir, facts_by_spec[spec_dir]
+        )
 
     return resolve
+
+
+def _changed_since_landing(
+    repo: Path, specs_root: Path, spec_dir: str, facts: Mapping[str, LandedFact]
+) -> bool:
+    """Whether any landed story of this spec reads differently than it landed."""
+    declared = _declared_story_keys(specs_root / spec_dir / SPEC_NAME)
+    if not declared:
+        return False
+
+    for story_key in declared:
+        fact = facts.get(story_key)
+        if fact is None:
+            continue
+        try:
+            pinned = fingerprint(repo, fact.commit, spec_dir, story_key)
+        except Exception:
+            continue
+        try:
+            spec_text = (specs_root / spec_dir / SPEC_NAME).read_text(
+                encoding="utf-8"
+            )
+        except OSError:
+            continue
+        current = fingerprint_for(spec_text, story_key)
+        if pinned.digest is not None and current.digest != pinned.digest:
+            return True
+    return False
+
+
+def _only_holds_a_slot(epic: EpicView, readiness: Readiness, specs_root: Path) -> bool:
+    """Whether this open epic has nothing left to do but occupy a slot.
+
+    The answer sits beside `ergane build kill`, so all of it has to hold: no
+    story is still being worked, the spec has landed — by its own attestation or
+    by its landing commits — and it has not changed since, because an epic that
+    is rebuilding an amended spec has every story landed too. The node check
+    comes first; it settles nearly every epic without a git read.
+    """
+    if not epic.nodes or any(
+        str(node.get("state")) not in _TERMINAL_NODE_STATES
+        for node in epic.nodes.values()
+    ):
+        return False
+    spec = next(
+        (spec for spec in readiness.specs if spec.spec_dir == epic.epic_id), None
+    )
+    if spec is None or not (spec.state is SpecState.LANDED or spec.observed_landed):
+        return False
+    repo = _repo_holding(specs_root)
+    if repo is None:
+        return False
+    try:
+        facts = landed_facts(
+            repo, epic.epic_id, default_branch=landing_branch(repo), fetch=False
+        )
+    except Exception:
+        # Nothing says whether it changed, and what this suggests is not undone.
+        return False
+    return not _changed_since_landing(repo, specs_root, epic.epic_id, facts)
 
 
 def _observed_landing(
@@ -678,6 +732,7 @@ async def _disposition(client: Any, specs_root: Path) -> RoadmapDisposition:
         looked_for=list(location.looked_for),
         dispatch_paused=None if document is None else bool(document.get("paused")),
         running=[] if document is None else list(document.get("running") or []),
+        held_by=[] if document is None else list(document.get("held_by") or []),
         parked=None
         if document is None
         else [
@@ -887,6 +942,14 @@ def _section(header: str, body: Iterable[str]) -> list[str]:
     return [header, *(f"  {line}" for line in body), ""]
 
 
+def held_slots_lines(held_by: Sequence[str]) -> list[str]:
+    """Why nothing was dispatched, when the reason is that no slot was free.
+
+    One sentence for both verbs, and no line at all when no spec was waiting.
+    """
+    return [f"no free slot: held by {', '.join(held_by)}"] if held_by else []
+
+
 def _roadmap_lines(floor: FloorStatus) -> list[str]:
     if floor.roadmap is None:
         return ["unavailable (see note)"]
@@ -916,6 +979,7 @@ def _roadmap_lines(floor: FloorStatus) -> list[str]:
             lines.append(f"last run: closed {disposition.last_run_closed}")
         lines.append(f"dispatch: {'paused' if disposition.dispatch_paused else 'running'}")
         lines.append(f"running: {', '.join(disposition.running) or '-'}")
+        lines.extend(held_slots_lines(disposition.held_by))
         lines.append(f"parked: {len(disposition.parked or [])}")
         for finding in disposition.parked or []:
             lines.append(f"  {finding.spec_dir} — check: {finding.check}")
@@ -946,6 +1010,11 @@ def _epic_lines(floor: FloorStatus) -> list[str]:
         lines.extend(
             render_status(epic.epic_id, document, epic.execution_status).splitlines()
         )
+        if epic.only_holds_a_slot:
+            lines.append(
+                f"  its spec has landed and no story here is still being worked: if it "
+                f"does not end by itself, `ergane build kill {epic.epic_id}` frees its slot"
+            )
     return lines
 
 

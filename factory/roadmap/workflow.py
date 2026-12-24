@@ -525,6 +525,11 @@ class RoadmapStatus:
     max_concurrent_epics: int = 1
     max_concurrent_nodes: int = 1
     paused: bool = False
+    #: The open epics that left no slot free, when a dispatchable spec was
+    #: waiting for one at the last pass; empty otherwise. An epic the roadmap did
+    #: not start is in none of the fields above, and one that outlived its spec
+    #: can hold the only slot for days while everything else here reads idle.
+    held_by: list[str] = field(default_factory=list)
 
 
 #: Reads and small writes: a corpus parse, a spec read, a derivation, the
@@ -680,6 +685,9 @@ class RoadmapWorkflow:
         #: free slot beside a running child is worth another pass. Separate from
         #: `_rescan_requested`, which the idle wait consumes at quiescence.
         self._refill_requested = False
+        #: The epics that kept the last pass from dispatching anything (see
+        #: `RoadmapStatus.held_by`). Read by the query, never by the scheduler.
+        self._held_by: list[str] = []
         #: The last complete status, restored from the carry-over at CAN and
         #: spent by the first fresh corpus read. It is never a scheduling input.
         self._previous_status: RoadmapStatus | None = None
@@ -798,6 +806,7 @@ class RoadmapWorkflow:
                     max_concurrent_epics=self._max_concurrent_epics,
                     max_concurrent_nodes=self._max_concurrent_nodes,
                     paused=self._paused,
+                    held_by=list(self._held_by),
                 )
             # With no prior complete reading, the same bounds are the only
             # facts known. Leaning on record defaults instead would report one
@@ -809,6 +818,7 @@ class RoadmapWorkflow:
                 max_concurrent_epics=self._max_concurrent_epics,
                 max_concurrent_nodes=self._max_concurrent_nodes,
                 paused=self._paused,
+                held_by=list(self._held_by),
             )
         # The query is read-only and runs without a request in scope, so it
         # cannot execute activities. It reports the landed and drift answers
@@ -871,6 +881,7 @@ class RoadmapWorkflow:
             max_concurrent_epics=self._max_concurrent_epics,
             max_concurrent_nodes=self._max_concurrent_nodes,
             paused=self._paused,
+            held_by=list(self._held_by),
         )
 
     # --- the main loop ---------------------------------------------------------
@@ -1028,11 +1039,14 @@ class RoadmapWorkflow:
             # poll (FR-004). A paused roadmap reads capacity but dispatches
             # nothing: the in-flight child finishes, then dispatch parks.
             free = 0
+            self._held_by = []
             if dispatchable and not self._paused:
                 open_result = await workflow.execute_activity(
                     count_open_epics, CountOpenInput(), **_FAST
                 )
                 free = request.max_concurrent_epics - len(open_result.open_ids)
+                if free <= 0:
+                    self._held_by = list(open_result.open_ids)
                 if workflow.patched(_REFILL_PATCH):
                     # Dispatch in declaration order until the free slots are
                     # used. Only a started child uses one: a spec that parks
@@ -1135,7 +1149,7 @@ class RoadmapWorkflow:
             # the bound held the rest), loop to reach it; if capacity is zero
             # we cannot make progress this run (every slot is held by an epic
             # the roadmap cannot observe completing), so we stop rather than
-            # spin. Otherwise nothing is dispatchable and nothing is in flight.
+            # spin, and `held_by` names those epics in the answer. Otherwise nothing is dispatchable and nothing is in flight.
             if free > 0 and any(
                 entry.spec_dir not in self._parked
                 and entry.spec_dir not in self._landed

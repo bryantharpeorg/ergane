@@ -47,7 +47,7 @@ from factory.cli.promotion import (
     add_promotion_persona_flag,
     checked_promotion_persona,
 )
-from factory.cli.status import QUERY_REFUSED, closed_run_status
+from factory.cli.status import QUERY_REFUSED, closed_run_status, held_slots_lines
 from factory.controlplane.resolve import resolve_temporal_target
 from factory.roadmap.discovery import (
     RoadmapLocation,
@@ -579,6 +579,7 @@ def _render_status(status: RoadmapStatus) -> str:
         f"concurrency: {status.max_concurrent_epics} epic(s), "
         f"{status.max_concurrent_nodes} node(s)",
         f"running: {', '.join(status.running) or '-'}",
+        *held_slots_lines(status.held_by),
         f"parked: {len(status.parked)}",
     ]
     for finding in status.parked:
