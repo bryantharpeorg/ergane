@@ -534,10 +534,11 @@ class LLMProbe:
                 persona_by_alias={},
                 results=(),
                 detail=(
-                    f"llm.mode is `direct`: attempts call {direct.base_url} with the "
-                    f"credential in {direct.api_key_env}, so there is no gateway to "
-                    f"verify — key management, model constraints and spend "
-                    f"attribution are unavailable in this mode; no request was sent"
+                    f"llm.mode is `direct`, so there is no gateway to verify — key "
+                    f"management, model constraints and spend attribution are "
+                    f"unavailable in this mode; the config declares "
+                    f"{direct.base_url} and the credential in {direct.api_key_env}, "
+                    f"and nothing about them was checked: no request was sent"
                 ),
             )
 

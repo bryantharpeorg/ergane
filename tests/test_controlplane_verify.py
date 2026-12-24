@@ -2157,6 +2157,9 @@ async def test_direct_mode_reports_a_named_finding_and_sends_nothing(
     assert "http://provider.test/v1" in llm.detail
     assert "key" in llm.detail and "spend" in llm.detail
     assert "no request was sent" in llm.detail
+    # Dispatch takes its address elsewhere, so this report may say what the
+    # config declares and not where an attempt will go.
+    assert "attempt" not in llm.detail
     assert "AssertionError" not in llm.detail
     assert "probe failed unexpectedly" not in llm.detail
     assert "sk-direct-not-for-reports" not in llm.detail
