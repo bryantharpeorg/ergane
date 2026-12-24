@@ -30,7 +30,8 @@ already in workflow state.
    check, and judge run after you stop; your own assessment of success carries no
    weight (FR-012). Do not weaken tests to pass gates. Call something measured
    only if this attempt ran it, with the command and its output committed beside
-   the claim; a command the sandbox lacks is recorded as not run.
+   the claim; a command the sandbox lacks is recorded as not run. Host names, user
+   names, home paths and private addresses come out of pasted output first.
 4. **What does not survive to gate time** (always, 101 FR-003) — the gate
    boundary's `HOME` is a fresh tmpfs distinct from the attempt's and only the
    worktree persists, with the runnable two-step remedy: install under the

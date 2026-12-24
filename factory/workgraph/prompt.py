@@ -241,7 +241,11 @@ Only call something measured if you ran it in this attempt, and commit the
 command and the output that shows it with the claim. Your sandbox does not have
 every command this story may mention. If one is missing, write
 "not run: <command> is not available here" where the claim would go, and do not
-copy expected output from the plan as if you had seen it."""
+copy expected output from the plan as if you had seen it.
+
+Before you commit pasted output, replace host names, user names, home paths and
+private network addresses in it with placeholders such as `<host>`, and leave the
+rest as it was printed."""
 
 #: 101 FR-001/FR-002/FR-003: what the gate boundary does not carry across, and
 #: the two lines that make a toolchain dependency survive it.

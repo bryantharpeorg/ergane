@@ -888,6 +888,25 @@ def test_outer_loop_and_gate_boundary_keep_their_bytes(assemble) -> None:
     assert section_of(prompt, BOUNDARY)[:-1] == _GATE_BOUNDARY
 
 
+@pytest.mark.parametrize("assemble", TRIOS.values(), ids=list(TRIOS))
+def test_pasted_output_is_stripped_of_the_hosts_details_before_it_is_committed(
+    assemble,
+) -> None:
+    """The prompt asks for pasted output, so it must also say what to take out.
+
+    Evidence carried the operator's host names and home paths into the tree
+    because nothing said not to. The rule sits beside the sentence that asks.
+    """
+    outer = _collapsed(assemble(), OUTER)
+
+    asks = outer.index("commit the command and the output that shows it")
+    assert (
+        "Before you commit pasted output, replace host names, user names, home "
+        "paths and private network addresses in it with placeholders"
+    ) in outer[asks:]
+    assert "leave the rest as it was printed" in outer[asks:]
+
+
 # The two sections, written out a second time on purpose, so an edit to either
 # is a decision and never a side effect. D-090 left both alone. The 2026-12-23
 # bug bash changed them.
@@ -911,7 +930,11 @@ Only call something measured if you ran it in this attempt, and commit the
 command and the output that shows it with the claim. Your sandbox does not have
 every command this story may mention. If one is missing, write
 "not run: <command> is not available here" where the claim would go, and do not
-copy expected output from the plan as if you had seen it."""
+copy expected output from the plan as if you had seen it.
+
+Before you commit pasted output, replace host names, user names, home paths and
+private network addresses in it with placeholders such as `<host>`, and leave the
+rest as it was printed."""
 
 _GATE_BOUNDARY = """## What does not survive to gate time
 
