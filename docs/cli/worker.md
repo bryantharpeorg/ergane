@@ -28,11 +28,14 @@ secret is written into a file systemd will happily print.
 
 Uninstall removes exactly what install wrote.
 
-The probe timer watches the worker version the last deploy made current, the
-bridge and Temporal. A host that has never deployed a version is watched through
-the `ergane-worker.service` unit `install` wrote. An older version whose unit
-has failed is named in the probe's line without making it degraded or sending a
-message, because an epic still pinned to that version has no worker.
+The probe timer watches the bridge, Temporal, and the worker version Temporal
+sends new work to. If Temporal cannot say, that is the version the last deploy
+made current. A Temporal that runs elsewhere is only dialled, because this host
+has no unit for it. A host with no deployed version is asked about the retired
+`ergane-worker.service`, which a new install does not have, so it reads as
+degraded until its first `ergane worker deploy`. Another version whose unit has
+failed is named in the probe's line without making it degraded or sending a
+message, because any epic pinned to that version has no worker.
 
 The slice matters more than it looks: bounding memory and tasks, and taking the
 whole process tree down together, is what stops a runaway agent or an orphaned

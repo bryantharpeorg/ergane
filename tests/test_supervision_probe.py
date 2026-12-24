@@ -20,6 +20,7 @@ Written before the module existed, and failing at collection:
 from __future__ import annotations
 
 import ast
+import dataclasses
 from pathlib import Path
 from typing import Any, Callable, Iterator, Sequence
 
@@ -34,6 +35,7 @@ from factory.notify.adapter import (
     unregister_adapter,
 )
 from factory.supervision.alert import AlertOutcome, StackAlert
+from factory.supervision.deploy import SweepReport
 from factory.supervision.probe import (
     DEGRADED,
     HEALTHY,
@@ -42,6 +44,8 @@ from factory.supervision.probe import (
     ProbeConfig,
     ProbeState,
     ProcessRow,
+    Verdict,
+    assess,
     main,
     orphaned_test_servers,
     parse_process_table,
@@ -873,6 +877,62 @@ def test_a_host_that_never_deployed_still_watches_the_unit_it_has(
 
     assert main() == 1
     assert f"{LEGACY_WORKER_UNIT} not active" in capsys.readouterr().out
+
+
+def test_after_a_rollback_by_hand_the_serving_version_is_the_one_watched() -> None:
+    """The server went back to the older build, and the link still names the newer."""
+    config = ProbeConfig(
+        units=(worker_instance("newer"), BRIDGE_UNIT),
+        superseded=(worker_instance("older"), worker_instance("oldest")),
+    )
+
+    def verdict(*active: str, serving: str | None, failed: Sequence[str] = ()) -> Verdict:
+        machine = host(active=(*active, BRIDGE_UNIT), failed=failed)
+        return assess(
+            config, dataclasses.replace(machine, sweep=lambda: SweepReport(serving=serving))
+        )
+
+    outage = verdict(
+        worker_instance("newer"), serving="older", failed=(worker_instance("older"),)
+    )
+    assert outage.status == DEGRADED
+    assert outage.problems == (f"{worker_instance('older')} not active",)
+
+    stopped = verdict(
+        worker_instance("older"), serving="older", failed=(worker_instance("newer"),)
+    )
+    assert stopped.status == HEALTHY
+    assert f"{worker_instance('newer')} failed" in stopped.detail
+
+    # Another host's worker says nothing about this one's.
+    elsewhere = verdict(worker_instance("older"), serving="on-another-host")
+    assert elsewhere.problems == (f"{worker_instance('newer')} not active",)
+
+
+@pytest.mark.parametrize(
+    "mode, has_unit, code",
+    [("external", False, 0), ("external", True, 1), ("managed", False, 1)],
+)
+def test_a_temporal_that_runs_elsewhere_has_no_unit_to_be_down(
+    machine: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    mode: str,
+    has_unit: bool,
+    code: int,
+) -> None:
+    units = tmp_path / "home" / ".config/systemd/user"
+    units.mkdir(parents=True)
+    if has_unit:
+        (units / TEMPORAL_UNIT).touch()
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setattr("factory.supervision.units.declared_temporal_mode", lambda: mode)
+    _deploy("abc1234", current="abc1234")
+    machine(worker_instance("abc1234"), BRIDGE_UNIT)
+
+    assert main() == code
+    assert (f"{TEMPORAL_UNIT} not active" in capsys.readouterr().out) is bool(code)
 
 
 def test_a_layout_that_will_not_resolve_does_not_stop_the_probe(

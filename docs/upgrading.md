@@ -282,8 +282,9 @@ A later tag carries more. Commits after 0.9.0 already add these:
 - The findings store moves to schema 3 the first time a command opens it for
   writing. Each event then keeps its own refs, and `ergane findings list --repo`
   reads them. 0.9.0 still opens and writes that store.
-- The stack probe watches the worker version a deploy made current, so a host
-  with only versioned workers reads as healthy when they are.
+- The stack probe watches the worker version that gets new work, so a host with
+  only versioned workers reads as healthy when they are. It asks about a Temporal
+  unit only where the host has one.
 - A reaped worker version's usage ledger, verdicts and transcripts are moved to
   `reaped-evidence/` under the supervision home before its checkout is removed.
   See [`ergane worker`](cli/worker.md).

@@ -276,6 +276,10 @@ class SweepReport:
     #: the lock. Distinct from an empty `reaped`, which means the floor was
     #: read and had nothing on it to take.
     unavailable: str | None = None
+    #: The build Temporal sends new work to, when it said. The probe asks for
+    #: this one to be up: after a rollback made by hand, `deployments/current`
+    #: names another.
+    serving: str | None = None
 
     @property
     def notes(self) -> tuple[str, ...]:
@@ -650,7 +654,10 @@ def _sweep(layout: InstallLayout, directory: Deployments, run: Runner) -> SweepR
         units=_instances(run),
         linked=linked_build(layout),
     )
-    return SweepReport(tuple(_reap(layout, target, directory, run) for target in targets))
+    return SweepReport(
+        tuple(_reap(layout, target, directory, run) for target in targets),
+        serving=snapshot.current,
+    )
 
 
 def _instances(run: Runner) -> tuple[str, ...]:
