@@ -79,7 +79,9 @@ A session started without `--basetemp` makes its own `pytest-ergane-*` folder in
 the system temp directory and removes it when it ends, passed or failed. To look
 at what a failing test left behind, run it with `ERGANE_KEEP_PYTEST_TMP=1`, which
 prints the folder it kept, or name your own folder with `--basetemp`, which is
-never removed. A session killed outright leaves its folder behind.
+never removed. A session that a signal stops leaves its folder behind. That
+includes the SIGTERM that `timeout 600 pytest ...` sends when the time runs out,
+as well as SIGKILL. Ctrl-C is not affected: pytest ends normally and cleans up.
 
 ## Tests that hang
 

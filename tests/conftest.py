@@ -919,8 +919,11 @@ def _remove_session_base(base: Path, owner_pid: int) -> None:
     Bases that outlived their sessions filled the operator host's temp
     filesystem five times between 2026-10-14 and 2026-12-05.  A forked child
     inherits this callback along with the config, so only the process that made
-    the base acts on it.  A session that is killed outright still leaves its
-    base behind; nothing here sweeps up after another session.
+    the base acts on it.  A session that a signal ends still leaves its base
+    behind, and `timeout` sends one; Ctrl-C does not.  Nothing here handles
+    SIGTERM, because Python runs a handler only between bytecodes, so a session
+    stuck in native code would then outlive the `timeout` meant to stop it.
+    Nothing sweeps up after another session either.
     """
     if os.getpid() != owner_pid:
         return
