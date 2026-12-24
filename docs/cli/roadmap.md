@@ -126,15 +126,18 @@ at the start of its next run, and the verb says so and exits 0.
 
 ---
 
-## Three behaviours that surprise operators
+## Behaviours that surprise operators
 
 **Ending an epic does not end the roadmap, and does not retire the spec.** When
-an epic the roadmap started is terminated or fails, the roadmap reports it,
-records the spec as finished but not landed, leaves the specs that depend on it
-blocked, and goes on with the rest. That record lasts as long as the run and the
-runs that continue it. The next run a schedule starts begins without it, so a
-spec that is still `ready` will be dispatched again; change its state first if
-that is not what you want.
+an epic the roadmap started is terminated or fails, the roadmap reports it, does
+not start that spec again, and goes on with the rest. Whether the spec landed is
+still read from the landing branch: if its stories are all there, the specs that
+depend on it go ahead, and if not they stay blocked. The roadmap remembers the
+ended epic for as long as the run and the runs that continue it. The next run a
+schedule starts begins without that memory, so a spec that is still `ready` will
+be dispatched again; change its state first if that is not what you want. An
+epic that fails the same way at every tick is reported at the first, third and
+ninth, and so on.
 
 **A ready spec is not inert just because it has not been promoted.** The roadmap
 dispatches ready specs on its own, with its own dials. Marking a spec `ready`

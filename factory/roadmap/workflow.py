@@ -426,6 +426,10 @@ class RoadmapCarryOver:
     #: fresh read remains the only scheduling authority. Defaulted so payloads
     #: written before it existed decode unchanged.
     previous_status: "RoadmapStatus | None" = None
+    #: Specs whose child epic ended without a result: not dispatched again by
+    #: this chain, and not in `landed`, because whether their stories landed is
+    #: still the landing branch's to answer.
+    ended: tuple[str, ...] = ()
     #: The run id this chain counts its failures under (`RoadmapWorkflow`'s
     #: `_failure_run_id`). Empty makes the new run count under its own.
     failure_run_id: str = ""
@@ -686,6 +690,9 @@ class RoadmapWorkflow:
         #: child that completed without landing marks landed=False so the
         #: readiness report can name it finished-but-not-landed (acceptance 4).
         self._landed: dict[str, LandedStatus] = {}
+        #: Specs whose child ended with no result to read. A set, held as a dict
+        #: for its order. See `RoadmapCarryOver.ended`.
+        self._ended: dict[str, None] = {}
         #: The run id failures are counted under: the first run of a chain that
         #: continued because its epics concluded. That chain is one piece of
         #: work, so the run after a failed epic is not a recovery from it.
@@ -883,7 +890,8 @@ class RoadmapWorkflow:
             unlanded = [
                 dep
                 for dep in r.blockers
-                if dep in self._landed and not self._landed[dep].landed
+                if dep in self._ended
+                or (dep in self._landed and not self._landed[dep].landed)
             ]
             # A spec's own landed state: observed takes precedence (the stronger,
             # derived fact), then attested (frontmatter `state: landed` — the
@@ -904,6 +912,9 @@ class RoadmapWorkflow:
             elif entry.state is SpecState.LANDED:
                 own_landed = True
                 own_kind = LandedKind.ATTESTED
+            elif entry.spec_dir in self._ended:
+                own_landed = False
+                own_kind = LandedKind.OBSERVED
             else:
                 own_landed = False
                 own_kind = None
@@ -1011,6 +1022,7 @@ class RoadmapWorkflow:
         if request.carry_over is not None:
             self._previous_status = request.carry_over.previous_status
             self._landed = request.carry_over.landed_map()
+            self._ended = dict.fromkeys(request.carry_over.ended)
             self._parked = request.carry_over.parked_map()
             self._promotions = {d: None for d in request.carry_over.promotion_set()}
             self._paused = request.carry_over.paused
@@ -1071,7 +1083,8 @@ class RoadmapWorkflow:
             # concluded is recorded in `_landed` (landed or finished-but-not-
             # landed); neither re-dispatches — a landed spec is done, and a
             # finished-but-not-landed spec's dependents stay blocked by
-            # acceptance 4 (the line does not retry it forever, FR-006).
+            # acceptance 4 (the line does not retry it forever, FR-006). One
+            # whose child gave no result is in `_ended`, for the same reason.
             # Lexicographic order is `read_roadmap`'s sorted order, which the
             # numbered directories make the declared order (FR-005, acceptance 5).
             dispatchable = [
@@ -1081,6 +1094,7 @@ class RoadmapWorkflow:
                 and entry.spec_dir not in self._children
                 and entry.spec_dir not in self._parked
                 and entry.spec_dir not in self._landed
+                and entry.spec_dir not in self._ended
             ]
 
             # Capacity: count every open epic-* workflow (the roadmap's own
@@ -1151,9 +1165,7 @@ class RoadmapWorkflow:
                         if not workflow.patched("roadmap-child-failure-is-reaped"):
                             raise
                         await self._report_ended_child(request, spec_dir, exc)
-                        self._landed[spec_dir] = LandedStatus(
-                            landed=False, kind=LandedKind.OBSERVED
-                        )
+                        self._ended[spec_dir] = None
                         completed_this_run = True
                         continue
                     if not _is_epic_status(status):
@@ -1276,6 +1288,7 @@ class RoadmapWorkflow:
         carry = replace(
             carry,
             previous_status=self.roadmap_status(),
+            ended=tuple(sorted(self._ended)),
             failure_run_id=self._failure_run_id if same_work else "",
         )
         return await workflow.continue_as_new(

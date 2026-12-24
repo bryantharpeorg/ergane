@@ -201,11 +201,11 @@ def test_roadmap_carry_over_reconstructs_from_a_payload_without_a_snapshot() -> 
     assert reconstructed.previous_status is None
 
 
-@pytest.mark.parametrize("name", ["failure_run_id"])
+@pytest.mark.parametrize("name", ["ended", "failure_run_id"])
 def test_roadmap_carry_over_reconstructs_from_a_payload_that_predates_a_field(
     name: str,
 ) -> None:
-    """A run that continues from older code names no chain."""
+    """A run that continues from older code names no ended epics and no chain."""
     current = RoadmapCarryOver()
 
     assert decode_as(payload_missing(current, name), RoadmapCarryOver) == current

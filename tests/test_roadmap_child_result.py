@@ -22,7 +22,7 @@ from temporalio.worker._interceptor import (
     WorkflowOutboundInterceptor,
 )
 
-from factory.roadmap.models import LandedKind, SpecState
+from factory.roadmap.models import LandedKind, LandedStatus, SpecState
 from factory.roadmap.workflow import RoadmapStatus, RoadmapWorkflow, _is_epic_status
 from tests.roadmap_script import (
     ScriptedEpicWorkflow,
@@ -202,6 +202,67 @@ async def test_a_child_epic_that_fails_costs_that_epic_and_not_the_roadmap(
     )
 
     _assert_only_alpha_was_lost(status)
+
+
+async def test_an_ended_epic_whose_stories_landed_does_not_block_its_dependents(
+    env: WorkflowEnvironment, tmp_path: Path
+) -> None:
+    """An epic can wedge after its last merge, and then ending it loses nothing.
+
+    The landing branch still says so. Recording the spec as not landed hid that
+    answer for as long as any other epic of the same roadmap kept running.
+    """
+    specs_root = build_corpus(
+        tmp_path,
+        {
+            "001-alpha": dict(state=SpecState.READY),
+            "002-bravo": dict(
+                state=SpecState.READY, depends_on_landed=["001-alpha"]
+            ),
+            "003-long": dict(state=SpecState.READY),
+        },
+    )
+    dispatched: list[str] = []
+    open_ids: set[str] = set()
+
+    def landed(request: Any) -> LandedStatus | None:
+        if request.spec_dir == "001-alpha" and "001-alpha" in dispatched:
+            return LandedStatus(landed=True, kind=LandedKind.OBSERVED)
+        return None
+
+    def start(spec_dir: str) -> None:
+        dispatched.append(spec_dir)
+        if spec_dir != "001-alpha":
+            open_ids.add(f"epic-{spec_dir}")
+
+    async with run_roadmap(
+        env,
+        RoadmapWorld(landed_runner=landed, open_epics=lambda: set(open_ids)),
+        str(specs_root),
+        statuses={"001-alpha": ApplicationError("wedged", non_retryable=True)},
+        on_dispatch=start,
+        on_complete=lambda spec_dir: open_ids.discard(f"epic-{spec_dir}"),
+        max_concurrent_epics=2,
+        hold_specs={"003-long"},
+    ) as handle:
+
+        async def bravo_landed_beside_long() -> None:
+            while True:
+                status = await handle.query("roadmap_status", result_type=RoadmapStatus)
+                if (
+                    status.running == ["003-long"]
+                    and _status_of(status, "002-bravo").landed
+                ):
+                    return
+                await asyncio.sleep(0.02)
+
+        await asyncio.wait_for(bravo_landed_beside_long(), timeout=30)
+        await env.client.get_workflow_handle("epic-003-long").signal("release")
+        status = await handle.result()
+
+    assert _status_of(status, "001-alpha").landed is True
+    # Ended once, and not started again in the runs that continued this one.
+    assert sorted(dispatched) == ["001-alpha", "002-bravo", "003-long"]
 
 
 async def test_a_reporter_that_is_down_does_not_bring_the_roadmap_down_with_it(
