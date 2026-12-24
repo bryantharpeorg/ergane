@@ -170,12 +170,20 @@ class ForgeError(RuntimeError):
     operator sees what their forge said; `detail` is the tail of it. The factory
     never branches on `kind`: a forge that cannot be read is a repository that
     cannot be dispatched against, whichever way it failed.
+
+    `unanswered` is the one distinction the factory does act on: the forge could
+    not be reached, or failed while answering, so it said nothing about the
+    repository and may be asked again. `False` is a forge that answered, or one
+    that could not tell.
     """
 
-    def __init__(self, kind: str, message: str, detail: str = "") -> None:
+    def __init__(
+        self, kind: str, message: str, detail: str = "", *, unanswered: bool = False
+    ) -> None:
         super().__init__(message)
         self.kind = kind
         self.detail = detail
+        self.unanswered = unanswered
 
 
 @runtime_checkable

@@ -480,7 +480,9 @@ def _readiness_title_remedy(address: str, title_source: str | None) -> str:
 
 def _refused(error: GhError) -> ForgeError:
     """Carry `gh`'s own taxonomy across the seam rather than flattening it."""
-    return ForgeError(error.kind, str(error), error.stderr_tail)
+    return ForgeError(
+        error.kind, str(error), error.stderr_tail, unanswered=error.unanswered
+    )
 
 
 def _keep_latest(latest: dict[str, dict[str, Any]], run: dict[str, Any]) -> None:

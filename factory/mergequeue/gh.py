@@ -45,6 +45,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -141,6 +142,16 @@ GH_TIMEOUT_S = 60
 #: than answers a question. Its caller allows ten minutes.
 GH_DOWNLOAD_TIMEOUT_S = 300
 
+#: What `gh` prints when a request got no answer: a 5xx from the server, or a
+#: connection that failed. `gh` states no such difference in its exit status, so
+#: this reads its text, and it decides one thing only: whether a read may be
+#: asked again. Text it does not recognise is a refusal, believed at once.
+_NO_ANSWER_RE = re.compile(
+    r"\bHTTP 5\d\d\b|error connecting to|\b(?:dial|read|write) tcp\b|no such host"
+    r"|connection re(?:fused|set)|TLS handshake|time(?:d )?out|unexpected EOF",
+    re.IGNORECASE,
+)
+
 #: How much of a refused command's stderr is kept for the escalation to quote.
 _STDERR_TAIL_LIMIT = 2048
 
@@ -158,12 +169,20 @@ class GhError(RuntimeError):
 
     `kind` is one of the taxonomy constants; `stderr_tail` is the last of what
     `gh` printed, so `GH_REFUSED` is actionable without re-running the command.
+    `unanswered` is true when the request reached no answer at all (an outage, a
+    broken connection, a command that ran out of time), which says nothing about
+    what was asked. It is beside `kind` rather than one of its values because it
+    cuts across them: a `gh` that is not installed is `GH_UNAVAILABLE` and will
+    not be there on a second try either.
     """
 
-    def __init__(self, kind: str, message: str, stderr_tail: str = "") -> None:
+    def __init__(
+        self, kind: str, message: str, stderr_tail: str = "", *, unanswered: bool = False
+    ) -> None:
         super().__init__(message)
         self.kind = kind
         self.stderr_tail = stderr_tail
+        self.unanswered = unanswered
 
 
 @dataclass(frozen=True)
@@ -736,6 +755,7 @@ class GhClient:
             raise GhError(
                 GH_UNAVAILABLE,
                 f"could not run gh {' '.join(args)} in {self._repo}: {exc}",
+                unanswered=isinstance(exc, subprocess.TimeoutExpired),
             ) from exc
         return self._classify(list(args), completed)
 
@@ -764,7 +784,10 @@ class GhClient:
             raise GhError(GH_AUTH, f"gh {args}: not authenticated", tail)
         if "404" in lower or "not found" in lower:
             raise GhError(GH_NOT_FOUND, f"gh {args}: not found", tail)
-        raise GhError(GH_REFUSED, f"gh {args} refused: {tail}", tail)
+        raise GhError(
+            GH_REFUSED, f"gh {args} refused: {tail}", tail,
+            unanswered=_NO_ANSWER_RE.search(stderr) is not None,
+        )
 
     def _subprocess_runner(self, argv: Sequence[str], cwd: str) -> _Completed:
         """The real runner: spawn `gh` in the target clone with a scrubbed env.
@@ -1114,10 +1137,10 @@ def _tail(text: str, limit: int = _STDERR_TAIL_LIMIT) -> str:
     return window.decode("utf-8", errors="ignore")
 
 
-_RUN_ID_RE = __import__("re").compile(r"/actions/runs/(\d+)")
+_RUN_ID_RE = re.compile(r"/actions/runs/(\d+)")
 
 #: US2: extract the PR number from the URL `gh pr create` prints on stdout.
-_PR_NUMBER_RE = __import__("re").compile(r"/pull/(\d+)")
+_PR_NUMBER_RE = re.compile(r"/pull/(\d+)")
 
 
 def _parse_run_id(link: str) -> str | None:

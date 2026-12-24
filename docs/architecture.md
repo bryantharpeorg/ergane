@@ -737,6 +737,12 @@ what is wrong and what to change: a private repo, a missing merge queue, a decla
 with no matching required check, or a required check no gate declares. Deterministic only —
 an LLM judge never enters CI (FR-003).
 
+A forge that did not answer (a 5xx, a broken connection, a call that ran out of time) has
+said nothing about the repository, so the activity reads again, up to three more times
+inside its first minute, before it returns a failing profile. That finding then says that
+nothing was judged. A forge that answered with a refusal is believed the first time, and
+the terminal doors read once.
+
 ### 7.1 What keeps concurrent nodes from conflicting
 
 `max_concurrent_nodes > 1` (007) puts several agents on the tree at once. Four

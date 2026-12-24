@@ -49,9 +49,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Callable
+from typing import Awaitable, Callable
 
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
@@ -338,6 +339,22 @@ class ValidateTargetRepoInput:
 _client_factory: Callable[..., Forge] = lambda *, repo_path: resolve_forge_for_repo(
     repo_path=repo_path
 )
+
+
+#: How long onboarding waits before each further read of a forge that did not
+#: answer. Every epic start and roadmap dispatch reads the forge here first, so
+#: without these one failed request ends the epic before anything is dispatched.
+ONBOARD_READ_BACKOFF_S = (5, 15, 30)
+
+#: No further read starts later than this into the activity. A forge call that
+#: hangs is ended after a minute, so the last one still finishes inside the two
+#: minutes the workflow allows, and the finding that says what happened is the
+#: activity's answer rather than a bare timeout.
+ONBOARD_LAST_READ_S = 55
+
+#: The clock and the wait those two are measured with, replaceable by a test.
+_onboard_clock: Callable[[], float] = time.monotonic
+_onboard_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
 
 
 def _forge(*, repo_path: str) -> Forge:
@@ -676,7 +693,22 @@ def onboard_target_repo(
     render the *same* parity findings rather than two implementations that agree
     today. It travels the read-failure path too: a repo with no remote at all is
     precisely the repo whose local findings must still render.
+
+    The forge is read once here. The dispatch gate, `validate_target_repo`, reads
+    again when the forge did not answer; an operator at a terminal can do so
+    themselves.
     """
+    return _read_and_judge(forge, target_repo, init_facts=init_facts)[0]
+
+
+def _read_and_judge(
+    forge: Forge,
+    target_repo: str,
+    *,
+    init_facts: "InitFacts | None" = None,
+) -> tuple[TargetRepoProfile, ForgeError | None]:
+    """One reading of the repository and its verdict, and the forge's refusal if
+    that is what the verdict was made of."""
     manifest_path, _ = resolve_manifest_path(target_repo)
 
     try:
@@ -708,7 +740,7 @@ def onboard_target_repo(
             manifest_error=manifest_error, declared_gates=declared_gates,
             error=error, init_facts=init_facts,
             account_execution=account_execution,
-        )
+        ), error
 
     try:
         policy = forge.landing_policy(repository.default_branch)
@@ -720,7 +752,7 @@ def onboard_target_repo(
             address=repository.address, manifest_error=manifest_error,
             declared_gates=declared_gates, error=error, init_facts=init_facts,
             account_execution=account_execution,
-        )
+        ), error
 
     return evaluate_repo(
         repo=repository.address or target_repo,
@@ -732,7 +764,7 @@ def onboard_target_repo(
         account_execution=account_execution,
         factory_yaml_error=manifest_error,
         init_facts=init_facts,
-    )
+    ), None
 
 
 def _profile_from_forge_failure(
@@ -814,14 +846,47 @@ async def validate_target_repo(request: ValidateTargetRepoInput) -> TargetRepoPr
     """US3's preflight activity: gather facts through the seam and judge (FR-010).
 
     The thin wrapper: resolves the forge through the injectable `_client_factory`
-    seam and hands it to `onboard_target_repo`, which both this activity and the
-    offline CLI share. Tests replace the seam with one over a `FakeGh`; the CLI
-    resolves a forge against the clone the operator points at.
+    seam and hands it to the judgment `onboard_target_repo` makes, which both this
+    activity and the offline CLI share. Tests replace the seam with one over a
+    `FakeGh`; the CLI resolves a forge against the clone the operator points at.
+
+    A failing profile ends the epic, so a forge that did not answer is asked again
+    before one is returned: it said nothing about the repository. A forge that
+    answered with a refusal is believed the first time.
     """
-
-    def _judge() -> TargetRepoProfile:
-        return onboard_target_repo(
-            _forge(repo_path=request.target_repo), request.target_repo
+    began = _onboard_clock()
+    waits = iter(ONBOARD_READ_BACKOFF_S)
+    reads = 0
+    while True:
+        # A fresh forge each time: one may cache the half it did manage to read.
+        profile, refusal = await asyncio.to_thread(
+            lambda: _read_and_judge(
+                _forge(repo_path=request.target_repo), request.target_repo
+            )
         )
+        reads += 1
+        if refusal is None or not refusal.unanswered:
+            return profile
+        elapsed = _onboard_clock() - began
+        wait = next(waits, None)
+        if wait is None or elapsed + wait > ONBOARD_LAST_READ_S:
+            return _unanswered_profile(profile, refusal, reads=reads, elapsed_s=elapsed)
+        await _onboard_sleep(wait)
 
-    return await asyncio.to_thread(_judge)
+
+def _unanswered_profile(
+    profile: TargetRepoProfile, refusal: ForgeError, *, reads: int, elapsed_s: float
+) -> TargetRepoProfile:
+    """`profile` with its read failure stated as the forge's, not the repository's."""
+    detail = (
+        f"the forge did not answer after {reads} read{'' if reads == 1 else 's'} over "
+        f"{elapsed_s:.0f} s; nothing was judged about the repository, start again "
+        f"when it answers ({refusal.kind}: {refusal.detail or refusal})"
+    )
+    return replace(
+        profile,
+        findings=tuple(
+            replace(finding, detail=detail) if finding.check == "repo_read" else finding
+            for finding in profile.findings
+        ),
+    )
