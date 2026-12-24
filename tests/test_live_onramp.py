@@ -865,7 +865,9 @@ async def _run_epic(workspace: Workspace, *, timeout_s: int) -> Any:
 
 
 @pytest.fixture(scope="module")
-def live_onramp(tmp_path_factory: pytest.TempPathFactory) -> Iterator[LiveOnRamp]:
+def live_onramp(
+    operator_persona_registry: None, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[LiveOnRamp]:
     """Drive the on-ramp once, or skip naming the prerequisite that is absent."""
     missing = missing_prerequisites(os.environ)
     if missing:

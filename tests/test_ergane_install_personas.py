@@ -661,6 +661,8 @@ def test_non_interactive_seeds_example_and_reports_unconfigured(
     monkeypatch.setenv("FACTORY_CONFIG_PATH", str(config))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    # Verify must read the registry this install seeds, not the suite's default.
+    monkeypatch.delenv("ERGANE_PERSONAS_PATH", raising=False)
     monkeypatch.setenv("ERGANE_LLM_MASTER_KEY", "sk-fake-master")
 
     result = _invoke(["install", "--non-interactive"])

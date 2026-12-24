@@ -69,6 +69,11 @@ from factory.activities.verify_activities import (
     ERGANE_VERIFICATION_DB_PATH_ENV,
     VERIFICATION_DB_PATH_ENV,
 )
+from factory.config import (
+    DEFAULT_REGISTRY_PATH,
+    ERGANE_PERSONAS_PATH_ENV,
+    FACTORY_PERSONAS_PATH_ENV,
+)
 from factory.env import (
     ERGANE_CONFIG_PATH_ENV,
     ERGANE_STATE_HOME_ENV,
@@ -637,11 +642,29 @@ def _isolated_test_store(
     patch.setenv(FACTORY_STATE_HOME_ENV, state_home)
     patch.delenv(TELEGRAM_BOT_TOKEN_ENV, raising=False)
     patch.delenv(TELEGRAM_CHAT_ID_ENV, raising=False)
+    # With no name set, the resolver reads the host's `~/.config/ergane`, so an
+    # allowance armed there failed every scripted epic. This one is a default
+    # rather than an overwrite: tests of the suite itself hand a child session a
+    # changed registry through these names.
+    if not {ERGANE_PERSONAS_PATH_ENV, FACTORY_PERSONAS_PATH_ENV} & os.environ.keys():
+        patch.setenv(ERGANE_PERSONAS_PATH_ENV, str(DEFAULT_REGISTRY_PATH))
 
     try:
         yield
     finally:
         patch.undo()
+
+
+@pytest.fixture(scope="module")
+def operator_persona_registry() -> Iterator[None]:
+    """The registry this host really uses, for a live smoke whose subject it is.
+
+    Undoes the session's default for one module. A registry named by hand stays.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        if os.environ.get(ERGANE_PERSONAS_PATH_ENV) == str(DEFAULT_REGISTRY_PATH):
+            patch.delenv(ERGANE_PERSONAS_PATH_ENV)
+        yield
 
 
 @pytest.fixture(autouse=True)

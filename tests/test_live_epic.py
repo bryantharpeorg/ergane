@@ -375,7 +375,7 @@ class LiveEpic:
 
 
 @pytest.fixture(scope="module")
-def live_config() -> LiveConfig:
+def live_config(operator_persona_registry: None) -> LiveConfig:
     """Tier 1 infrastructure, or a skip naming what is missing."""
     proxy_url = os.environ.get(PROXY_URL_ENV)
     master_key = os.environ.get(MASTER_KEY_ENV)
