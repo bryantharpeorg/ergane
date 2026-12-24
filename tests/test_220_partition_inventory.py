@@ -22,6 +22,7 @@ from scripts.ci_evidence.partition import (
     collect_inventory,
     validate_plan,
 )
+from tests.process_state import process_is_gone
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 GROUPS = REPO_ROOT / "scripts" / "ci_evidence" / "groups.json"
@@ -490,8 +491,7 @@ def test_collection_timeout_stops_actual_descendant(tmp_path: Path, monkeypatch)
             collect_inventory(suite, ("-q",))
         assert identity.is_file(), "timeout must exercise a started descendant"
         child = int(identity.read_text())
-        state = Path(f"/proc/{child}/stat")
-        assert not state.exists() or state.read_text().split(") ", 1)[1][0] == "Z", "collector left a live child"
+        assert process_is_gone(child), "collector left a live child"
     finally:
         if child is None and identity.exists():
             child = int(identity.read_text())

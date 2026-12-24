@@ -244,15 +244,22 @@ async def test_retry_keeps_the_same_pr_and_enqueue_then_observes_the_merge(env):
 async def test_retry_restarts_the_bound_without_resending_work(env):
     # The second window lasts beyond the original bound but below a fresh one.
     # A code path that keeps the old start instant would page a second time.
+    #
+    # Real time spent in activities adds to the skipped clock, so no round may
+    # fall near the bound. A failed poll costs about 3 s of backoff, which puts
+    # the rounds near 0, 63 and 126 s, and the third one pages. RETRY restarts
+    # the clock and the fourth round reads about 63 s. SMALL leaves 1 s there,
+    # and a loaded host that spent it paged a second time.
+    config = replace(SMALL, poll_interval_s=60, forge_unavailable_after_s=100)
     script = ObservedWorld(
         {"us1": [passing()]}, client=env.client, press="RETRY",
         poll_answers={"us1": [UNAVAILABLE] * 12 + [merged_snapshot()]},
     )
     status = await bounded(run_epic(
-        env, script, graph=one_node(), landing_config=SMALL,
+        env, script, graph=one_node(), landing_config=config,
         config=VerificationConfig(escalation_timeout_s=7),
     ))
-    assert_one_page(script, SMALL)
+    assert_one_page(script, config)
     assert status.nodes['us1'].state == NodeState.MERGED
     assert script.attempts_for('us1') == 13
     assert len(script.landing_requests) == len(script.enqueue_requests) == 1

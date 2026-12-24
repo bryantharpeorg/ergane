@@ -5,7 +5,6 @@ from dataclasses import replace
 import importlib
 import json
 import logging
-from pathlib import Path
 
 import pytest
 import yaml
@@ -24,6 +23,7 @@ from factory.verify.store import connect, node_history, upsert_result
 from factory.workgraph.models import EpicState, NodeState
 from factory.workgraph.workflow import EpicWorkflow
 from tests.judge_proxy import verdict_json
+from tests.process_state import process_is_gone, recorded_pid
 from tests.test_288_us1_claude_code_judges_on_the_subscription import (
     fake_claude, success_document,
 )
@@ -226,14 +226,11 @@ async def test_an_epic_stop_never_falls_back(env, tmp_path, monkeypatch):
     world = world_for(env)
     async with start_epic(env, world, graph=one_node(), halt_after_pass=True,
                           config=CONFIG, heartbeat_throttle_s=0.05) as handle:
-        async with asyncio.timeout(5):
-            while not pid_file.exists():
-                await asyncio.sleep(0.01)
+        scorer = await recorded_pid(pid_file)
         await handle.signal(EpicWorkflow.kill_epic)
         async with asyncio.timeout(5):
             status = await handle.result()
-        stat = Path(f"/proc/{pid_file.read_text()}/stat")
-        assert not stat.exists() or stat.read_text().split(")", 1)[1].split()[0] == "Z"
+        assert process_is_gone(scorer)
     assert status.epic_state == EpicState.KILLED
     no_gateway(world)
     assert len(world.judge_requests) == 1

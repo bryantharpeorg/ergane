@@ -21,6 +21,7 @@ from factory.verify.models import VerificationConfig
 from factory.workgraph.models import NodeState
 from factory.workgraph.workflow import EpicWorkflow
 from tests.judge_proxy import FakeJudgeProxy, verdict_json
+from tests.process_state import process_is_gone, recorded_pid
 from tests.test_codex_judge import CRITERIA
 from tests.test_interpreter import env, judge_pass, one_node, run_epic, scored
 from tests.test_subscription_judge_workflow import SubscriptionWorld
@@ -348,7 +349,8 @@ async def test_timeout_and_oversized_output_are_unavailable(fault, tmp_path, mon
     with pytest.raises(JudgeUnavailableError, match=(
         "declared timeout" if fault == "timeout" else "output reached its declared limit"
     )):
-        await score(timeout=0.5 if fault == "timeout" else 10, evaluation_sink=records.append)
+        # Long enough for the stand-in to start and record itself before it expires.
+        await score(timeout=2 if fault == "timeout" else 10, evaluation_sink=records.append)
     record, = records
     assert record.status == "unavailable"
     assert not Path(json.loads(capture.read_text())["cwd"]).exists()
@@ -365,11 +367,10 @@ async def test_scoring_reaps_its_own_descendants(finish, tmp_path, monkeypatch):
     if finish != "success":
         extra += "time.sleep(60)\n"
     capture = fake_claude(tmp_path, monkeypatch, extra_script=extra)
-    task = asyncio.create_task(score(timeout=0.5 if finish == "timeout" else 10))
+    # Long enough for the stand-in to start and fork before it expires.
+    task = asyncio.create_task(score(timeout=2 if finish == "timeout" else 10))
     if finish == "cancel":
-        async with asyncio.timeout(5):
-            while not child_file.exists():
-                await asyncio.sleep(0.01)
+        await recorded_pid(child_file)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
@@ -381,12 +382,7 @@ async def test_scoring_reaps_its_own_descendants(finish, tmp_path, monkeypatch):
     assert not Path(json.loads(capture.read_text())["cwd"]).exists()
     child = int(child_file.read_text())
     async with asyncio.timeout(3):
-        while True:
-            try:
-                if Path(f"/proc/{child}/stat").read_text().split(")", 1)[1].split()[0] == "Z":
-                    break
-            except (FileNotFoundError, ProcessLookupError):
-                break
+        while not process_is_gone(child):
             await asyncio.sleep(0.01)
 
 

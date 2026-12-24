@@ -42,10 +42,12 @@ SEVEN_MODULES = (
 )
 EXPECTED_CASES = 160
 EXPECTED_NODEID_DIGEST = "39f9e5f7289edfbd9e1bccd54cc7db02c8d0fc72fc90f6409071bf6df949ebd2"
-# Preserve the historical 1800:3300 ratio while reserving real interpreter
-# startup time under bounded concurrent load. Native deadlines are unchanged.
+# Scaled stand-ins for the recorder's old and present deadlines. The native ones are
+# pinned below. Only the run that has to time out gets the short one: a run that has to
+# finish took more than 5.5 seconds to start on a busy hosted runner.
 OLD_CUTOFF_SECONDS = 3.0
 ALIGNED_CUTOFF_SECONDS = OLD_CUTOFF_SECONDS * 3300 / 1800
+ROOMY_CUTOFF_SECONDS = 180.0
 
 
 def _load_yaml(path: Path) -> dict[str, Any]:
@@ -684,7 +686,7 @@ def test_scaled_protected_recorder_preserves_success_failure_and_timeout_evidenc
 ) -> None:
     success_root, _, github = shadow_fixture(tmp_path / "success")
     _change_serial_case(success_root, f"import time\n\n\ndef test_slow():\n    time.sleep({OLD_CUTOFF_SECONDS + 0.05})\n")
-    success = _rendered_serial_process(success_root, github.checkout, ALIGNED_CUTOFF_SECONDS)
+    success = _rendered_serial_process(success_root, github.checkout, ROOMY_CUTOFF_SECONDS)
     assert success.returncode == 0, success.stdout + success.stderr
     assert success.elapsed > OLD_CUTOFF_SECONDS
     success_packet = json.loads((success_root / ".activation/serial/packet.json").read_text(encoding="utf-8"))
@@ -715,7 +717,7 @@ def test_scaled_protected_recorder_preserves_success_failure_and_timeout_evidenc
 
     failure_root, _, github = shadow_fixture(tmp_path / "failure")
     _change_serial_case(failure_root, "def test_fails():\n    assert False\n")
-    failure = _rendered_serial_process(failure_root, github.checkout, ALIGNED_CUTOFF_SECONDS)
+    failure = _rendered_serial_process(failure_root, github.checkout, ROOMY_CUTOFF_SECONDS)
     assert failure.returncode == 1, failure.stdout + failure.stderr
     failure_packet = json.loads((failure_root / ".activation/serial/packet.json").read_text(encoding="utf-8"))
     assert failure_packet["terminal"]["state"] == "failed"

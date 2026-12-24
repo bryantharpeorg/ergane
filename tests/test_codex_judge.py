@@ -18,6 +18,7 @@ from factory.config import ConfigError, load_personas
 from factory.verify.judge import JudgeUnavailableError, run_judge
 from factory.verify.models import CriteriaSet, Requirement, RequirementKind, Scenario
 from tests.judge_proxy import FakeJudgeProxy, verdict_json
+from tests.process_state import process_is_gone, recorded_pid
 
 
 CRITERIA = CriteriaSet(
@@ -273,12 +274,11 @@ async def test_scoring_reaps_its_own_descendants(finish, tmp_path, monkeypatch):
     task = asyncio.create_task(run_judge(
         CRITERIA, "diff", proxy_url="", virtual_key="", model_alias="synthetic-sol",
         route="subscription", backend="codex-subscription", reasoning_effort="high",
-        timeout=0.5 if finish == "timeout" else 10,
+        # Long enough for the stand-in to start and fork before it expires.
+        timeout=2 if finish == "timeout" else 10,
     ))
     if finish == "cancel":
-        async with asyncio.timeout(5):
-            while not child_file.exists():
-                await asyncio.sleep(0.01)
+        await recorded_pid(child_file)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
@@ -291,13 +291,7 @@ async def test_scoring_reaps_its_own_descendants(finish, tmp_path, monkeypatch):
     # Linux may retain an already-dead orphan briefly as a zombie. Inspect
     # only this invocation's recorded child, never scan the shared process set.
     async with asyncio.timeout(3):
-        while True:
-            stat = Path(f"/proc/{child}/stat")
-            try:
-                if stat.read_text().split(")", 1)[1].split()[0] == "Z":
-                    break
-            except FileNotFoundError:
-                break
+        while not process_is_gone(child):
             await asyncio.sleep(0.01)
 
 

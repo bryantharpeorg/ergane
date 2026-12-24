@@ -18,6 +18,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import random
+import re
 import signal
 import subprocess
 import sys
@@ -29,6 +31,7 @@ import pytest
 
 from tests.test_235_disk_backed_sandbox_temp import disk_state
 
+import factory.workgraph.adapter as adapter_module
 from factory.workgraph.adapter import (
     STDOUT_LOG_NAME,
     BWRAP_BACKEND_BINARY,
@@ -40,7 +43,6 @@ from factory.workgraph.models import AttemptContext
 from tests.stub_agent import (
     STUB_AGENT_PATH,
     install_as,
-    last_invocation,
     write_control,
 )
 
@@ -102,15 +104,17 @@ def per_node_home(factory_root: Path) -> Path:
     return home
 
 
-def _script_hang(home: Path) -> None:
-    """Script the stub to spawn a child and then ignore SIGTERM past a short deadline."""
+def _script_hang(home: Path, *, child_sleep_s: float) -> None:
+    """Script the stub to spawn a child and then ignore SIGTERM past a short deadline.
+
+    The child's command line spells `child_sleep_s`, which is how the test finds
+    it on the host: its recorded pid is a pid inside the namespace.
+    """
     write_control(
         home,
         ignore_sigterm=True,
         spawn_child=True,
-        # A unique sleep value lets the test search for the child on the host
-        # and prove it died with the namespace.
-        child_sleep_s=12345.6789,
+        child_sleep_s=child_sleep_s,
         sleep_s=300.0,
         exit_code=0,
     )
@@ -178,10 +182,14 @@ def _process_alive(pid: int) -> bool:
     return True
 
 
-def _find_by_cmdline(pattern: str) -> list[int]:
-    """PIDs of host processes whose command line contains `pattern`."""
+def _find_by_cmdline(text: str) -> list[int]:
+    """PIDs of host processes whose command line contains `text`, literally.
+
+    `pgrep` reads its pattern as a regular expression, so an unescaped
+    `time.sleep(1)` matches no command line that says `time.sleep(1)`.
+    """
     result = subprocess.run(
-        ["pgrep", "-f", pattern],
+        ["pgrep", "-f", re.escape(text)],
         capture_output=True,
         text=True,
         check=False,
@@ -205,6 +213,7 @@ async def test_hanging_agent_is_killed_at_deadline_with_no_survivors(
     host_visible_tmp: Callable[[str], Path],
     factory_root: Path,
     per_node_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """US4-S1 / FR-006 / trap 2: deadline terminates the agent and every spawned process."""
     if not _bwrap_available():
@@ -218,39 +227,61 @@ async def test_hanging_agent_is_killed_at_deadline_with_no_survivors(
         check=True,
     )
 
-    # A fresh session id is unique to this attempt. After the deadline kills the
-    # namespace, no host process should still carry it.
+    # Both marks are this run's alone, because the search is host-wide: another
+    # gate running this same test must not look like a survivor of ours.
     session_id = str(uuid.uuid4())
-    _script_hang(per_node_home)
+    child_sleep_s = round(random.SystemRandom().uniform(10_000, 20_000), 9)
+    child_mark = f"time.sleep({child_sleep_s!r})"
+    _script_hang(per_node_home, child_sleep_s=child_sleep_s)
+
+    sent: list[tuple[int, int]] = []
+    signal_group = adapter_module._signal_group
+
+    def recording_signal_group(pgid: int, sig: int) -> None:
+        sent.append((pgid, sig))
+        signal_group(pgid, sig)
+
+    monkeypatch.setattr(adapter_module, "_signal_group", recording_signal_group)
 
     adapter = ClaudeCodeAdapter(executable=str(STUB_AGENT_PATH), grace_s=1.0)
-    result = await adapter.run_attempt(
-        _context(str(worktree), str(per_node_home), str(repo), session_id=session_id, timeout_s=3),
-        factory_root=factory_root,
+    attempt = asyncio.ensure_future(
+        adapter.run_attempt(
+            _context(
+                str(worktree), str(per_node_home), str(repo), session_id=session_id, timeout_s=10
+            ),
+            factory_root=factory_root,
+        )
     )
+    try:
+        # The control for the survivor check below: while the attempt runs, the
+        # same search does find the agent and the child it spawned.
+        await wait_until(
+            lambda: bool(_find_by_cmdline(session_id) and _find_by_cmdline(child_mark)),
+            what="the running agent and its child to be visible on the host",
+        )
+        [pgid] = {os.getpgid(pid) for pid in _find_by_cmdline(session_id)}
+        assert sent == [], "the attempt was signalled before its deadline"
+        result = await attempt
+    finally:
+        attempt.cancel()
+        await asyncio.wait([attempt])
 
     assert result.termination == "timeout"
 
-    # The stub records signals delivered to it. The deadline machinery sends
-    # SIGTERM first; the namespace is then taken down by SIGKILL, which cannot
-    # be caught, so the log shows at least TERM.
-    invocation = last_invocation(worktree)
-    assert any(
-        "TERM" in entry for entry in invocation.signals
-    ), f"SIGTERM not delivered; signals={invocation.signals}"
+    # What the deadline controls is what it sends: TERM to the attempt's group,
+    # then KILL. Whether the agent gets to log the TERM is not its to promise:
+    # bwrap is in that group and exits on TERM within about a millisecond, and
+    # `--die-with-parent` then SIGKILLs the namespace. No `grace_s` widens that.
+    # tests/test_adapter.py asserts the delivery itself, without bwrap.
+    assert sent == [(pgid, signal.SIGTERM), (pgid, signal.SIGKILL)]
 
-    # Give the host a moment to reap the namespaced processes after bwrap dies.
-    await asyncio.sleep(0.2)
-
-    # On the host side, no process carrying this attempt's unique session id
-    # should survive: the bwrap process and every namespaced child are gone.
-    session_survivors = _find_by_cmdline(session_id)
-    assert not session_survivors, f"processes with session id survived timeout: {session_survivors}"
-
-    # The stub spawned a child whose command line contained a unique sleep value.
-    # If the namespace leaked, this process would still be visible on the host.
-    child_survivors = _find_by_cmdline("time.sleep(12345.6789)")
-    assert not child_survivors, f"stub child survived timeout: {child_survivors}"
+    # Nothing of the attempt survives on the host: not bwrap, not the agent, not
+    # the child it spawned. Reaping is the kernel's to schedule, so this polls;
+    # a process that really leaked is still there when the poll gives up.
+    await wait_until(
+        lambda: not _find_by_cmdline(session_id) and not _find_by_cmdline(child_mark),
+        what="every process of the timed-out attempt to be gone from the host",
+    )
 
 
 # --- T023 [P] [US4] transcript: stdout + session file archive byte-identically -

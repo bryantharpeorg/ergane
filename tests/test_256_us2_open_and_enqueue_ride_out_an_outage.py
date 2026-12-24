@@ -262,18 +262,32 @@ async def test_deterministic_push_refusals_keep_their_routes(env, kind):
 
 @pytest.mark.parametrize("seam", ["open", "enqueue"])
 async def test_retry_grants_a_new_window_in_place(env, seam):
+    # The outage outlasts the page: rounds keep failing after the RETRY, past the
+    # original bound but inside a fresh one, so a RETRY that left the old start
+    # instant in place would page again.
+    #
+    # Real time spent in activities adds to the skipped clock, so no round may
+    # fall near the bound; SMALL leaves about 1 s, which a loaded host spends.
     world = world_for(env, seam=seam, press="RETRY")
     if seam == "open":
-        world.answers["open"]["us1"] = [failure()] * 9 + [None]
+        # Three attempts and about 3 s of backoff to a round: failures near 0, 63
+        # and 126 s, which pages, then one 63 s into the new window.
+        world.answers["open"]["us1"] = [failure()] * 12 + [None]
+        bound = 100
     else:
-        world.answers["enqueue"]["us1"] = [CONNECTION] * 6 + [None]
-        world.answers["poll"]["us1"] = [pending_snapshot()] * 7 + [merged_snapshot()]
-    status = await run(env, world)
+        # One attempt to a round: failures every 60 s to 300 s, which pages, then
+        # two more, the last of them 120 s into the new window.
+        world.answers["enqueue"]["us1"] = [CONNECTION] * 8 + [None]
+        world.answers["poll"]["us1"] = [pending_snapshot()] * 9 + [merged_snapshot()]
+        bound = 280
+    status = await run(
+        env, world, replace(SMALL, poll_interval_s=60, forge_unavailable_after_s=bound)
+    )
     assert status.nodes["us1"].state == NodeState.MERGED
     assert status.nodes["us1"].recovery_cycles == 0
     assert len(world.escalation_requests) == 1
-    assert len(world.landing_requests) == (10 if seam == "open" else 1)
-    assert len(world.enqueue_requests) == (1 if seam == "open" else 7)
+    assert len(world.landing_requests) == (13 if seam == "open" else 1)
+    assert len(world.enqueue_requests) == (1 if seam == "open" else 9)
     assert len({number for branch, number in world.open_results}) == 1
     assert_no_dequeue(status.nodes["us1"])
 
