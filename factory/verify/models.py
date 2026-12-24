@@ -20,7 +20,8 @@ Three invariants show up here as types rather than as checks:
   separate "unknown" that downstream code could accidentally treat as passing (D-124).
 - `None` on `VerificationResult.judge` means *the judge never ran* — gates failed
   (cheapest-first) or the node has no scenarios — never "ran and said nothing".
-  A judge that ran and failed to be parsed is a `JudgeVerdict` with outcome FAIL.
+  A judge none of whose replies could be read is a `JudgeVerdict` with outcome
+  UNAVAILABLE (D-130), or FAIL in a run begun before an outage was held.
 - Config errors are a `GateStatus`, not an exception. A missing or malformed
   `factory.yaml` comes back as gate data so the verdict truth table sees it and
   fails; there is no path where the absence of gates means "nothing to check".

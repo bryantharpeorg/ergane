@@ -122,7 +122,7 @@ ignored.
 | `output_check` | OutputCheck | anti-rubber-stamp result |
 | `judge` | JudgeVerdict \| None | None when gates failed (cheapest-first) or node has no scenarios |
 | `verdict` | OverallVerdict | PASS iff gates all PASS ∧ output_check.passed ∧ judge outcome ∈ {PASS, UNAVAILABLE} |
-| `judge_unavailable` | bool | True → verdict fell back to gates-only + operator notification (spec edge case) |
+| `judge_unavailable` | bool | True → the judge never scored the attempt: it is recorded FAIL and held for a re-score, never passed on its gates alone (D-124) |
 | `criteria_drift` | bool | dispatch-snapshot hash ≠ verify-time hash (FR-010); flags, never changes verdict |
 | `started_at` / `finished_at` | str (ISO-8601 UTC) | |
 
