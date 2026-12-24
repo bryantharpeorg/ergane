@@ -560,6 +560,9 @@ def test_the_operator_question_contract_teaches_the_in_flight_ferry() -> None:
     normalized = " ".join(section.split())
     assert "the same question, word for word" in normalized
     assert "only when the ferry's answer has arrived" in normalized
+    # The detector ends the question at the next heading, so one inside it would
+    # lose the operator the options and page the first part as another question.
+    assert "Write it without Markdown headings" in normalized
     # A shell tool that hands control back early costs a model call each time.
     assert "`yield_time_ms`, pass 300000" in normalized
     assert "wait on that same command again" in normalized

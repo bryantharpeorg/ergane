@@ -541,6 +541,10 @@ def _operator_context_masks(
     the clone those are the operator's live copies, uncommitted edits and local
     rules included, which no reviewer of the story ever sees. The worktree holds
     the committed ones, and they stay as they are.
+
+    A file is blank from the start of the attempt, which is when the CLI reads it.
+    The kernel drops a mount on one file when that file is replaced on the host, as
+    an editor or a checkout does, so a CLI that reads it again after that sees it.
     """
     above = [tree for tree in trees if tree != worktree and worktree.is_relative_to(tree)]
     masks: list[tuple[str, str, str]] = []

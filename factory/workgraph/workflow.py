@@ -270,6 +270,7 @@ with workflow.unsafe.imports_passed_through():
         rung_personas,
         uncharged_reason_for,
         usage_window_bound_spent,
+        usage_window_exhaustion,
     )
     from factory.versioning import workflow_versioning_behavior
     # Recorded persona validation imports the scorer's effort catalog. Keep
@@ -3311,9 +3312,10 @@ class EpicWorkflow:
                             usage_window_spent=True,
                         )
                     )
-                    if not self._record_usage_window_stop(
+                    self._record_usage_window_stop(
                         record, persona, routing, adapter_result
-                    ):
+                    )
+                    if self._usage_window_exhausted(record) is None:
                         # The same rung again, whichever it was: the ladder is asked
                         # only once a run of these stops has reached its bound.
                         await self._wait_for_usage_window(record, adapter_result)
@@ -3667,6 +3669,10 @@ class EpicWorkflow:
 
                 if action in _TERMINAL_ACTIONS:
                     break
+                if window_spent:
+                    # Answered with another attempt, so the stop is no longer what
+                    # the status should say about this node.
+                    record.attempt_note = None
 
                 persona, rung = self._rung_selection(action, node, request.config)
             except _LaunchFailed as exc:
@@ -3878,8 +3884,8 @@ class EpicWorkflow:
         persona: str,
         routing: ResolvedPersona,
         result: AdapterResult,
-    ) -> bool:
-        """Record a stop that spends no rung; answer whether its bound is spent.
+    ) -> None:
+        """Record a stop that spends no rung.
 
         Not `pre_agent`, even where no turn ran: that flag has a bound and a remedy
         of its own, and neither fits an account that works again in an hour.
@@ -3895,8 +3901,11 @@ class EpicWorkflow:
             )
         )
         record.attempt_note = usage_window_note(result.detail)
+
+    def _usage_window_exhausted(self, record: NodeRecord) -> ExhaustedBound | None:
+        """The bound on a run of those stops once it is spent, else `None`."""
         history, escalations = self._ladder_view(record)
-        return usage_window_bound_spent(history, len(escalations))
+        return usage_window_exhaustion(history, len(escalations))
 
     async def _wait_for_usage_window(
         self, record: NodeRecord, result: AdapterResult
@@ -6771,6 +6780,8 @@ class EpicWorkflow:
           KILL_EPIC]` (FR-007). `RETRY` grants exactly one more cycle; 1h
           silence or `KILL` ends the node KILLED, branch preserved (FR-008);
           `PAUSE_EPIC` parks the node and pauses the epic; `KILL_EPIC` ends both.
+        - **A spent usage window** → wait, then the same cycle again. A run of
+          them pages on its own bound, and there silence pauses the epic.
 
         A recovery cycle that PASSes re-pushes + re-enqueues the same PR and
         starts a fresh poll — the landing is back on the queue (FR-005).
@@ -7000,10 +7011,38 @@ class EpicWorkflow:
                 break
             # The provider stopped the recovery, so the cycle it belongs to is not
             # over: the same one starts again once the account can be used.
-            await self._wait_for_usage_window(record, result)
-            if self._kill_requested:
-                result = None
-                break
+            exhausted = self._usage_window_exhausted(record)
+            if exhausted is None:
+                await self._wait_for_usage_window(record, result)
+                if self._kill_requested:
+                    result = None
+                    break
+            else:
+                # Not the exhaustion below: no recovery ran to its end, and the queue
+                # refused nothing a second time. So RETRY is offered however many
+                # cycles are left, because it starts this one again and spends no other.
+                resolution = await self._escalate_landing(
+                    graph,
+                    request,
+                    record,
+                    retry_grants_work=True,
+                    note=(
+                        f"{usage_window_note(result.detail)} RETRY starts the same "
+                        "recovery cycle again and spends no other."
+                    ),
+                    exhausted_bound=_bound_sentence(exhausted),
+                    default_choice=EscalationChoice.PAUSE_EPIC,
+                    cause="usage_window_spent",
+                )
+                if resolution != EscalationChoice.RETRY.value:
+                    await self._apply_landing_resolution(
+                        graph, request, resolved, resolution, sources, judge
+                    )
+                    return
+                record.attempt_note = None
+            # Either may have taken hours, and a merge leaves nothing to recover.
+            if await self._merged_meanwhile(graph, record):
+                return
         if result is _PRE_ATTEMPT_KILL:
             return
         # The attempt took as long as an attempt takes. Merged behind it, there
@@ -7276,10 +7315,10 @@ class EpicWorkflow:
         quoted into the prompt, and the full 002 ladder authority (gates →
         output → judge). Returns the `VerificationResult` on PASS, the typed
         pre-attempt kill on an admission cancellation, the adapter's own result
-        when a spent usage window stopped the attempt and is worth waiting out,
-        `_RecoveryNeverRan` when no agent or no gate started or the provider keeps
-        refusing the account, and `None` on a failed attempt — the caller routes
-        both of the last two to escalation, and charges only the failure.
+        when a spent usage window stopped the attempt, which the caller waits out or
+        pages for, `_RecoveryNeverRan` when no agent or no gate started, and `None`
+        on a failed attempt — the caller routes both of the last two to escalation,
+        and charges only the failure.
 
         The persona is the caller's, not the node's: a conflicted re-sync hands
         this tree to the debugger and a clean one keeps the node's own builder
@@ -7529,16 +7568,10 @@ class EpicWorkflow:
             if self._usage_window_spent(adapter_result):
                 # Nothing is committed here, unlike on the ladder: a conflicted
                 # tree is this attempt's job, and a commit would call it resolved.
-                bound_spent = self._record_usage_window_stop(
+                self._record_usage_window_stop(
                     record, persona, routing, adapter_result
                 )
-                if not bound_spent:
-                    return adapter_result
-                if not self._refunds_recoveries():
-                    return None
-                reason = record.attempt_note or ""
-                record.terminal_reason = f"the landing's recovery did not run: {reason}"
-                return _RecoveryNeverRan(reason)
+                return adapter_result
             result, _verdict = await self._verify(
                 request,
                 resolved,

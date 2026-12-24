@@ -328,8 +328,8 @@ A later tag carries more. Commits after 0.9.0 already add these:
 - A Claude Code or Codex builder whose account runs out of its usage window no
   longer fails its story. The work so far is kept, `ergane build status` says when
   the next attempt starts, and no attempt is charged. The fourth such stop in a row
-  asks the operator. A gateway model's limit reached in the middle of an attempt
-  still counts as an ordinary failure.
+  asks the operator, and silence pauses the epic. A gateway model's limit reached in
+  the middle of an attempt still counts as an ordinary failure.
 - A builder that has gone quiet says so. When its output, its session files and the
   CPU time of its processes have not moved for 15 minutes, `ergane build status`
   shows it, and after 30 minutes the operator gets one message for that attempt. A

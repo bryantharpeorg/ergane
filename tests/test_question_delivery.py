@@ -597,8 +597,11 @@ async def test_find_ferried_question_reuses_a_pending_row_the_ferry_wrote(
         ("## OPERATOR QUESTION\n" + " ".join(QUESTION_TEXT.split()), True),
         ("May I add a dependency?", False),
         (QUESTION_TEXT + " And may I add a dependency?", False),
+        # What is left of a longer question that a heading cut: the lost part
+        # may have asked for something else.
+        (QUESTION_TEXT.partition("\n\n")[0], False),
     ],
-    ids=["same", "same-rewrapped", "another", "same-and-more"],
+    ids=["same", "same-rewrapped", "another", "same-and-more", "only-its-opening"],
 )
 async def test_a_ferried_row_is_adopted_only_for_the_question_it_asks(
     env: ActivityEnvironment, db_path: Path, telegram_env: None, bot: FakeBot,

@@ -394,17 +394,9 @@ def exhausted_bound(
             ),
         )
 
-    if usage_window_bound_spent(history, grants):
-        return ExhaustedBound(
-            dial="usage window stops in a row",
-            value=MAX_USAGE_WINDOW_STOPS,
-            note=(
-                f"the provider stopped {usage_window_stops(history)} attempts in a row "
-                "because the account's usage window is spent, and the factory waited "
-                f"after each of them but the last{granted}. No rung of the ladder was "
-                "spent. Another attempt works once the account has usage left"
-            ),
-        )
+    window = usage_window_exhaustion(history, grants)
+    if window is not None:
+        return window
 
     if (
         config.debugger_cycles
@@ -595,6 +587,29 @@ def usage_window_bound_spent(history: Sequence[AttemptRecord], grants: int = 0) 
     A grant lifts the bound by one, the way it lifts the other two.
     """
     return usage_window_stops(history) >= MAX_USAGE_WINDOW_STOPS + grants
+
+
+def usage_window_exhaustion(
+    history: Sequence[AttemptRecord], grants: int = 0
+) -> ExhaustedBound | None:
+    """That bound as the operator reads it, or `None` while it is not spent.
+
+    Asked apart from `exhausted_bound` by a landing recovery, which reaches this
+    bound too and is on no rung of the ladder.
+    """
+    if not usage_window_bound_spent(history, grants):
+        return None
+    granted = f", plus {grants} granted by escalation" if grants else ""
+    return ExhaustedBound(
+        dial="usage window stops in a row",
+        value=MAX_USAGE_WINDOW_STOPS,
+        note=(
+            f"the provider stopped {usage_window_stops(history)} attempts in a row "
+            "because the account's usage window is spent, and waiting for it did not "
+            f"help{granted}. No rung of the ladder was spent. Another attempt works "
+            "once the account has usage left"
+        ),
+    )
 
 
 def _cycles_run(

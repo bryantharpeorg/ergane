@@ -610,6 +610,7 @@ The pipeline, cheapest signal first:
    committed, its key and lease are closed, and the same rung starts again when the
    window resets (at most six hours per wait, one hour where the CLI recorded no
    reset). The fourth such stop in a row escalates with `PAUSE_EPIC` as its default.
+   A landing recovery stopped this way starts its cycle again by the same rules.
 
 ### 6.1 Evidence store (SQLite)
 
@@ -1005,9 +1006,10 @@ node home inside them except the agent's own is covered by an empty mount, becau
 home can hold a copied login. Where the worktree is inside the target clone, the
 clone's own `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` and `.claude/` are hidden from the
 agent too, so it loads the committed copies in its worktree and not the operator's
-live ones. bwrap reads its options from memory, so the attempt's
-key is on no command line. The host runtime has no such boundary: an agent there can
-read anything the worker user can.
+live ones. One of those files that is replaced on the host while an attempt runs is
+visible to that attempt from then on. bwrap reads its options from memory, so the
+attempt's key is on no command line. The host runtime has no such boundary: an agent
+there can read anything the worker user can.
 
 ## 9. Escalation: Telegram notifier
 

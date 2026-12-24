@@ -371,10 +371,11 @@ constraint you cannot satisfy and cannot safely relax — you may ask the operat
 one kind of question, in one place, and the bar is high.
 
 Whichever way you ask, the question names the fork you are at, the options you
-considered, and your lean. It is for a genuinely blocking fork only: not a check
-you could run yourself, not a doubt the spec or plan already answers, and not a
-preference. Ask only when proceeding without the answer would be wrong;
-otherwise keep working.
+considered, and your lean. Write it without Markdown headings: under the marker
+below, a heading ends the question, and what follows it is lost. It is for a
+genuinely blocking fork only: not a check you could run yourself, not a doubt the
+spec or plan already answers, and not a preference. Ask only when proceeding
+without the answer would be wrong; otherwise keep working.
 
 Ask through the ferry first. Your process and context stay alive while the
 answer travels, so you pay seconds of resumed work rather than a fresh dispatch

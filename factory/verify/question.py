@@ -150,6 +150,11 @@ def same_question(one: str, other: str) -> bool:
 
     Line breaks and the marker heading do not count. Anything else does: an answer
     given to one question must never be handed over as the answer to another.
+
+    A question that holds a heading is therefore asked again, because its body under
+    the marker was cut there. Cutting both texts would match them, and would match any
+    two questions that open alike and differ below the heading. The prompt asks for
+    no headings.
     """
 
     def words(text: str) -> list[str]:

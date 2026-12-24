@@ -32,7 +32,7 @@ from factory.verify.models import (
     VerificationConfig,
 )
 from factory.workgraph import workflow as workflow_module
-from factory.workgraph.models import AdapterResult, AttemptContext, NodeState
+from factory.workgraph.models import AdapterResult, AttemptContext, EpicState, NodeState
 from tests.test_interpreter import (
     ANSWER_TEXT,
     QUESTION_BODY,
@@ -234,9 +234,109 @@ async def test_a_stopped_recovery_starts_again_in_the_same_cycle(env: Any) -> No
     assert 2 not in [salvage.attempt for salvage in script.salvages]
 
 
+#: Attempt 1 passes and the queue rejects it, so the recovery starts at 2.
+STOPPED_IN_RECOVERY = set(range(2, 2 + MAX_USAGE_WINDOW_STOPS))
+
+
+def rejected_then_stopped(env: Any, stopped: set[int], **kwargs: Any) -> LimitedWorld:
+    script = LimitedWorld(
+        {"us1": [passing() for _ in range(max(stopped) + 1)]},
+        env=env, stopped=stopped, **kwargs,
+    )
+    script.script_landing("us1", checks_failed_snapshot(), merged_snapshot())
+    script.script_sync("us1", clean=True, base_ref="c0ffee")
+    return script
+
+
+@pytest.mark.parametrize("delivered", [True, False], ids=["silence", "nobody-was-reached"])
+async def test_stops_in_a_row_in_a_recovery_pause_the_epic_and_say_why(
+    env: Any, delivered: bool
+) -> None:
+    """The story is verified, and its account is what stopped. The page used to say
+    that the queue had rejected it again, and nobody answering killed it."""
+    script = rejected_then_stopped(env, STOPPED_IN_RECOVERY, delivered=delivered)
+
+    async with start_epic(env, script, graph=one_node()) as handle:
+        await env.sleep(MAX_USAGE_WINDOW_STOPS * RESETS_IN)
+        paused = await wait_for_status(
+            handle, lambda status: status.epic_state == EpicState.PAUSED, what="the pause"
+        )
+        assert states(paused) == {"us1": NodeState.WAITING_OPERATOR}
+        await handle.signal("kill_epic")
+        await handle.result()
+
+    assert set(script.launched_at) == {1, *STOPPED_IN_RECOVERY}
+    [page] = script.escalation_requests
+    assert page.default_choice == EscalationChoice.PAUSE_EPIC
+    assert EscalationChoice.RETRY in page.choices
+    assert "usage window" in page.exhausted_bound
+    assert "max_recovery_cycles" not in page.exhausted_bound
+    assert REFUSAL in page.history_summary
+
+
+async def test_an_operators_retry_starts_the_stopped_recovery_again_at_once(env: Any) -> None:
+    """They have topped the account up. One press is one more attempt, so an account
+    that still has nothing left asks again."""
+    after_the_first_press = max(STOPPED_IN_RECOVERY) + 1
+    script = rejected_then_stopped(
+        env, STOPPED_IN_RECOVERY | {after_the_first_press}, press="RETRY"
+    )
+
+    status = await run_epic(env, script, graph=one_node())
+
+    node = status.nodes["us1"]
+    assert states(status) == {"us1": NodeState.MERGED}
+    assert len(script.escalation_requests) == 2
+    assert node.recovery_cycles == 1
+    assert node.attempt_note is None
+    launched = script.launched_at
+    assert launched[after_the_first_press] - launched[after_the_first_press - 1] < RESETS_IN
+
+
+async def test_an_operators_retry_on_the_ladder_takes_the_note_away(env: Any) -> None:
+    stopped = set(range(1, 1 + MAX_USAGE_WINDOW_STOPS))
+    script = LimitedWorld(
+        {"us1": [passing() for _ in range(len(stopped) + 1)]},
+        env=env, stopped=stopped, press="RETRY",
+    )
+
+    status = await run_epic(env, script, graph=one_node(), halt_after_pass=True)
+
+    assert states(status) == {"us1": NodeState.PASSED}
+    assert len(script.escalation_requests) == 1
+    assert status.nodes["us1"].attempt_note is None
+
+
+async def test_a_pull_request_that_merged_during_the_wait_is_not_recovered_again(
+    env: Any,
+) -> None:
+    """The wait can last hours, and somebody may merge the request by hand."""
+    script = rejected_then_stopped(env, {2})
+    script.script_landing("us1", checks_failed_snapshot())
+
+    async with start_epic(env, script, graph=one_node()) as handle:
+        # Long enough for the queue to be polled, and well short of the reset.
+        await env.sleep(RESETS_IN / 2)
+        await wait_for_status(
+            handle,
+            lambda status: "us1" in status.nodes
+            and "next attempt starts" in (status.nodes["us1"].attempt_note or ""),
+            what="the wait",
+        )
+        # The world repeats a rejection until the next offer. A merge outranks it.
+        script._rejections.clear()
+        script.script_landing("us1", merged_snapshot())
+        await env.sleep(RESETS_IN)
+        status = await handle.result()
+
+    assert states(status) == {"us1": NodeState.MERGED}
+    assert set(script.launched_at) == {1, 2}
+
+
+@pytest.mark.parametrize("in_recovery", [False, True], ids=["ladder", "recovery"])
 @pytest.mark.parametrize("waits", [True, False], ids=["waited", "recorded-before-the-wait"])
 async def test_both_kinds_of_history_replay(
-    env: Any, monkeypatch: pytest.MonkeyPatch, waits: bool
+    env: Any, monkeypatch: pytest.MonkeyPatch, waits: bool, in_recovery: bool
 ) -> None:
     real_patched = workflow_module.workflow.patched
     if not waits:
@@ -244,11 +344,19 @@ async def test_both_kinds_of_history_replay(
             workflow_module.workflow, "patched",
             lambda name: name != workflow_module.USAGE_WINDOW_WAIT_PATCH and real_patched(name),
         )
-    script = LimitedWorld({"us1": [failing(1), passing()]}, env=env, stopped={1})
-    async with start_epic(env, script, graph=one_node(), halt_after_pass=True) as handle:
+    if in_recovery:
+        script = rejected_then_stopped(env, STOPPED_IN_RECOVERY, press="RETRY")
+    else:
+        script = LimitedWorld({"us1": [failing(1), passing()]}, env=env, stopped={1})
+    async with start_epic(
+        env, script, graph=one_node(), halt_after_pass=not in_recovery
+    ) as handle:
         await handle.result()
         history = await handle.fetch_history()
-    assert len(script.gate_requests) == (1 if waits else 2)
+    # A recovery is verified too: once for the landing, and once for the attempt
+    # that ends the cycle. Without the wait that is the first one stopped.
+    assert len(script.gate_requests) == (2 if in_recovery or not waits else 1)
+    assert len(script.escalation_requests) == (1 if in_recovery and waits else 0)
 
     monkeypatch.setattr(workflow_module.workflow, "patched", real_patched)
     await Replayer(

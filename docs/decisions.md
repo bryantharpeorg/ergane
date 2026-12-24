@@ -3573,9 +3573,10 @@ the prompt said nothing about it, and 4 when it told Codex to pass a long
 `yield_time_ms`. The prompt now says that. A wait of 30 minutes was not measured, and
 on Codex it may use more input than the fresh attempt it saves.
 
-A builder that repeats its question in other words makes the operator read it
-twice. An answer that arrives after the agent last looked and before its marker is
-read is recorded and not carried over: the question is asked again.
+A builder that repeats its question in other words, or puts a heading in it, which
+the prompt tells it not to do, makes the operator read it twice. An answer that
+arrives after the agent last looked and before its marker is read is recorded and
+not carried over: the question is asked again.
 
 ## D-135 · A `days:<n>` packet retention is a note, and Ergane never acts on it (decided)
 
