@@ -55,6 +55,7 @@ import asyncio
 import math
 import os
 import sqlite3
+import time
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -100,8 +101,16 @@ KEY_ISSUANCE_FAILED = "KEY_ISSUANCE_FAILED"
 #: dispatch, so a rerun rebuilds exactly the same unattributable row.
 ATTRIBUTION_INCOMPLETE = "ATTRIBUTION_INCOMPLETE"
 
-# Three bounded snapshots allow the proxy's asynchronous log writer to catch up.
-FINAL_READ_DELAYS = (1.0, 2.0)
+#: Waits before each re-read of a finished key. The proxy publishes request rows
+#: in batches roughly ten seconds apart, so the reads must reach past one whole
+#: batch and then confirm it: a shorter window recorded most of the judge's
+#: single-request keys as unknown while the proxy held their row.
+FINAL_READ_DELAYS = (1.0, 2.0, 4.0, 8.0, 4.0)
+
+#: No read starts later than this many seconds after the first one. Every proxy
+#: call may hang for its own timeout, and a teardown that outlives its activity
+#: writes no row at all, which is worse than a row that says "unknown".
+FINAL_READ_WINDOW_S = 60.0
 
 #: The dimensions every rollup groups by (FR-006) — the ones whose absence a
 #: reader of the ledger cannot detect, because the row simply is not in the
@@ -682,13 +691,19 @@ async def _read_final_usage(
 
     A successful HTTP response is not evidence of a complete request log. The
     proxy writes asynchronously and historically discarded duplicate provider IDs.
+    Rows that add up to the key's own spend prove the log caught up. On a free
+    model both sides are zero whatever is missing, so only the last read, taken
+    after the proxy's next batch, may confirm one.
     """
     if client is None:
         return None
     spend: float | None = None
     best = aggregate_rows([])
     previous: AggregatedUsage | None = None
-    for delay in (0.0, *FINAL_READ_DELAYS):
+    started = time.monotonic()
+    for remaining, delay in zip(range(len(FINAL_READ_DELAYS), -1, -1), (0.0, *FINAL_READ_DELAYS)):
+        if time.monotonic() - started + delay >= FINAL_READ_WINDOW_S:
+            break
         if delay:
             await asyncio.sleep(delay)
         try:
@@ -708,7 +723,8 @@ async def _read_final_usage(
             for row in rows for field in ("prompt_tokens", "completion_tokens")
         )
         consistent = spend is not None and math.isclose(current.spend_usd, spend, rel_tol=1e-6, abs_tol=1e-8)
-        if usable and consistent and current == previous:
+        priced = bool(spend) or bool(current.spend_usd)
+        if usable and consistent and current == previous and (priced or not remaining):
             return _ConfirmedUsage(
                 spend, current, observations=_observations(rows, lease)
             )

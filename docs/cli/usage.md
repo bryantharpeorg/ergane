@@ -79,9 +79,12 @@ New ledger fields are `usage_source` (`gateway`, runner name, `mixed`, `unknown`
 migration does not retroactively certify them. Read-only usage commands can read
 old ledgers without migrating them. The writer upgrades the schema additively.
 
-A gateway teardown reads up to three snapshots, with 1 and 2 second pauses,
-and requires stable, usable token detail and agreement between request-log and
-key cost. Matching costs alone cannot establish completeness: free models still
+A gateway teardown re-reads the request log for up to about 20 seconds, because
+the proxy writes request rows in batches some ten seconds apart, and requires
+stable, usable token detail and agreement between request-log and key cost. It
+stops as soon as a priced key's rows add up to its spend. A free model's zero
+cost agrees with any number of rows, so its usage is confirmed only by the last
+read. Matching costs alone cannot establish completeness: free models still
 need token-bearing request records. Persistent inconsistencies remain partial;
 confirmed measurements survive a retry after key revocation. Live build status
 continues to report proxy cost only, explicitly labelled as an estimate.
