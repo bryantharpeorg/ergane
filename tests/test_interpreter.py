@@ -4587,6 +4587,7 @@ async def test_the_workflow_declares_only_its_repository_relative_spec_directory
     assert states(status) == {"us1": NodeState.MERGED}
     assert script.output_requests
     assert {r.dispatched_spec_dir for r in script.output_requests} == {expected_directory}
+    assert {r.story_key for r in script.output_requests} == {graph.nodes[0].story_key}
 
 
 @pytest.mark.parametrize("external_spec", [False, True])

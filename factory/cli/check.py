@@ -144,6 +144,7 @@ def _render_output(result: OutputCheck, *, diff_size_limit: int) -> str:
         lines.append(
             f"size_refusal: {refusal.total_bytes} > {refusal.limit_bytes} bytes"
         )
+        lines.append(f"measured_from_base: {refusal.base_sha or 'not recorded'}")
         lines.append("largest_files:")
         lines.extend(
             f"  {entry.path}: {entry.size_bytes} bytes"

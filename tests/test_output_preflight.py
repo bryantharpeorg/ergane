@@ -91,6 +91,7 @@ def test_cli_names_an_oversize_refusal(tmp_path: Path, capsys) -> None:
     assert code == 1
     assert "output: FAIL" in shown
     assert "size_refusal:" in shown
+    assert f"measured_from_base: {base}" in shown.splitlines()
     assert "limit_bytes: 1" in shown
     assert "module.py" in shown
 

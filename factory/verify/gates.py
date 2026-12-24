@@ -63,7 +63,9 @@ from typing import IO, Callable, Mapping, Protocol, Sequence
 
 from factory.sandbox_scratch import ScratchError, ScratchLease, finish_scratch, inspection_source
 
+from factory.verify.evidence_bounds import first_named
 from factory.verify.factory_yaml import (
+    LEGACY_MANIFEST_NAME,
     MANIFEST_NAME,
     PARSE_CLI_OK,
     PARSE_CLI_REJECTED,
@@ -2298,6 +2300,8 @@ def _to_result(
     cover a snapshot the check could not read either: declaring what a gate
     writes is not a claim about a tree git refused, and fail-closed is this
     module's rule wherever the evidence is missing rather than merely expected.
+    Nor does it cover the gate manifest: a node that weakened a gate could have
+    that gate put the file back before the output check reads it.
     """
     if outcome.timed_out:
         status, exit_code = GateStatus.TIMEOUT, None
@@ -2309,6 +2313,8 @@ def _to_result(
     elif outcome.exit_code != 0:
         status, exit_code = GateStatus.FAIL, outcome.exit_code
     elif snapshot_error:
+        status, exit_code = GateStatus.DIRTIED_WORKTREE, 0
+    elif {MANIFEST_NAME, LEGACY_MANIFEST_NAME}.intersection(worktree_writes):
         status, exit_code = GateStatus.DIRTIED_WORKTREE, 0
     elif not writes_declared and tuple(
         path
@@ -2349,6 +2355,8 @@ def _to_result(
         output_tail=tail,
         output_truncated=output_truncated,
         concurrent_gates=concurrent_gates,
-        worktree_writes=worktree_writes,
+        # Shortened only here, after the status was decided from every path.
+        worktree_writes=tuple(first_named(worktree_writes, str)),
+        worktree_writes_total=len(worktree_writes),
         writes_declared=writes_declared,
     )

@@ -122,6 +122,22 @@ def test_a_declared_gate_that_writes_still_passes(tmp_path: Path) -> None:
     assert (worktree / WRITTEN_PATH).read_text(encoding="utf-8") == "generated\n"
 
 
+def test_no_declaration_lets_a_gate_rewrite_the_manifest(tmp_path: Path) -> None:
+    """A node could weaken a gate and have that gate put the file back, so that the
+    output check, which reads the disk after the gates, found nothing changed."""
+    worktree = _node_worktree(tmp_path, ignore=IGNORED_BY_THE_REAL_GATE)
+    manifest = _manifest(
+        worktree, {"test": f"echo restored > {MANIFEST_NAME}"}, writes={"test": True}
+    )
+
+    [result] = run_gates(
+        worktree, manifest_path=manifest, executor=SubprocessGateExecutor()
+    )
+
+    assert result.status is GateStatus.DIRTIED_WORKTREE
+    assert result.worktree_writes == (MANIFEST_NAME,)
+
+
 # --- T028 US3-S2: the declaration is on the evidence, not only in config -----
 
 

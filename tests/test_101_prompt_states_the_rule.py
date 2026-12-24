@@ -36,6 +36,7 @@ from __future__ import annotations
 import inspect
 import re
 import warnings
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -304,17 +305,25 @@ def test_guidance_sends_the_gate_command_to_the_manifest_the_factory_reads(
     assert f"do not add `{MANIFEST_NAME}`" in closing
 
 
-def test_guidance_asks_before_an_undeclared_edit_to_the_manifest() -> None:
-    """The recipe ends in an edit to the file that decides what grades the node.
-
-    A builder may not make that edit on its own authority, so the recipe has to
-    say so itself. Left out, it is once more guidance that is almost right.
-    """
+def test_guidance_says_when_the_manifest_edit_is_the_operators() -> None:
+    """The recipe ends in an edit the output check refuses in an undeclared story."""
     closing = " ".join(guidance_of(build()).rsplit("```", 1)[1].split())
 
     assert "decides what grades your work" in closing
-    assert "if none of this story's `spec.md`, `plan.md` and `tasks.md` names it" in closing
-    assert "ask under `## OPERATOR QUESTION` before you edit it" in closing
+    assert "refused unless your story declares it" in closing
+    assert "`writes` in the plan's Refinement Record" in closing
+    assert "ask under `## OPERATOR QUESTION`" in closing
+
+
+def test_a_gate_that_dirtied_the_worktree_does_not_send_a_builder_to_the_manifest() -> None:
+    evidence = failed_attempt()
+    [gate] = evidence.result.gate_results
+    dirtied = replace(gate, status=GateStatus.DIRTIED_WORKTREE, worktree_writes=("out.txt",))
+    result = replace(evidence.result, gate_results=[dirtied])
+    prompt = " ".join(build(prior_attempts=[replace(evidence, result=result)]).split())
+
+    told = prompt[prompt.index("changed the node worktree while it ran"):]
+    assert told.index("only if your story declares the gate manifest") < told.index("out.txt")
 
 
 # --- T003 (spec US1-S3, FR-003) -----------------------------------------------

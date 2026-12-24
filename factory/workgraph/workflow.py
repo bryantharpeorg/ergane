@@ -4047,6 +4047,7 @@ class EpicWorkflow:
         output_input = CheckOutputInput(
             worktree_path=prepared.path,
             write_scope=write_scope,
+            story_key=node.story_key,
             frozen_files=frozen_contract_files(request.graph, node.id),
             dispatched_spec_dir=dispatched_spec_directory(
                 request.graph.specs_root, request.graph.target_repo, request.graph.feature,

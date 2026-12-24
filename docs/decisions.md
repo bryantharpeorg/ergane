@@ -3456,6 +3456,38 @@ and it is wrong" for an unreachable judge and left this case out.
 **Number**: D-130 was reserved for this fix during the bug bash. D-125 to D-129
 are left for work already in flight.
 
+## D-131 · A story never changes another spec's criteria (decided)
+
+**Date**: 2026-12-24
+
+**Source**: The 2026-12-23 bug bash, under the operator's general instruction to
+fix the open bugs. The operator has not ruled on this entry individually.
+
+**Decision**: The output check refuses a story's diff that changes, deletes or
+renames `spec.md`, `plan.md` or `tasks.md` of any spec beside the one it was
+dispatched on. Spec 137 refused only the dispatched spec's own three documents.
+It let another spec's pass, called refusing them "a different rule with a
+different blast radius", and filed that gap as an open finding. This entry closes
+it.
+
+- A new spec directory is still allowed, so a story can be dispatched to write a
+  spec. So is another spec's evidence.
+- A document that changed only because the node merged the landing branch is not
+  refused. One that the node then put back the way it was is.
+- When a new spec overrides part of a landed one, the operator annotates the
+  landed spec, not a story. In spec 130 two stories were told to add such notes
+  to 011 and 073. That practice ends here, and the refine-spec skill says so.
+- An operator's hand-back goes through the same check, so it cannot carry such an
+  edit either. The operator makes it in a pull request of its own.
+
+**Why**: `7d9f2079` (009, US2) landed edits to six other specs' `spec.md`. Those
+documents are what other stories are judged against, so a story could make
+another one easier and nothing would say so. Of the story commits since 2026-08-01
+that changed another spec's documents, the last is from 2026-09-07, so the rule
+would not have refused any recent story.
+
+**Number**: D-131 was reserved for this fix during the bug bash.
+
 ## D-135 · A `days:<n>` packet retention is a note, and Ergane never acts on it (decided)
 
 **Date**: 2026-12-23

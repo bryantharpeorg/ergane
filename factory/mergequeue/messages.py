@@ -31,7 +31,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from factory.verify.models import VerificationResult
+from factory.verify.models import OutputCheck, VerificationResult
 
 #: The provenance line's subject. The factory's automated landings are
 #: attributable the same way its salvage commits are — to the machine, never to
@@ -74,7 +74,9 @@ def render_pr_body(
 
     The body is a markdown block: a header naming the node and the spec
     reference, the branch and attempt, the per-gate results, the judge's word,
-    and the provenance line. Nothing else — no gate output tail, no judge
+    and the provenance line. When the diff touches files the story's plan did not
+    declare, it names those too: a reader of the diff can see them but not that
+    nobody planned them. Nothing else — no gate output tail, no judge
     feedback, no transcript path (a public PR is not a place to quote a
     private evidence store).
     """
@@ -98,6 +100,7 @@ def render_pr_body(
         "### Judge",
         _judge_line(result),
         "",
+        *_undeclared_lines(result.output_check),
     ]
     lines += [
         f"- loop: {result.loop_summary}",
@@ -117,6 +120,30 @@ def render_pr_body(
             "",
         ]
     return "\n".join(lines)
+
+
+#: How many undeclared files the body names before it counts the rest. A path can
+#: be 4096 bytes long and GitHub refuses a body over 65536 characters.
+UNDECLARED_LISTED = 10
+
+
+def _undeclared_lines(check: OutputCheck) -> list[str]:
+    """The files the diff changes and the story's plan did not declare, if any."""
+    if not check.undeclared_paths:
+        return []
+    listed = check.undeclared_paths[:UNDECLARED_LISTED]
+    unlisted = check.undeclared_total - len(listed)
+    return [
+        "### Outside the story's declared writes",
+        *[f"- `{_inline(path)}`" for path in listed],
+        *([f"- and {unlisted} more"] if unlisted > 0 else []),
+        "",
+    ]
+
+
+def _inline(path: str) -> str:
+    """A node chooses its file names, and one may not write lines or markup here."""
+    return "".join(char if char.isprintable() and char != "`" else "?" for char in path)
 
 
 def _judge_line(result: VerificationResult) -> str:

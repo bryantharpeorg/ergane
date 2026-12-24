@@ -95,6 +95,26 @@ def _load(lines: list[str]) -> Any:
         raise ValueError(f"invalid YAML: {error}") from error
 
 
+def declared_writes(plan_text: str, story_key: str) -> list[str] | None:
+    """The files the plan's record says `story_key` writes, or None if it does not say.
+
+    None covers a plan with no record, a record that cannot be read and a story
+    it has no entry for. Whoever refuses a bad record does it before dispatch;
+    this reads one for advice, and a guess would be worse than no advice.
+    """
+    try:
+        start, end = record_span(plan_text)
+        record = _load(plan_text.splitlines()[start:end])
+    except (LookupError, ValueError):
+        return None
+    stories = record.get("stories") if isinstance(record, dict) else None
+    story = stories.get(story_key) if isinstance(stories, dict) else None
+    writes = story.get("writes") if isinstance(story, dict) else None
+    if not isinstance(writes, list) or not all(isinstance(path, str) for path in writes):
+        return None
+    return writes
+
+
 def _kept_lines(lines: list[str], story_key: str) -> list[int]:
     """Indices of the record's lines that survive the cut to `story_key`'s entry."""
     heads = [index for index, line in enumerate(lines) if line.startswith("stories:")]

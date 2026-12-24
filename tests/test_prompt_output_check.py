@@ -88,6 +88,8 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Sequence
 
+import pytest
+
 from factory.usage.models import Termination
 from factory.verify.diffbounds import DIFF_INPUT_LIMIT
 from factory.verify.models import (
@@ -303,6 +305,17 @@ def test_every_offending_path_and_its_rule_are_listed_verbatim() -> None:
     assert NOTHING_FAILED_LOUDLY not in section
 
 
+def test_a_refused_file_is_not_always_to_be_removed() -> None:
+    """A file with an unresolved conflict is the node's work: the rule says to fix it."""
+    rule = "conflict marker: line 3 still opens an unresolved merge conflict"
+    section = evidence_section(
+        attempt(failed_check(hygiene_violations=[HygieneViolation("docs/notes.md", rule)]))
+    )
+
+    assert f"docs/notes.md — {rule}" in section
+    assert "or do what the rule beside the path says" in section
+
+
 def test_each_attempt_renders_its_own_output_check_and_no_other_s() -> None:
     """The evidence is *this* attempt's — the property a hardcoded block fails.
 
@@ -349,6 +362,24 @@ def test_a_size_refusal_names_the_total_the_limit_and_the_files() -> None:
         assert entry.path in section
         assert str(entry.size_bytes) in section
     assert NOTHING_FAILED_LOUDLY not in section
+
+
+@pytest.mark.parametrize(
+    ("base_sha", "line"),
+    [("c0ffee" * 6 + "c0ff", "measured from base: " + "c0ffee" * 6 + "c0ff"),
+     (None, "measured from base: not recorded")],
+)
+def test_a_size_refusal_names_the_commit_it_was_measured_from(
+    base_sha: str | None, line: str,
+) -> None:
+    check = failed_check(
+        size_refusal=DiffSizeRefusal(
+            total_bytes=OVERSIZE_TOTAL, limit_bytes=OVERSIZE_LIMIT, largest_files=[],
+            base_sha=base_sha,
+        )
+    )
+
+    assert line in evidence_section(attempt(check)).splitlines()
 
 
 def test_the_limit_rendered_is_the_one_the_record_carries() -> None:

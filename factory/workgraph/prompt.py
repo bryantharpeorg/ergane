@@ -282,9 +282,10 @@ rest as it was printed."""
 #: the text after it covers the second, because a new manifest beside an old one
 #: replaces every gate the old one declares.
 #:
-#: That file also decides what grades the node, so the last sentence sends a
-#: builder whose spec does not name it to the operator before the edit. Told only
-#: how to make the edit, a builder would follow the recipe into a refusal.
+#: That file also decides what grades the node, and the output check refuses a
+#: story that changes it undeclared (`diffcheck.manifest_violations`). So the
+#: section ends by saying when step 2 is the operator's: a builder told only how to
+#: make the edit would follow the recipe into a refusal.
 #:
 #: A git-ignored directory is what keeps the two invariants apart: an ignored
 #: path is not in the judge's diff and does not read as a gate that dirtied the
@@ -312,9 +313,13 @@ PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" npx playwright install chro
 Both steps or neither: the install alone leaves the dependency present in the
 worktree and invisible to the tool. If this repository has only `factory.yaml`,
 edit that one; do not add `ergane.yaml` beside it, because then only the new file
-is read. The one you edit decides what grades your work, so if none of this story's
-`spec.md`, `plan.md` and `tasks.md` names it, ask under `## OPERATOR QUESTION`
-before you edit it."""
+is read.
+
+That file decides what grades your work, so a diff that changes it is refused
+unless your story declares it: its `writes` in the plan's Refinement Record list
+the file or, in a plan with no record, the spec, plan or tasks name it. If yours
+does not, leave the file alone and ask under `## OPERATOR QUESTION` with the exact
+line the gate needs. The operator lands it."""
 
 _OUTPUT_PREFLIGHT = """## Exact output preflight
 
@@ -553,11 +558,12 @@ _ARTIFACTS_MISSING = (
 
 #: 045 FR-001's failure, rendered as the list of what to remove. The rule beside
 #: each path is the actionable half: "which rule refused this?" is the question
-#: the next attempt has to answer before it can shrink its diff.
+#: the next attempt has to answer before it can shrink its diff. A rule may ask
+#: for something else: a file with an unresolved conflict stays in the diff.
 _HYGIENE_REFUSED = (
     "The diff carries paths it may not carry, so it was refused rather than "
     "judged. Every offending path, with the rule that refused it — take these "
-    "out of the diff:"
+    "out of the diff, or do what the rule beside the path says:"
 )
 
 #: 045 FR-003's failure. Named files rather than a bare total, because "your
@@ -568,7 +574,8 @@ _HYGIENE_REFUSED = (
 _SIZE_REFUSED = (
     "The diff is larger than the judge may be shown, so it was refused unread "
     "rather than judged on an abridged copy. Its total, the limit it ran past, "
-    "and the files that account for most of it, biggest first:"
+    "the commit it was measured from, and the files that account for most of it, "
+    "biggest first:"
 )
 
 #: The reachable residue: `decide_passed` refuses a write scope the persona
@@ -596,8 +603,10 @@ _OUTPUT_CHECK_UNEXPLAINED = (
 _GATE_WROTE_INTO_THE_WORKTREE = (
     "changed the node worktree while it ran, and the judge's patch is assembled "
     "from that worktree afterwards — so this gate edited the evidence it was "
-    "scored on, which is why it did not pass despite its exit code. Fix the "
-    "gate command, not the code it measured. Every path it wrote:"
+    "scored on, which is why it did not pass despite its exit code. The gate "
+    "command needs fixing, not the code it measured. Edit it only if your story "
+    "declares the gate manifest, and otherwise ask for the change under "
+    "`## OPERATOR QUESTION`. Every path it wrote:"
 )
 
 #: Said under the judge's quoted feedback when it reports a criterion no diff can
@@ -1152,6 +1161,9 @@ def _gate_writes_block(gate: GateResult) -> str:
     it could only be a worse one.
     """
     listing = "\n".join(gate.worktree_writes)
+    unnamed = gate.writes_counted - len(gate.worktree_writes)
+    if unnamed:
+        listing += f"\n({unnamed} more path(s), not listed)"
     return (
         f"Gate `{gate.name}` (`{gate.command}`) {_GATE_WROTE_INTO_THE_WORKTREE}"
         f"\n\n{_quote(listing)}"
@@ -1214,7 +1226,7 @@ def _hygiene_listing(violations: Sequence[HygieneViolation]) -> str:
 
 
 def _size_listing(refusal: DiffSizeRefusal) -> str:
-    """The refusal's own numbers: how far over, and what spent it.
+    """The refusal's own numbers: how far over, from which commit, and what spent it.
 
     Bytes, the unit the cap is in — a file of forty very long lines can cost
     more of the budget than one of four hundred short ones, and a figure in the
@@ -1223,6 +1235,7 @@ def _size_listing(refusal: DiffSizeRefusal) -> str:
     lines = [
         f"total: {refusal.total_bytes} bytes",
         f"limit: {refusal.limit_bytes} bytes",
+        f"measured from base: {refusal.base_sha or 'not recorded'}",
     ]
     if refusal.largest_files:
         lines.append("largest files:")

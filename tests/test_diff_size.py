@@ -48,7 +48,8 @@ from typing import Callable
 import pytest
 
 from factory.config import WriteScope
-from factory.verify.diffcheck import WorktreeMissingError, check_output
+from factory.verify import diffcheck
+from factory.verify.diffcheck import WorktreeMissingError, check_output, diff_size_refusal
 from factory.verify.diffbounds import (
     DIFF_INPUT_LIMIT,
     OVERSIZE_FILES_NAMED,
@@ -281,6 +282,93 @@ def test_an_oversized_diff_is_refused_before_the_judge_is_asked(
     assert result.judge is None, "never ran is a different fact from ran and agreed"
     with pytest.raises(CompleteInputRefused, match="incomplete review input"):
         build_prompt(CRITERIA, worktree_diff(worktree, base_ref=base))
+
+
+# --- the refusal says which commit it measured from --------------------------
+
+
+def test_two_refusals_of_one_size_name_the_different_commits_they_measured_from(
+    node_worktree: Callable[..., Path],
+) -> None:
+    """An honest overrun and a wrong base used to print the same message.
+
+    Two commits with one tree give the same patch, so the byte count cannot tell
+    them apart. Only the commit can.
+    """
+    worktree = node_worktree()
+    first = base_of(worktree)
+    git(worktree, "commit", "--quiet", "--allow-empty", "-m", "the same tree again")
+    second = base_of(worktree)
+    write(worktree, TRACKED_FILE, WORK)
+
+    refusals = [
+        check_output(worktree, WriteScope.WORKTREE, base_ref=base, diff_size_limit=1).size_refusal
+        for base in (first, second)
+    ]
+
+    assert first != second
+    assert [refusal.base_sha for refusal in refusals] == [first, second]
+    assert refusals[0].total_bytes == refusals[1].total_bytes
+
+
+@pytest.mark.parametrize("base_ref", [None, "HEAD", "refs/heads/moving"])
+def test_a_ref_that_can_move_is_recorded_as_the_commit_it_named(
+    node_worktree: Callable[..., Path], base_ref: str | None,
+) -> None:
+    worktree = node_worktree()
+    base = base_of(worktree)
+    git(worktree, "branch", "moving")
+    write(worktree, TRACKED_FILE, WORK)
+
+    measured = check_output(
+        worktree, WriteScope.WORKTREE, base_ref=base_ref, diff_size_limit=1,
+    ).size_refusal
+    alone = diff_size_refusal(worktree, base_ref, limit=1)
+
+    assert measured is not None and measured == alone
+    assert measured.base_sha == base
+
+
+def test_the_patch_is_read_from_the_commit_that_is_recorded(
+    node_worktree: Callable[..., Path], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Resolving the ref twice could measure one commit and name another."""
+    worktree = node_worktree()
+    base = base_of(worktree)
+    write(worktree, TRACKED_FILE, WORK)
+    bases = []
+
+    def recording(path: Path, *, base_ref: str, **options: object) -> str:
+        bases.append(base_ref)
+        return worktree_diff(path, base_ref=base_ref, **options)
+
+    monkeypatch.setattr(diffcheck.worktrees, "diff", recording)
+    check_output(worktree, WriteScope.WORKTREE, base_ref="HEAD", diff_size_limit=1)
+
+    assert bases == [base]
+
+
+def test_the_base_survives_the_store_and_an_older_row_says_it_was_not_recorded(
+    tmp_path: Path,
+) -> None:
+    refusal = DiffSizeRefusal(
+        total_bytes=5, limit_bytes=1, largest_files=[], base_sha="a" * 40,
+    )
+    refused = OutputCheck(
+        write_scope="worktree", has_diff=True, expected_artifacts=[],
+        artifacts_present=None, passed=False, size_refusal=refusal,
+    )
+    connection = connect(tmp_path / "verification.db")
+    upsert_result(connection, stored_result(refused))
+
+    [loaded] = node_history(connection, "045-judge-diff-hygiene", "us2")
+    assert loaded.output_check.size_refusal == refusal
+
+    row = json.loads(connection.execute("SELECT output_check FROM verification_results").fetchone()[0])
+    del row["size_refusal"]["base_sha"]
+    connection.execute("UPDATE verification_results SET output_check = ?", (json.dumps(row),))
+    [older] = node_history(connection, "045-judge-diff-hygiene", "us2")
+    assert older.output_check.size_refusal.base_sha is None
 
 
 # --- US2-S2: under the limit, nothing moved ---------------------------------

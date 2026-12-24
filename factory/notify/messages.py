@@ -732,29 +732,41 @@ def _gate_line(gate: GateResult) -> str:
     # contended and dirty, and neither fact substitutes for the other.
     if gate.worktree_writes:
         written = gate.worktree_writes
-        line += f" [wrote {len(written)} path(s): {_first_few(written)}]"
+        total = gate.writes_counted
+        line += f" [wrote {total} path(s): {paths_marker(written, total)}]"
     return line
 
 
-#: How many paths one evidence line names before it counts the rest. A
-#: `compileall` gate over a repository writes hundreds, and the line shares
-#: `MESSAGE_LIMIT` with every attempt's evidence — the history the RETRY/KILL
-#: decision actually turns on. Three is enough to recognise the shape of what was
-#: written or refused, which is what the operator reads the line for; the full
-#: set is in the evidence store and in the next attempt's prompt.
+#: How many written paths the operator's gate line names, and how many refused
+#: ones the output check line does, before each counts the rest. A `compileall`
+#: gate over a repository writes hundreds, and these lines share `MESSAGE_LIMIT`
+#: with every attempt's evidence — the history the RETRY/KILL decision actually
+#: turns on. Three is enough to recognise the shape of what was written, which is
+#: what the operator reads the line for; the fuller list is in the evidence store
+#: and in the next attempt's prompt.
 GATE_WRITES_NAMED = 3
 
 
-def _first_few(items: Sequence[str]) -> str:
-    """The first few items, with the remainder counted rather than cut.
+def paths_marker(paths: Sequence[str], total: int) -> str:
+    """The first few written or refused paths, the remainder counted rather than cut.
 
     Silent truncation would read as "that is all of them", which is the one
     thing a marker may not say — so the clip names itself, the way `_tail`
-    names the lines it dropped.
+    names the lines it dropped. `total` counts the paths the record itself left
+    out as well.
     """
-    named = ", ".join(items[:GATE_WRITES_NAMED])
-    remaining = len(items) - GATE_WRITES_NAMED
-    return f"{named}, +{remaining} more" if remaining > 0 else named
+    named = paths[:GATE_WRITES_NAMED]
+    remaining = total - len(named)
+    return ", ".join(named) + (f", +{remaining} more" if remaining > 0 else "")
+
+
+#: How much of a refusal's rule the line quotes: enough for the reason, which every
+#: rule states first, and not for the remedy some of them end with.
+REFUSAL_RULE_SHOWN = 160
+
+
+def _refused_for(rule: str) -> str:
+    return rule if len(rule) <= REFUSAL_RULE_SHOWN else rule[:REFUSAL_RULE_SHOWN] + " …"
 
 
 def output_check_line(check: OutputCheck) -> str:
@@ -767,8 +779,11 @@ def output_check_line(check: OutputCheck) -> str:
     build why` and `ergane build attempts` say it in the page's own words.
 
     Every recorded cause is named, because one attempt can carry several and the
-    first alone sends the operator back for the next. The numbers are the
-    record's: a refusal has to be read under the limit it was refused by.
+    first alone sends the operator back for the next. A refused path carries its
+    rule, because a path alone does not say whether the file is ignored, somebody
+    else's or still in conflict. The numbers are the record's: a refusal has to be
+    read under the limit it was refused by. The size also names the commit it was
+    measured from, because the wrong base and an honest overrun give one number.
     """
     causes: list[str] = []
     if not check.has_diff:
@@ -779,17 +794,23 @@ def output_check_line(check: OutputCheck) -> str:
         expected = ", ".join(check.expected_artifacts) or "(none declared)"
         causes.append(f"expected artifacts missing or empty: {expected}")
     if check.hygiene_violations:
-        carried = [f"{each.path} ({each.rule})" for each in check.hygiene_violations]
-        causes.append(f"the diff carries paths it may not: {_first_few(carried)}")
+        carried = [
+            f"{each.path} ({_refused_for(each.rule)})" for each in check.hygiene_violations
+        ]
+        total = sum(each.paths for each in check.hygiene_violations)
+        causes.append(
+            f"the diff carries {total} path(s) it may not: {paths_marker(carried, total)}"
+        )
     if check.size_refusal is not None:
         size = check.size_refusal
+        base = size.base_sha[:12] if size.base_sha else "a base nobody recorded"
         cause = (
             f"the diff is {size.total_bytes} bytes against a {size.limit_bytes}-byte "
-            f"limit ({size.total_bytes - size.limit_bytes} over)"
+            f"limit ({size.total_bytes - size.limit_bytes} over), measured from {base}"
         )
         if size.largest_files:
             largest = [f"{each.path} ({each.size_bytes} bytes)" for each in size.largest_files]
-            cause += f", largest: {_first_few(largest)}"
+            cause += f", largest: {paths_marker(largest, len(largest))}"
         causes.append(cause)
     if not causes:
         return "output check: FAILED"

@@ -70,6 +70,10 @@ be refused for the log the gates themselves wrote. And it is asked of
 diff-scoped nodes only (045 FR-008): a read node's verdict never consulted git,
 so git can have no opinion about it.
 
+One rule reads the diff's content rather than its paths. A committed merge
+conflict once sat on a target's landing branch for forty minutes, past the
+gates, the judge and the queue, because no layer reads a tree for markers.
+
 **And some clean diffs are simply too big to be judged** (045 FR-003). Over
 `diffbounds.DIFF_INPUT_LIMIT` the judge's copy of the diff is abridged per file
 and the verdict is flagged `truncated_input` — but that flag is a record, not a
@@ -100,20 +104,27 @@ abridged past the point where a criterion is provable makes a PASS meaningless.
 
 from __future__ import annotations
 
+import os
+import posixpath
+import re
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from typing import Mapping, Sequence
 
 from factory.config import WriteScope
 from factory.env import ERGANE_ROOT_ENV, FACTORY_ROOT_ENV, resolve_env_path
-from factory.git_safety import safe_git_env
+from factory.git_safety import NESTED_UNREAD, safe_git_env
 from factory.verify.diffbounds import (
     DIFF_INPUT_LIMIT,
     DIFF_PREFERRED_BYTES,
     DIFF_REFUSAL_THRESHOLD,
     assembled,
     largest_files,
+    size_refusal,
 )
+from factory.verify.evidence_bounds import first_named
+from factory.verify.factory_yaml import LEGACY_MANIFEST_NAME, MANIFEST_NAME
 from factory.verify.gates import scrubbed_env
 from factory.verify.models import (
     DiffAbridgement,
@@ -123,6 +134,7 @@ from factory.verify.models import (
     OutputCheck,
 )
 from factory.workgraph import worktree as worktrees
+from factory.workgraph.story_record import declared_writes
 from factory.workgraph.worktree import DEFAULT_RUNTIME_ROOT, LEGACY_FACTORY_ROOT
 
 #: Scopes whose proof of work is the diff (FR-004).
@@ -130,6 +142,9 @@ DIFF_SCOPES: frozenset[WriteScope] = frozenset({WriteScope.WORKTREE, WriteScope.
 
 #: Scopes whose proof of work is a declared artifact instead (R7).
 ARTIFACT_SCOPES: frozenset[WriteScope] = frozenset({WriteScope.READ})
+
+#: The three documents of a spec that decide what its stories are held to.
+GOVERNING_DOCUMENTS = frozenset({"spec.md", "plan.md", "tasks.md"})
 
 #: Long enough for a cold index on a large repo, short enough that a wedged git
 #: cannot hold the verification open; expiring reads as unreadable, not as clean.
@@ -188,6 +203,7 @@ def check_output(
     strict: bool = False,
     dispatched_spec_dir: str | None = None,
     frozen_files: Mapping[str, str] | None = None,
+    story_key: str = "",
 ) -> OutputCheck:
     """Read the worktree and decide whether this node proved it did work.
 
@@ -235,8 +251,22 @@ def check_output(
 
     `dispatched_spec_dir` identifies the repository-relative directory whose
     spec.md, plan.md and tasks.md govern this attempt (137 FR-001). Diff scopes
-    may not carry those documents; other paths, including the node's evidence,
-    remain eligible. With no declaration the existing checks are unchanged.
+    may not carry those documents, nor change or delete those of any other spec
+    beside it (D-131); other paths, including the node's evidence and a new spec,
+    remain eligible. They may change the repository's gate manifest only when the
+    story declares it (`manifest_violations`). With no declaration the existing
+    checks are unchanged.
+
+    `story_key` is the story being built. With it, the changed files its plan does
+    not list among that story's writes are recorded as advice (`undeclared_paths`),
+    which never moves `passed`.
+
+    Once a node has merged the landing branch, who owns what is measured from the
+    landed commit it took in and no longer from its base: a landed change it only
+    carries is not its own, and a landed change it undid is. Proving that commit
+    asks the remote, so it is asked only when there is a file to record or a
+    commit since the base touched an owned one. The judge's patch and its size are
+    still measured from the node's base, landed changes included.
 
     Raises `WorktreeMissingError` when the worktree is absent, or when git cannot
     read it — the diff, its size, or the ignore rules — and the scope's verdict
@@ -259,37 +289,49 @@ def check_output(
     violations = (
         hygiene_violations(worktree, changed) if scope in DIFF_SCOPES else []
     )
-    if scope in DIFF_SCOPES:
-        violations.extend(dispatched_spec_violations(changed, dispatched_spec_dir))
-        violations.extend(frozen_contract_violations(changed, frozen_files))
-        if has_diff:
-            # Rename detection can hide the old path of committed renames.
-            # Read this rule's path separately, without changing other rules'
-            # inputs, and only when the judge's diff is also needed below.
-            bounds_diff = _git(
-                worktree, "diff", "--no-renames", "--name-only", "-z",
-                base_ref or "HEAD", "--", OPERATOR_BOUNDS_PATH,
-            )
-            if bounds_diff is None:
-                raise WorktreeMissingError(
-                    f"git could not read the operator bounds diff of the node worktree: {worktree}"
-                )
-            extra = [path for path in bounds_diff.split("\0") if path]
-            violations.extend(operator_bounds_violations(changed + extra))
+    undeclared = None
+    if scope in DIFF_SCOPES and has_diff:
+        story = (dispatched_spec_dir, frozen_files, story_key)
+        owned, undeclared = _ownership(worktree, base_ref, changed, *story)
+        if owned or undeclared or _an_owned_path_was_touched(
+            worktree, base_ref, dispatched_spec_dir, frozen_files,
+        ):
+            landed = worktrees.merged_landing_commit(worktree, base_ref=base_ref or "HEAD")
+            if landed is not None:
+                since = _changed_paths(worktree, required=True, base_ref=landed)
+                owned, undeclared = _ownership(worktree, landed, since, *story)
+                # The next attempt may see no difference from its own base here.
+                owned = [
+                    replace(
+                        violation,
+                        rule=f"{violation.rule} (it differs from {landed[:12]}, the landing "
+                        "commit this worktree merged)",
+                    )
+                    for violation in owned
+                ]
+        violations.extend(owned)
     # Diff scopes only, and only when there is a diff to weigh: an empty diff
     # has already failed on `has_diff`, and a read node's patch is evidence
     # rather than the criterion, so neither is worth a read of the tree. One
     # read, one assembly: refusal, preferred warning and abridgement all describe
     # the same returned bytes. Reading the patch twice could measure two trees.
-    patch = (
-        judge_input(worktree, base_ref, **({"strict": True} if strict else {}))
-        if scope in DIFF_SCOPES and has_diff
-        else None
-    )
+    patch = None
+    if scope in DIFF_SCOPES and has_diff:
+        # Resolved once and read from that, so the commit a refusal names is the
+        # commit it was measured from even when the ref moves in between.
+        base_sha = _commit_of(worktree, base_ref)
+        patch = judge_input(worktree, base_sha, **({"strict": True} if strict else {}))
     refusal = None
     warning = None
     abridged = None
     if patch is not None:
+        markers = conflict_marker_violations(patch)
+        if markers:
+            # One that landed is not the node's, once it has merged that commit.
+            landed = worktrees.merged_landing_commit(worktree, base_ref=base_ref or "HEAD")
+            if landed is not None:
+                markers = conflict_marker_violations(judge_input(worktree, landed))
+        violations.extend(markers)
         total, sections = assembled(patch)
         abridged = DiffAbridgement(total_bytes=total, limit_bytes=DIFF_INPUT_LIMIT)
         if diff_size_limit is not None and total > diff_size_limit:
@@ -297,6 +339,7 @@ def check_output(
                 total_bytes=total,
                 limit_bytes=diff_size_limit,
                 largest_files=largest_files(sections),
+                base_sha=base_sha,
             )
         elif total > DIFF_PREFERRED_BYTES:
             warning = DiffSizeWarning(
@@ -322,11 +365,103 @@ def check_output(
             violations=violations,
             refusal=refusal,
         ),
-        hygiene_violations=violations,
+        hygiene_violations=_first_violations(violations),
         size_refusal=refusal,
         abridgement=abridged,
         size_warning=warning,
+        undeclared_paths=(
+            None if undeclared is None else first_named(undeclared, str)[:UNDECLARED_NAMED]
+        ),
+        undeclared_total=len(undeclared or ()),
     )
+
+
+#: How many files outside the story's declared writes the record names.
+UNDECLARED_NAMED = 50
+
+
+def _ownership(
+    worktree: Path, base_ref: str | None, changed: Sequence[str],
+    dispatched_spec_dir: str | None, frozen_files: Mapping[str, str] | None, story_key: str,
+) -> tuple[list[HygieneViolation], list[str] | None]:
+    """Whose files the changes since `base_ref` touch: the refusals, and the undeclared.
+
+    What the plan declares is read at `base_ref` too, where the node cannot have
+    edited it.
+    """
+    # `changed` names a committed rename by its new name only, and the old one is
+    # the file somebody owns.
+    both_ends = _paths_changed_at(worktree, base_ref, "owned files")
+    paths = list(dict.fromkeys([*changed, *both_ends]))
+    owned = dispatched_spec_violations(paths, dispatched_spec_dir)
+    owned.extend(frozen_contract_violations(paths, frozen_files))
+    specs_root = _specs_root(dispatched_spec_dir)
+    if specs_root is not None:
+        # Not the added ones: a story may be dispatched to write a spec.
+        rewritten = _paths_changed_at(
+            worktree, base_ref, "other specs", specs_root, existing_only=True,
+        )
+        owned.extend(other_spec_violations(rewritten, dispatched_spec_dir))
+    owned.extend(operator_bounds_violations(paths))
+    if dispatched_spec_dir is None:
+        return owned, None
+
+    plan = _git(
+        worktree, "show",
+        f"{base_ref or 'HEAD'}:{Path(dispatched_spec_dir).as_posix()}/plan.md",
+    )
+    declared = declared_writes(plan, story_key) if plan is not None and story_key else None
+    owned.extend(manifest_violations(paths, worktree, dispatched_spec_dir, base_ref, declared))
+    if declared is None:
+        return owned, None
+    return owned, [path for path in paths if path not in declared]
+
+
+def _an_owned_path_was_touched(
+    worktree: Path, base_ref: str | None, dispatched_spec_dir: str | None,
+    frozen_files: Mapping[str, str] | None,
+) -> bool:
+    """Whether a commit since `base_ref` changed a file that `_ownership` refuses.
+
+    A node that merged a landed change and then undid it shows no difference from
+    its base, but the landed commit is still in its history. `--full-history`,
+    because git otherwise skips the side of a merge that the merge discarded.
+    """
+    files = [OPERATOR_BOUNDS_PATH, *(frozen_files or ())]
+    if dispatched_spec_dir is not None:
+        files.extend(_gate_manifests(worktree, base_ref))
+    owned = [f":(literal){path}" for path in files]
+    if dispatched_spec_dir is not None:
+        specs = _specs_root(dispatched_spec_dir)
+        directory = f"{Path(dispatched_spec_dir).as_posix()}/" if specs is None else f"{specs}*/"
+        owned.extend(f":(glob){directory}{name}" for name in sorted(GOVERNING_DOCUMENTS))
+    touched = _git(
+        worktree, "rev-list", "--full-history", "--max-count=1",
+        f"{base_ref or 'HEAD'}..HEAD", "--", *owned,
+    )
+    if touched is None:
+        raise WorktreeMissingError(
+            f"git could not read the history of the node worktree: {worktree}"
+        )
+    return bool(touched.strip())
+
+
+def _first_violations(violations: list[HygieneViolation]) -> list[HygieneViolation]:
+    """The refusals as the record carries them: the first ones, then a count of the rest.
+
+    The verdict is already decided from all of them, and one is enough to refuse.
+    """
+    named = first_named(violations, lambda violation: f"{violation.path}{violation.rule}")
+    unnamed = len(violations) - len(named)
+    if unnamed:
+        named.append(
+            HygieneViolation(
+                path=f"({unnamed} more path(s))",
+                rule=f"refused too; only the first {len(named)} refusals are listed",
+                paths=unnamed,
+            )
+        )
+    return named
 
 
 def runtime_root_prefixes() -> tuple[str, ...]:
@@ -401,7 +536,47 @@ def dispatched_spec_violations(
         HygieneViolation(path=path, rule=rule)
         for path in dict.fromkeys(paths)
         if Path(path).parent == directory
-        and Path(path).name in {"spec.md", "plan.md", "tasks.md"}
+        and Path(path).name in GOVERNING_DOCUMENTS
+    ]
+
+
+def _specs_root(dispatched_spec_dir: str | None) -> str | None:
+    """The directory the dispatched spec shares with every other spec, if it has one.
+
+    A specs root that is the repository's own root is not told apart from the
+    rest of the tree, where a `plan.md` may be anything, so it answers None.
+    """
+    if dispatched_spec_dir is None:
+        return None
+    parent = Path(dispatched_spec_dir).parent
+    return None if parent == Path(".") else f"{parent.as_posix()}/"
+
+
+def other_spec_violations(
+    paths: Sequence[str], dispatched_spec_dir: str | None,
+) -> list[HygieneViolation]:
+    """Refuse the governing documents of every spec but the dispatched one (D-131).
+
+    They are the bar another story is held to. `paths` are the ones that existed
+    at the base, so a story dispatched to write a new spec is not refused, and
+    evidence beside another spec's documents is not one of them.
+    """
+    root = _specs_root(dispatched_spec_dir)
+    if root is None:
+        return []
+    return [
+        HygieneViolation(
+            path=path,
+            rule=(
+                f"another spec's criteria: only the operator changes "
+                f"{Path(path).parent.as_posix()}/; if your story needs it changed, "
+                "ask under ## OPERATOR QUESTION"
+            ),
+        )
+        for path in dict.fromkeys(paths)
+        if Path(path).parent.parent == Path(root)
+        and Path(path).parent != Path(dispatched_spec_dir)
+        and Path(path).name in GOVERNING_DOCUMENTS
     ]
 
 
@@ -441,6 +616,168 @@ def operator_bounds_violations(paths: Sequence[str]) -> list[HygieneViolation]:
     ]
 
 
+#: The names a repository's gate manifest can have, at its root.
+GATE_MANIFESTS = (MANIFEST_NAME, LEGACY_MANIFEST_NAME)
+
+
+def manifest_violations(
+    paths: Sequence[str], worktree: Path, dispatched_spec_dir: str, base_ref: str | None,
+    declared: Sequence[str] | None = None,
+) -> list[HygieneViolation]:
+    """Refuse a changed gate manifest unless the story being built declares that file.
+
+    The gates run from the worktree's own copy, so without this a node could
+    edit what grades it with only the judge's reading of the diff in the way. A
+    story may still change the manifest (D-042). `declared` is what its plan's
+    Refinement Record lists as its writes, and where there is one, only that list
+    counts: prose names the manifest to quote a gate or to forbid the edit. With
+    none, a mention anywhere in the spec's three documents has to do. They are
+    read at the base, where the node cannot have edited them.
+
+    `paths` is what git says changed, and git answers from the index and the
+    ignore rules, which a node writes: `git update-index --assume-unchanged` hides
+    an edit, and one ignore line hides a new manifest. So each file on disk, which
+    is what the gates read, is compared with the base as well.
+    """
+    manifests = _gate_manifests(worktree, base_ref)
+    changed = [
+        path for path, (_, held) in manifests.items()
+        if path in paths or _on_disk(worktree / path) != held
+    ]
+    if not changed:
+        return []
+    if declared is not None:
+        named = set(declared)
+        missing = "your story's `writes` in the plan's Refinement Record does not list it"
+    else:
+        directory = Path(dispatched_spec_dir).as_posix()
+        documents = [
+            _git(worktree, "show", f"{base_ref or 'HEAD'}:{directory}/{name}") or ""
+            for name in sorted(GOVERNING_DOCUMENTS)
+        ]
+        named = {path for path in manifests if any(path in text for text in documents)}
+        missing = "the dispatched spec does not name it"
+    violations = []
+    for path in changed:
+        # Naming the link names the file behind it, which is where the edit goes.
+        read_as = manifests[path][0]
+        if path in named or read_as in named:
+            continue
+        behind = "" if path == read_as else f", which {read_as} links to,"
+        violations.append(
+            HygieneViolation(
+                path=path,
+                rule=(
+                    f"gate manifest: this file{behind} decides what grades your work and "
+                    f"{missing}; if it must change, ask under ## OPERATOR QUESTION and the "
+                    "operator lands it"
+                ),
+            )
+        )
+    return violations
+
+
+def _gate_manifests(
+    worktree: Path, base_ref: str | None,
+) -> dict[str, tuple[str, tuple[bool, str] | None]]:
+    """Each file the gates come from at `base_ref`: the root name it is read as, and what it held.
+
+    Both root names are always here, because a node could add the missing one. A
+    root name that is a link brings in the file behind it. A link out of the
+    repository, or through a directory that is itself a link, is not followed.
+    """
+    manifests: dict[str, tuple[str, tuple[bool, str] | None]] = {}
+    for root in GATE_MANIFESTS:
+        path = root
+        while path not in manifests:
+            held = _at_base(worktree, base_ref, path)
+            if held is None and path != root:
+                break
+            manifests[path] = (root, held)
+            if held is None or not held[0]:
+                break
+            target = posixpath.normpath(posixpath.join(posixpath.dirname(path), held[1]))
+            if target.split("/")[0] in ("", ".."):
+                break
+            path = target
+    return manifests
+
+
+def _at_base(worktree: Path, base_ref: str | None, path: str) -> tuple[bool, str] | None:
+    """What `base_ref` holds at `path`, as `_on_disk` gives it. None when that is no file."""
+    revision = base_ref or "HEAD"
+    listing = _git(worktree, "ls-tree", "-z", revision, "--", path)
+    text = None
+    if listing is not None:
+        entry, _, name = listing.removesuffix("\0").partition("\t")
+        if name != path or entry.split()[1] != "blob":
+            return None
+        text = _git(worktree, "show", f"{revision}:{path}")
+    if text is None:
+        raise WorktreeMissingError(
+            f"git could not read the gate manifest at the base of the node worktree: {worktree}"
+        )
+    return entry.startswith("120000 "), text
+
+
+def _on_disk(path: Path) -> tuple[bool, str | None] | None:
+    """Whether `path` is a link, and its text or target. None when nothing is there.
+
+    Something that is there and cannot be read as a file has the text None, which
+    equals nothing git holds. Line endings are not kept, because a checkout may
+    convert them.
+    """
+    try:
+        if path.is_symlink():
+            return True, os.readlink(path)
+        if path.is_file():
+            return False, path.read_text(encoding="utf-8", errors="surrogateescape")
+    except OSError:
+        return False, None
+    return (False, None) if os.path.lexists(path) else None
+
+
+_HUNK_RE = re.compile(r"^@@ -\S+ \+(\d+)\S* @@")
+_CONFLICT_OPENS = "+" + "<" * 7 + " "
+
+
+def conflict_marker_violations(patch: str) -> list[HygieneViolation]:
+    """Refuse each file whose added lines still open a merge conflict.
+
+    Nothing else on the way to the landing branch would notice one: no gate
+    reads a prose file, and to the forge a badly resolved merge is a resolved
+    one. The opening line is enough, because a resolution done by hand can leave
+    it behind alone. The check reads added lines, so a marker the base already
+    carried is not charged to this node; `check_output` reads them again from the
+    landed commit a node merged. It reads only the start of a line, so a test
+    that quotes one in a string passes. A closing line left alone is not matched,
+    because deeply quoted mail looks the same, and nor is the row of equals signs,
+    because Markdown underlines a heading with one. A path git would quote is
+    named the way git quotes it.
+    """
+    violations: list[HygieneViolation] = []
+    path = ""
+    in_header = False
+    line = 0
+    for text in patch.split("\n"):
+        if text.startswith("diff --git "):
+            path, in_header = "", True
+        elif in_header and text.startswith("+++ "):
+            path = text[4:].rstrip("\t").strip('"').removeprefix("b/")
+        elif hunk := _HUNK_RE.match(text):
+            in_header, line = False, int(hunk.group(1)) - 1
+        elif not text or text[0] in "+ ":
+            line += 1
+            if path and text.startswith(_CONFLICT_OPENS):
+                rule = (
+                    f"conflict marker: line {line} still opens an unresolved merge "
+                    "conflict; resolve it and keep the file"
+                )
+                violations.append(HygieneViolation(path=path, rule=rule))
+                path = ""  # one refusal names the file; the next section resets this
+    return violations
+
+
 def diff_size_refusal(
     worktree: Path | str,
     base_ref: str | None = None,
@@ -472,7 +809,8 @@ def diff_size_refusal(
     if limit is None:
         return None
 
-    return size_refusal(judge_input(worktree, base_ref), limit=limit)
+    base_sha = _commit_of(Path(worktree), base_ref)
+    return size_refusal(judge_input(worktree, base_sha), limit=limit, base_sha=base_sha)
 
 
 def judge_input(worktree: Path | str, base_ref: str | None = None, *, strict: bool = False) -> str:
@@ -495,6 +833,22 @@ def judge_input(worktree: Path | str, base_ref: str | None = None, *, strict: bo
         raise WorktreeMissingError(
             f"git could not read the diff of the node worktree: {worktree}"
         ) from exc
+
+
+def _commit_of(worktree: Path, base_ref: str | None) -> str:
+    """The commit `base_ref` names right now, in full.
+
+    Raises `WorktreeMissingError` when it names none, as reading a patch against
+    it would.
+    """
+    commit = _git(
+        worktree, "rev-parse", "--verify", "--end-of-options", f"{base_ref or 'HEAD'}^{{commit}}",
+    )
+    if commit is None:
+        raise WorktreeMissingError(
+            f"git could not resolve the base {base_ref or 'HEAD'} of the node worktree: {worktree}"
+        )
+    return commit.strip()
 
 
 def _as_scope(value: WriteScope | str) -> WriteScope | None:
@@ -523,7 +877,9 @@ def _changed_paths(
     looks like; for a read scope it is merely unrecorded, since a
     `needs_worktree: false` persona may have no repository at all.
     """
-    status = _git(worktree, "status", "--porcelain", "-z", "--untracked-files=all")
+    status = _git(
+        worktree, "status", NESTED_UNREAD, "--porcelain", "-z", "--untracked-files=all",
+    )
     if status is None:
         if required:
             raise WorktreeMissingError(
@@ -538,11 +894,33 @@ def _changed_paths(
     # base to compare against, HEAD, which R7's original semantics called an
     # empty diff. A failure here can only be an unborn branch or a base that has
     # gone missing — status just succeeded — so it is not fatal either way.
-    committed = _git(worktree, "diff", base_ref or "HEAD", "--name-only", "-z")
+    committed = _git(
+        worktree, "diff", NESTED_UNREAD, base_ref or "HEAD", "--name-only", "-z",
+    )
     if committed:
         paths.extend(path for path in committed.split("\0") if path)
 
     return list(dict.fromkeys(paths))
+
+
+def _paths_changed_at(
+    worktree: Path, base_ref: str | None, what: str, *pathspecs: str,
+    existing_only: bool = False,
+) -> list[str]:
+    """Every path under `pathspecs` that differs from the base, a rename as both its ends.
+
+    `existing_only` leaves out the ones the base does not have.
+    """
+    changed = _git(
+        worktree, "diff", "--no-renames", NESTED_UNREAD, "--name-only", "-z",
+        *(("--diff-filter=MDT",) if existing_only else ()),
+        base_ref or "HEAD", "--", *pathspecs,
+    )
+    if changed is None:
+        raise WorktreeMissingError(
+            f"git could not read the {what} diff of the node worktree: {worktree}"
+        )
+    return [path for path in changed.split("\0") if path]
 
 
 def _status_paths(raw: str) -> list[str]:
@@ -584,8 +962,16 @@ def _ignore_matches(worktree: Path, paths: Sequence[str]) -> dict[str, str]:
     Exit 1 is git's answer for "none of these match" and is a real answer; every
     other failure is git declining to answer at all, and the caller turns that
     into `WorktreeMissingError` rather than into a pass.
+
+    A path whose directory is now a symbolic link is not asked about, because git
+    refuses the whole question over one. All a diff can hold of it is its removal.
     """
-    payload = "".join(f"{path}\0" for path in paths)
+    # Asked of each directory and not of the resolved path: a link may lead to itself.
+    behind_a_link = {
+        parent for parent in {Path(path).parent for path in paths}
+        if any((worktree / part).is_symlink() for part in (parent, *parent.parents) if part.name)
+    }
+    payload = "".join(f"{path}\0" for path in paths if Path(path).parent not in behind_a_link)
     raw = _git(
         worktree,
         "check-ignore",

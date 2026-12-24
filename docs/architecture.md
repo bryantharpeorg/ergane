@@ -521,16 +521,17 @@ The pipeline, cheapest signal first:
    declares `diff_check`, `gates`, `judge`) and the retry-ladder
    caps (`max_attempts`, `max_judge_retries`, `debugger_cycles`, `escalation_timeout_s`).
    The parser refuses every violation by name; the loop is read at dispatch from the
-   operator clone's committed manifest and pinned into `EpicInput` so a node worktree
-   cannot move it. Gate *commands* are still read from the worktree manifest — that
-   asymmetry preserves the CI backstop that catches a self-modified `factory.yaml`.
+   operator clone's committed manifest and pinned into `EpicInput`, where a node cannot
+   move it. Gate *commands* are still read from the worktree's file, so the output check
+   refuses a change to it unless the story's `writes` list that file (or, with no Refinement
+   Record, its spec names it). The tests and scripts those commands run are not covered.
 3. **Output-first admission, when declared** — the production output check reads the
    pinned base through the canonical scratch-index assembler before any expensive
-   gate. It applies proof-of-work, hygiene and the repository's hard size refusal
-   over the same bytes later verification uses. A refusal starts zero gates and zero
-   judge calls. The attempt prompt states the base, scope and ceiling the factory
-   will measure against, and the factory's native check is the only measurement
-   (D-081).
+   gate. It applies proof-of-work, hygiene (paths a node may not change, unresolved
+   conflict markers) and the repository's hard size refusal over the same bytes later
+   verification uses. A refusal starts zero gates and zero judge calls. The attempt
+   prompt states the base, scope and ceiling the factory will measure against, and the
+   factory's native check is the only measurement (D-081).
 4. **Deterministic gates and final output** — the declared gate commands run in the node's worktree in
    declaration order: per-gate timeout (default 600s, SIGTERM then SIGKILL), 32 KiB output
    tail retained as evidence, environment scrubbed so no proxy or bot credential is visible
@@ -819,9 +820,9 @@ its `Landing` — there is no separate landing store (D-028).
 
 **PR body** (`messages.py`, pure): title `<epic>/<node>: <story title>`; body = spec
 reference (feature + requirement keys), branch, attempt count, per-gate results of the
-passing attempt, judge outcome or `judge_unavailable`, and the landing's provenance line. No
-credential, proxy URL, or transcript path may appear (public repo — §10); the renderer
-accepts the secrets in its inputs precisely so its output proves it drops them.
+passing attempt, judge outcome or `judge_unavailable`, changed files the story's plan did not
+declare, and the landing's provenance line. No credential, proxy URL, or transcript path may
+appear (public repo — §10): the renderer takes the secrets as inputs to prove it drops them.
 
 **Landing knobs** — `LandingConfig` (an `EpicInput` field): `merge_method` (default
 `squash`, passed verbatim to `gh pr merge --auto --<method>` and must match a method the

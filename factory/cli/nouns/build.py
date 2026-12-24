@@ -119,6 +119,7 @@ from factory.notify.messages import (
     EVIDENCE_TAIL_LINES,
     criteria_drift_line,
     output_check_line,
+    paths_marker,
     tail,
 )
 from factory.usage.litellm_client import LiteLLMClient
@@ -2236,7 +2237,15 @@ def _why_attempt_lines(result: VerificationResult) -> list[str]:
     ]
     lines += [f"    {line}" for line in _why_failing_gate(result)]
     if not result.output_check.passed:
+        # First, so the advice below it is not read as the reason.
         lines.append(f"    {output_check_line(result.output_check)}")
+    undeclared = result.output_check.undeclared_paths
+    if undeclared:
+        total = result.output_check.undeclared_total
+        lines.append(
+            f"    outside the story's declared writes: {total} file(s): "
+            f"{paths_marker(undeclared, total)}"
+        )
     if result.judge is None:
         lines.append(f"    {_JUDGE_NOT_RUN}")
     else:
