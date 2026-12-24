@@ -1381,3 +1381,62 @@ async def test_escalation_none_is_not_upgraded_when_telegram_token_present(
 
 
 # Keep additional CLI integration tests for a later commit.
+
+
+# ---------------------------------------------------------------------------
+# `llm.mode = "direct"` reports what it is instead of raising
+# ---------------------------------------------------------------------------
+
+
+def _direct_config_toml() -> str:
+    return (
+        "version = 1\n\n"
+        '[llm]\nmode = "direct"\nbase_url = "http://provider.test/v1"\n'
+        'api_key_env = "ERGANE_DIRECT_LLM_KEY"\n\n'
+        '[memory]\nbackend = "none"\n\n'
+        '[temporal]\nmode = "managed"\n\n'
+        "[telemetry]\n\n"
+        '[escalation]\nadapter = "none"\n'
+    )
+
+
+@pytest.mark.asyncio
+async def test_direct_mode_reports_a_named_finding_and_sends_nothing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A parser-accepted `direct` config used to reach `assert gateway is not
+    None`, so the operator read `probe failed unexpectedly: AssertionError: `.
+    """
+    config_path = tmp_path / "config.toml"
+    config_path.write_text(_direct_config_toml(), encoding="utf-8")
+    monkeypatch.setenv("ERGANE_DIRECT_LLM_KEY", "sk-direct-not-for-reports")
+
+    def _must_not_be_built(config: Cfg.LLM) -> Any:
+        raise AssertionError("direct mode has no gateway to build a client for")
+
+    def _must_not_be_read() -> dict[str, Any]:
+        raise AssertionError("direct mode is decided before the registry is read")
+
+    monkeypatch.setattr(verify_module, "_llm_client_factory", _must_not_be_built)
+    monkeypatch.setattr(verify_module, "_load_personas_for_probe", _must_not_be_read)
+    monkeypatch.setattr(verify_module, "_host_seam_factory", _passing_host_seam)
+    monkeypatch.setattr(
+        verify_module, "_forge_capability_seam_factory", _capable_forge_seam
+    )
+    monkeypatch.setattr(
+        verify_module, "_describe_temporal_namespace", _answering_temporal_namespace
+    )
+
+    findings, exit_code = await verify_module.verify_controlplane_async(str(config_path))
+
+    llm = next(f for f in findings if f.check == "llm")
+    assert llm.passed is False
+    assert exit_code == 1
+    assert "`direct`" in llm.detail
+    assert "http://provider.test/v1" in llm.detail
+    assert "key" in llm.detail and "spend" in llm.detail
+    assert "no request was sent" in llm.detail
+    assert "AssertionError" not in llm.detail
+    assert "probe failed unexpectedly" not in llm.detail
+    assert "sk-direct-not-for-reports" not in llm.detail

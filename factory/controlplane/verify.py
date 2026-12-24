@@ -168,8 +168,8 @@ def _resolve_registry_path_for_probe() -> Path:
 def _llm_client_factory(config: ControlPlaneConfig.LLM) -> LiteLLMClient:
     """Build the real LiteLLM admin client from the environment.
 
-    `gateway` is the only mode that reaches here: the parser refuses every other
-    value before a probe is constructed (048-US2, D-048).
+    Only `gateway` mode reaches here: `LLMProbe.gather` answers `direct`, which
+    has no gateway to administer, before it asks for a client.
     """
     assert config.gateway is not None
     return LiteLLMClient.from_env()
@@ -426,7 +426,24 @@ class LLMProbe:
     name = "llm"
 
     async def gather(self, config: ControlPlaneConfig) -> LLMSnapshot:
-        # `gateway` is the only mode a parsed config can carry (048-US2).
+        # `direct` parses again since 055-US2 and carries no gateway block, so it
+        # is answered before anything below asks for one, and before the persona
+        # registry is read: there is nothing here to dial. An empty result set
+        # fails in `evaluate`, which is right — nothing was verified.
+        direct = config.llm.direct
+        if config.llm.mode == "direct" and direct is not None:
+            return LLMSnapshot(
+                aliases=(),
+                persona_by_alias={},
+                results=(),
+                detail=(
+                    f"llm.mode is `direct`: attempts call {direct.base_url} with the "
+                    f"credential in {direct.api_key_env}, so there is no gateway to "
+                    f"verify — key management, model constraints and spend "
+                    f"attribution are unavailable in this mode; no request was sent"
+                ),
+            )
+
         gateway = config.llm.gateway
         assert gateway is not None
         base_url = gateway.base_url
