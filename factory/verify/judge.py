@@ -204,11 +204,10 @@ Rules:
 - Use "pass" only when every scenario passed; "retry" when the work is close and
   your feedback would let the next attempt finish it; "fail" when the diff is not
   on the way to satisfying the requirement.
-- The diff may be abridged. A "[... N lines truncated ...]" marker means those
-  lines were elided to fit the 96 KiB input limit, not that the agent omitted
-  them; say
-  so in your reasoning rather than failing a scenario for evidence inside an
-  elision.
+- The diff and the gate results are sent to you complete and are never abridged,
+  with one exception: a failing gate's recorded output may be cut to its last
+  part. A "[... N earlier characters elided ...]" marker shows where, and it is
+  this factory's cut, not the command's.
 """
 
 #: Heading of the section that carries what the factory already measured

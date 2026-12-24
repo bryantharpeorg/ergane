@@ -486,11 +486,12 @@ The pipeline, cheapest signal first:
    diff strictly per scenario against the parsed acceptance criteria, with this attempt's
    own gate results carried into the prompt between the scenarios and the diff (116-US1):
    a scenario whose Then-clause names a runtime outcome is scored against what the factory
-   measured, not against a patch that cannot contain a test run. Bounded: diff
-   truncated to 60 KiB with explicit markers (criteria never truncated), response capped at
-   2000 tokens, **max 2 judge retries**; on `retry` verdict the judge's feedback is
-   handed **verbatim** to the retry attempt (Bernstein's highest-value pattern). Skipped
-   entirely when a gate already failed — a two-second lint failure costs no completion. A
+   measured, not against a patch that cannot contain a test run. Bounded: the diff and
+   the gate results are sent complete, or scoring is refused as
+   `INCOMPLETE_REVIEW_INPUT` when together they exceed 128 KiB (D-078); the response is
+   capped at 16,000 tokens, sized for a reasoning model; **max 2 judge retries**. On a
+   `retry` verdict the judge's feedback is handed **verbatim** to the retry attempt
+   (Bernstein's highest-value pattern). Skipped entirely when a gate already failed — a two-second lint failure costs no completion. A
    loop that excludes `judge` mints no judge key at all (SC-005).
 6. **Composed verdict, recorded first** — any failing gate, a failed output check, or a
    judge `retry`/`fail` makes the attempt FAIL; an unreachable judge never passes: the

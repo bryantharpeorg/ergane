@@ -49,10 +49,15 @@ criterion.
 2. Every acceptance scenario with its steps, verbatim, each tagged with its exact
    `scenario_id` (`US<n>-S<k>`; the response must echo these ids).
 3. `prior_feedback` when this is a judge-initiated retry (verbatim, FR-006).
-4. The diff: unified format, capped at 96 KiB with proportional per-file head+tail
-   truncation and explicit `[... N lines truncated ...]` markers (research R6);
-   full file list + diffstat always included. Truncation is disclosed in the
-   prompt and flagged `truncated_input` in the verdict.
+4. This attempt's gate results, when the caller supplies them (116): each gate's
+   name, status, exit code and command, plus the end of a failing gate's recorded
+   output, cut with an explicit `[... N earlier characters elided ...]` marker.
+5. The diff: unified format, whole, behind its full file list and diffstat.
+
+The diff and the gate results together may not exceed 128 KiB
+(`JUDGE_EVIDENCE_LIMIT`). Above that, scoring is refused as
+`INCOMPLETE_REVIEW_INPUT` before any request is sent; evidence is never abridged
+to fit (225, D-078).
 
 ## Response schema (strict)
 
