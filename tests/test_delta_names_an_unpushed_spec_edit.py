@@ -188,3 +188,131 @@ def test_every_other_reader_is_told_at_once(
     # `subprocess` sleeps in hundredths while it polls git; only a real wait is one.
     assert [delay for delay in slept if delay >= 1] == []
     assert waits == []
+
+
+# --- the branch holds the spec, and not this text of it ----------------------
+
+EDIT_US1 = SPEC.replace("**Then** it is kept", "**Then** it is kept for good")
+EDIT_US2 = SPEC.replace("**Then** it is found", "**Then** it is found at once")
+
+
+def _us1_has_landed(repos: Repositories) -> str:
+    """The spec, then US1's landing, both on the branch and both in the clone."""
+    repos.write(repos.lander, SPEC)
+    repos.commit(repos.lander, "Add the demo spec", push=True)
+    landing = repos.commit(repos.lander, f"{EPIC}/us1: US1 (#1)", push=True)
+    git(repos.clone, "pull", "--quiet", "origin", BRANCH)
+    return landing
+
+
+def _derive(repos: Repositories, output: Path) -> int:
+    from factory.cli.main import main
+
+    return main([
+        "spec", "derive", str(repos.spec_path.parent), "--delta",
+        "--target-repo", str(repos.clone), "-o", str(output),
+    ])
+
+
+@pytest.fixture
+def artifact(tmp_path: Path) -> Path:
+    return tmp_path / "remainder.json"
+
+
+@pytest.mark.parametrize("committed", [True, False], ids=["committed", "on-disk"])
+def test_an_unpushed_edit_to_a_landed_story_is_refused(
+    repos: Repositories, artifact: Path, capsys: pytest.CaptureFixture[str], committed: bool
+) -> None:
+    landing = _us1_has_landed(repos)
+    repos.write(repos.clone, EDIT_US1)
+    if committed:
+        repos.commit(repos.clone, "Amend the demo spec", push=False)
+
+    code = _derive(repos, artifact)
+
+    said = capsys.readouterr()
+    assert code != 0
+    assert not artifact.exists()
+    assert "reopened" not in said.out
+    assert f"US1 (landed at {landing[:12]})" in said.err
+    assert "US2" not in said.err
+    assert f"land it on {BRANCH}" in said.err
+    assert f"behind {BRANCH}" in said.err
+
+
+def test_a_checkout_behind_the_branch_is_refused_the_same_way(
+    repos: Repositories, artifact: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The digests are the same three as an unpushed edit's, so the sentence has
+    to serve both: here nobody edited anything."""
+    repos.write(repos.lander, SPEC)
+    repos.commit(repos.lander, "Add the demo spec", push=True)
+    git(repos.clone, "pull", "--quiet", "origin", BRANCH)
+    repos.write(repos.lander, EDIT_US1)
+    repos.commit(repos.lander, "Amend the demo spec", push=True)
+    landing = repos.commit(repos.lander, f"{EPIC}/us1: US1 (#1)", push=True)
+
+    code = _derive(repos, artifact)
+
+    assert code != 0
+    assert not artifact.exists()
+    assert f"US1 (landed at {landing[:12]})" in capsys.readouterr().err
+
+
+def test_an_edit_the_branch_holds_reopens_the_story_as_before(
+    repos: Repositories, artifact: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _us1_has_landed(repos)
+    repos.write(repos.clone, EDIT_US1)
+    repos.commit(repos.clone, "Amend the demo spec", push=True)
+
+    code = _derive(repos, artifact)
+
+    assert code == 0
+    assert artifact.exists()
+    assert "us1 reopened: changed: scenarios" in capsys.readouterr().out
+
+
+def test_an_unpushed_edit_to_an_unlanded_story_is_not_refused(
+    repos: Repositories, artifact: Path
+) -> None:
+    """Nothing landed is at stake. Whether the text may be built from is the
+    dispatch's question, and it asks it."""
+    _us1_has_landed(repos)
+    repos.write(repos.clone, EDIT_US2)
+
+    assert _derive(repos, artifact) == 0
+    assert artifact.exists()
+
+
+async def test_the_roadmap_parks_an_unpushed_edit_to_a_landed_story(
+    repos: Repositories, waits: list[float]
+) -> None:
+    landing = _us1_has_landed(repos)
+
+    with pytest.raises(ApplicationError) as refused:
+        await derive_spec(repos.request(EDIT_US1))
+
+    assert f"US1 (landed at {landing[:12]})" in refused.value.message
+    assert BRANCH in refused.value.message
+    assert refused.value.non_retryable
+    assert waits == [1, 2, 4, 8]
+
+
+async def test_the_roadmap_waits_out_an_amendment_that_landed_seconds_ago(
+    repos: Repositories, waits: list[float], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The refusal must not turn a branch read too early into a parked spec."""
+    _us1_has_landed(repos)
+    repos.write(repos.lander, EDIT_US1)
+
+    def arrives(delay: float) -> None:
+        waits.append(delay)
+        repos.commit(repos.lander, "Amend the demo spec", push=True)
+
+    monkeypatch.setattr(roadmap_activities, "_landing_lag_wait", arrives)
+
+    graph = await derive_spec(repos.request(EDIT_US1))
+
+    assert [node.id for node in graph.nodes] == ["us1", "us2"]
+    assert waits == [1]

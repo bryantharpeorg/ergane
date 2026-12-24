@@ -43,6 +43,7 @@ from factory.workgraph.landed import (
     LandedKind,
     fingerprint,
     landed_facts,
+    refuse_text_the_branch_lacks,
     rescue_recipe,
     rescue_title,
     rescue_trailer,
@@ -560,6 +561,9 @@ def _build_baseline(
 
     Each fact carries the spec story's fingerprint as it stood at the landing
     commit, so drift is detected commit-to-current, not working-tree-to-current.
+    A text that differs from the landing branch on a landed story is refused here,
+    before anything is derived from it: see `refuse_text_the_branch_lacks`.
+
     The repo is the target clone of the epic (the place landings happen), which
     the CLI does not yet know at derive time; today we read it from the spec's
     sibling directory, the same convention the roadmap will use (US4).
@@ -586,6 +590,16 @@ def _build_baseline(
             "fingerprint": pinned,
             "kind": fact.kind.value,
         }
+    try:
+        refuse_text_the_branch_lacks(
+            repo,
+            epic_id,
+            spec_text,
+            {story_key: entry["fingerprint"] for story_key, entry in baseline.items()},
+            default_branch=default_branch,
+        )
+    except Exception as error:
+        raise _OperatorError(str(error)) from error
     return baseline
 
 

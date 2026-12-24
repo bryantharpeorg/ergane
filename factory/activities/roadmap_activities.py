@@ -413,25 +413,49 @@ _LANDING_LAG_DELAYS_S: tuple[float, ...] = (1, 2, 4, 8)
 _landing_lag_wait: Callable[[float], None] = time.sleep
 
 
-def _landed_facts_once_the_spec_arrives(request: DeriveInput) -> Mapping[str, Any]:
-    """`landed_facts`, read again while the landing branch does not hold the spec.
+def _baseline_once_the_spec_arrives(request: DeriveInput) -> dict[str, dict[str, Any]]:
+    """The delta's baseline, read again while the branch does not hold this spec.
 
-    Only here, not in the reader: `drift_for_spec` asks it once per landed spec
-    per pass and an operator asks it at a prompt, and neither should wait for a
-    spec that was simply never pushed. Each read fetches, so each one can see
-    the branch move. Must run on a worker thread, as every caller of it does.
+    Not the spec at all, or not the text being derived: a landed story amended a
+    moment ago reads the same as an amendment nobody pushed. Both are waited out
+    here and not in the reader: `drift_for_spec` asks it once per landed spec per
+    pass and an operator asks it at a prompt, and neither should wait for a spec
+    that was simply never pushed. Each read fetches, so each one can see the
+    branch move. Must run on a worker thread, as every caller of it does.
     """
-    from factory.workgraph.landed import SpecNotOnLandingBranch, landed_facts
+    from factory.workgraph.landed import SpecNotOnLandingBranch
 
-    branch = landing_branch(Path(request.target_repo))
     for delay in _LANDING_LAG_DELAYS_S:
         try:
-            return landed_facts(
-                request.target_repo, request.epic_id, default_branch=branch
-            )
+            return _baseline_from_git(request)
         except SpecNotOnLandingBranch:
             _landing_lag_wait(delay)
-    return landed_facts(request.target_repo, request.epic_id, default_branch=branch)
+    return _baseline_from_git(request)
+
+
+def _baseline_from_git(request: DeriveInput) -> dict[str, dict[str, Any]]:
+    """Each landed story's commit and pinned fingerprint, for `derive_delta`."""
+    from factory.workgraph.landed import landed_facts, refuse_text_the_branch_lacks
+
+    branch = landing_branch(Path(request.target_repo))
+    facts = landed_facts(request.target_repo, request.epic_id, default_branch=branch)
+    baseline = {
+        story_key: {
+            "commit": fact.commit,
+            "fingerprint": _fingerprint_for_spec(
+                request.target_repo, request.epic_id, fact.commit, story_key
+            ),
+        }
+        for story_key, fact in facts.items()
+    }
+    refuse_text_the_branch_lacks(
+        request.target_repo,
+        request.epic_id,
+        request.spec_text,
+        {story_key: entry["fingerprint"] for story_key, entry in baseline.items()},
+        default_branch=branch,
+    )
+    return baseline
 
 
 def _derive_from_git(request: DeriveInput) -> WorkGraph:
@@ -448,16 +472,7 @@ def _derive_from_git(request: DeriveInput) -> WorkGraph:
     from factory.workgraph.delta import derive_delta
     from factory.workgraph.contention import contention_messages, declared_contention
 
-    facts = _landed_facts_once_the_spec_arrives(request)
-    baseline = {
-        story_key: {
-            "commit": fact.commit,
-            "fingerprint": _fingerprint_for_spec(
-                request.target_repo, request.epic_id, fact.commit, story_key
-            ),
-        }
-        for story_key, fact in facts.items()
-    }
+    baseline = _baseline_once_the_spec_arrives(request)
     contention = declared_contention(request.target_repo, spec_text=request.spec_text)
     tasks_text = _tasks_text(request.specs_root, request.epic_id)
     delta = derive_delta(

@@ -312,7 +312,15 @@ class SpecNotOnLandingBranch(WorktreeError):
     moment too early, or nobody pushed the spec to it. It is a refusal rather
     than an empty answer because the second case must not dispatch, and it is a
     type because one caller can do better than report it: the roadmap reads
-    again (see `roadmap_activities._landed_facts_once_the_spec_arrives`).
+    again (see `roadmap_activities._baseline_once_the_spec_arrives`).
+    """
+
+
+class SpecTextNotOnLandingBranch(SpecNotOnLandingBranch):
+    """The landing branch holds this spec, and not this text of a landed story.
+
+    The same two causes and the same remedy as its parent, so it is one: the
+    branch was read too early, or this copy of the spec is not the branch's.
     """
 
 
@@ -618,6 +626,60 @@ def changed_components(current: Fingerprint, pinned: Fingerprint) -> list[str]:
         for name in COMPONENT_NAMES
         if pinned.components.get(name) != current.components.get(name)
     ]
+
+
+def refuse_text_the_branch_lacks(
+    repo: str | Path,
+    spec_dir: str,
+    spec_text: str,
+    pinned: Mapping[str, Fingerprint],
+    *,
+    default_branch: str,
+) -> None:
+    """Refuse a delta that would reopen landed work over text only this copy has.
+
+    `pinned` is each landed story's fingerprint at its landing commit. A story
+    reopens when the text in hand differs from that. When the landing branch
+    still agrees with the landing, the difference belongs to this copy alone: an
+    edit nobody pushed, or a checkout that is behind. The digests cannot tell
+    those apart, so the sentence covers both. Building from either is refused at
+    dispatch, which wants the base to hold these very bytes, so refusing here
+    costs nothing but the wasted epic.
+
+    Where the branch has moved on from the landing too, the amendment is real and
+    the story reopens as it always has. A story this text does not declare is
+    left to the delta's own identity guard.
+
+    Reads the branch without fetching: `landed_facts` has just done so.
+    """
+    changed = [
+        story_key
+        for story_key, landed in sorted(pinned.items())
+        if landed.digest is not None
+        and _declaration_text(spec_text, story_key) is not None
+        and fingerprint_for(spec_text, story_key).digest != landed.digest
+    ]
+    if not changed:
+        return
+    head = _resolve_default_head(Path(repo), default_branch, fetch=False)
+    only_here = [
+        story_key
+        for story_key in changed
+        if fingerprint(repo, head, spec_dir, story_key).digest == pinned[story_key].digest
+    ]
+    if not only_here:
+        return
+    stories = ", ".join(
+        f"{story_key} (landed at {pinned[story_key].revision[:12]})"
+        for story_key in only_here
+    )
+    raise SpecTextNotOnLandingBranch(
+        f"this copy of specs/{spec_dir}/spec.md differs from {default_branch} on "
+        f"{stories}, so a delta would build landed work again, from text that "
+        f"dispatch refuses because {default_branch} does not hold it. If the edit "
+        f"is new, land it on {default_branch} and derive again; if this checkout "
+        f"is behind {default_branch}, update it"
+    )
 
 
 def _story_parts(

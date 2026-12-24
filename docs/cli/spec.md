@@ -108,6 +108,15 @@ dispatch from.
 `--delta` is what you want for a partially-landed spec: it reads the landing
 baseline and emits only the stories still outstanding.
 
+The baseline is read from the landing branch, so the spec you derive from has to
+be the branch's too. When this copy differs from the branch on a story that has
+already landed, `--delta` refuses, names the story and its landing commit, and
+writes nothing: it would rebuild landed work from a text dispatch will not accept.
+If the edit is new, land it and derive again; if the checkout is behind, update
+it. An amendment the branch does hold reopens its story, and the output says
+which part changed. The roadmap parks a spec for the same reason, in the same
+words.
+
 **Re-derive the delta at dispatch time, never reuse an older remainder file.**
 The baseline moves every time something lands, and a stale remainder re-runs
 stories that are already in git.
