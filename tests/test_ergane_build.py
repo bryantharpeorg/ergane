@@ -1109,6 +1109,8 @@ def test_answer_refuses_a_missing_question(
     verification_db: Path,
 ) -> None:
     """FR-013: an unknown question id is an operator error."""
+    verify_connect(verification_db).close()
+
     result = run("build", "answer", EPIC_ID, "q999", "text")
 
     assert result.code == 1
@@ -1821,7 +1823,9 @@ def test_the_epic_prefix_is_applied_only_at_the_seam() -> None:
     source = Path(build_module.__file__).read_text(encoding="utf-8")
     tree = ast.parse(source)
 
-    seam = {"workflow_id", "workflow_id_candidates", "spec_directory_name"}
+    # `store_epic_ids` is the seam read backwards: the stores key a row on the
+    # bare name, so the prefix has to come off somewhere, and here is where.
+    seam = {"workflow_id", "workflow_id_candidates", "store_epic_ids"}
     spans = [
         (node.lineno, node.end_lineno or node.lineno)
         for node in ast.walk(tree)
@@ -1855,8 +1859,8 @@ def test_the_epic_prefix_is_applied_only_at_the_seam() -> None:
     # spec directory, going back the other way.
     assert build_module.workflow_id(EPIC_ID) == WORKFLOW_ID
     assert build_module.workflow_id(WORKFLOW_ID) == WORKFLOW_ID
-    assert build_module.spec_directory_name(EPIC_ID) == EPIC_ID
-    assert build_module.spec_directory_name(WORKFLOW_ID) == EPIC_ID
+    assert build_module.store_epic_ids(EPIC_ID)[0] == EPIC_ID
+    assert build_module.store_epic_ids(WORKFLOW_ID)[0] == EPIC_ID
 
 
 # --- 047-US3: `ergane build salvage` — what a terminated node left behind ------
@@ -2269,7 +2273,13 @@ def test_the_verb_leaves_the_repository_byte_for_byte_alone(
 
 #: The functions that make up the salvage verb.  Named here so the no-Temporal
 #: test fails loudly if they are renamed rather than silently checking nothing.
-SALVAGE_VERB_FUNCTIONS = {"salvage_command", "_salvage_block"}
+SALVAGE_VERB_FUNCTIONS = {
+    "salvage_command",
+    "_salvage_block",
+    "resolve_reset_graph",
+    "_read_compiled",
+    "_compile_in_memory",
+}
 
 #: Anything in `build.py` that can reach a Temporal client.
 TEMPORAL_NAMES = {"_connect", "asyncio", "Client", "_open_client"}

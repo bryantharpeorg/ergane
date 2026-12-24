@@ -18,16 +18,22 @@ import argparse
 import asyncio
 import dataclasses
 import json
+from datetime import datetime, timezone
 from typing import Any, Sequence
 
 from factory.cli.errors import EXIT_OK
+from factory.cli.expiry import expiry_phrase, seconds_left
 from factory.cli.nouns import Noun
 from factory.escalation import client as escalation_reader
 from factory.escalation.workflow import OpenEscalation
 
 
-def render(open_now: Sequence[OpenEscalation]) -> str:
-    """One line per escalation: what to answer, about what, and until when."""
+def render(open_now: Sequence[OpenEscalation], now: datetime) -> str:
+    """One line per escalation: what to answer, about what, and until when.
+
+    A renderer, so the clock is the caller's: `now` is what the time left is
+    measured from.
+    """
     if not open_now:
         return "no open escalations"
 
@@ -36,7 +42,7 @@ def render(open_now: Sequence[OpenEscalation]) -> str:
     return "\n".join(
         f"{item.escalation_id.ljust(id_width)}  "
         f"{f'{item.epic_id}/{item.node_id}'.ljust(where_width)}  "
-        f"expires {item.expires_at}  {item.question}"
+        f"expires {expiry_phrase(item.expires_at, now)}  {item.question}"
         for item in open_now
     )
 
@@ -55,10 +61,22 @@ async def _list(*, as_json: bool) -> int:
     client = await _open_client()
     open_now = await escalation_reader.open_escalations(client)
 
+    now = datetime.now(timezone.utc)
     if as_json:
-        print(json.dumps([dataclasses.asdict(item) for item in open_now], indent=2))
+        print(
+            json.dumps(
+                [
+                    {
+                        **dataclasses.asdict(item),
+                        "seconds_left": seconds_left(item.expires_at, now),
+                    }
+                    for item in open_now
+                ],
+                indent=2,
+            )
+        )
     else:
-        print(render(open_now))
+        print(render(open_now, now))
     return EXIT_OK
 
 
