@@ -109,6 +109,14 @@ def _requirements_command(_args: argparse.Namespace) -> int:
         personas = ", ".join(sorted(alias_to_personas[alias]))
         print(f"  {alias}  (personas: {personas})")
     print("")
+    if len(aliases) > 1:
+        print(
+            "One epic may call several of these close together: each builder rung, a\n"
+            "fallback, a debugger or closer, and the judge, for stories that run side by\n"
+            "side. Ergane does not check that they can be loaded at the same time. A\n"
+            "gateway that serves them on one machine has to hold them all together."
+        )
+        print("")
     _print_key_management_endpoints()
     return EXIT_OK
 
@@ -183,6 +191,15 @@ def add_parser(subparsers: Any) -> None:
             "engine container), `systemd` (today's path) or `none` (configure "
             "only); refused beside --non-interactive and --from-file, which "
             "configure only and never reach an engine step"
+        ),
+    )
+    parser.add_argument(
+        "--engine-image",
+        metavar="REF",
+        help=(
+            "run the engine container from this image, one you built from the "
+            "engine's own, instead of building that; implies --engine=container. "
+            "Its tag has to be this CLI's version"
         ),
     )
     parser.add_argument(

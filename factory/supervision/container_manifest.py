@@ -40,6 +40,9 @@ import stat
 import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
+
+import yaml
 
 from factory.cli.errors import OperatorError
 from factory.supervision.container_project import (
@@ -51,7 +54,9 @@ from factory.supervision.container_project import (
     project_files,
     SERVICE_NAME,
     SECCOMP_ARTIFACT,
+    STORE_FILES,
     _scalar,
+    is_own_image,
 )
 from factory.supervision.units import (
     MANIFEST_NAME,
@@ -77,6 +82,11 @@ __all__ = [
     "WriteReport",
     "installed_project",
     "installed_project_at",
+    "OLD_STORE_FOLDERS",
+    "compose_was_edited",
+    "keeps_stores_inside",
+    "own_image",
+    "pending_changes",
     "retarget_project",
     "remove_project",
     "write_project",
@@ -263,6 +273,21 @@ def write_project(project: ContainerProject) -> WriteReport:
     )
 
 
+def pending_changes(project: ContainerProject) -> tuple[str, ...]:
+    """The files `write_project` would write for this project, writing none.
+
+    Empty says nothing of what `docker compose up -d` would do: the engine may run
+    an older project than the one on disk, and compose compares more than files.
+    """
+    recorded = _read_manifest(project.directory)
+    return tuple(
+        generated.name
+        for generated in project_files(project)
+        if not _not_provably_ours(generated, recorded)
+        and not _matches(generated, _digest(generated.text))
+    )
+
+
 def _not_provably_ours(generated: GeneratedFile, recorded: Mapping[str, str]) -> bool:
     """`_is_someone_elses`, plus the file that cannot be read at all.
 
@@ -338,6 +363,72 @@ def installed_project_at(directory: Path) -> InstalledProject | None:
     if not recorded:
         return None
     return InstalledProject(directory=directory, digests=dict(recorded))
+
+
+def own_image(directory: Path) -> str | None:
+    """The operator's own image, where the project in `directory` runs one.
+
+    Read back rather than remembered: every regeneration resolves the project
+    anew, and one that did not ask would put the ordinary image back. `None` for
+    a file that is absent or that nobody can read an image out of.
+    """
+    image = _engine_service(directory).get("image")
+    return image if isinstance(image, str) and is_own_image(image) else None
+
+
+#: Where an engine keeps its databases, and its worktrees, when no variable names
+#: another place: folders of the image's working directory.
+OLD_STORE_FOLDERS = ("/opt/ergane/.factory", "/opt/ergane/.ergane")
+
+
+def keeps_stores_inside(directory: Path) -> bool:
+    """Whether the engine of the project in `directory` keeps its databases in its
+    container's own layer, as every project did that an older Ergane generated.
+
+    Not when the file passes the names that move them, nor when the operator put a
+    mount of their own over the databases' folder. `False` for a file nobody can
+    read a service out of: not known to.
+    """
+    service = _engine_service(directory)
+    declared = service.get("environment") or ()
+    passed = {str(entry).partition("=")[0] for entry in declared}
+    if not service or passed.issuperset(STORE_FILES):
+        return False
+    databases, _worktrees = OLD_STORE_FOLDERS
+    return not any(
+        f"{databases}/".startswith(f"{target.rstrip('/')}/")
+        for target in _mount_targets(service)
+    )
+
+
+def _mount_targets(service: Mapping[str, Any]) -> tuple[str, ...]:
+    """Where in the container each `volumes:` entry goes, in either spelling."""
+    targets = []
+    for entry in service.get("volumes") or ():
+        if isinstance(entry, Mapping):
+            targets.append(str(entry.get("target", "")))
+        else:
+            # `source:target[:mode]`; a lone path is an anonymous volume there.
+            parts = str(entry).split(":")
+            targets.extend(parts[1:] or parts)
+    return tuple(target for target in targets if target.startswith("/"))
+
+
+def compose_was_edited(directory: Path) -> bool:
+    """Whether `write_project` would keep the compose file on disk as it is,
+    because its text is not what this engine recorded writing."""
+    recorded = _read_manifest(directory).get(COMPOSE_NAME, "")
+    return not _matches(GeneratedFile(COMPOSE_NAME, "", directory), recorded)
+
+
+def _engine_service(directory: Path) -> Mapping[str, Any]:
+    """The engine's service in the compose file on disk; empty if unreadable."""
+    try:
+        document = yaml.safe_load((directory / COMPOSE_NAME).read_text(encoding="utf-8"))
+        service = document["services"][SERVICE_NAME]
+    except (OSError, ValueError, LookupError, TypeError, yaml.YAMLError):
+        return {}
+    return service if isinstance(service, dict) else {}
 
 
 @dataclasses.dataclass(frozen=True)

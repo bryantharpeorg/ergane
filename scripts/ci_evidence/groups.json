@@ -155,6 +155,7 @@
         "tests/test_container_supervisor.py::test_the_refusals_remedies_and_the_documented_ones_are_one_string",
         "tests/test_container_supervisor.py::test_empty_registry_starts_normally",
         "tests/test_container_supervisor.py::test_absent_registry_file_starts_normally",
+        "tests/test_container_supervisor.py::test_the_identity_names_the_code_in_the_image_and_not_the_projects_claim",
         "tests/test_engine_identity.py::test_image_repository_matches_compose_reference",
         "tests/test_engine_identity.py::test_image_reference_formats_version",
         "tests/test_engine_identity.py::test_cli_version_reads_distribution",

@@ -23,7 +23,8 @@ from factory.cli.errors import EXIT_OK, EXIT_USER, OperatorError
 from factory.cli.install import BLANK_DOCUMENT, ENGINE_CONTAINER
 from factory.controlplane.config import render_controlplane_document
 from factory.locking import exclusive_lock
-from factory.supervision.container_manifest import installed_project
+from factory.supervision import container_project
+from factory.supervision.container_manifest import installed_project, own_image
 from factory.supervision.container_project import project_dir
 from factory.supervision.units import CommandResult
 
@@ -84,7 +85,9 @@ def test_the_engine_comes_up_from_saved_answers_without_an_interview(
     assert run.code == EXIT_OK, run.stdout + run.stderr
     # Consent to the profile load is the only question; no interview question is.
     assert len(prompter.asked) == 1 and "AppArmor" in prompter.asked[0].prompt
-    assert recorder.events == ["apparmor_parser", "compose up", "compose exec"]
+    assert recorder.events == [
+        "apparmor_parser", "compose up", "compose exec", "compose exec",
+    ]
     assert installed_project() is not None
     after = {name: (saved / name).read_bytes() for name in before}
     assert after == before
@@ -104,7 +107,8 @@ def test_a_project_whose_engine_never_came_up_is_brought_up(
     run, _prompter = engine_install(CONSENT)
 
     assert run.code == EXIT_OK, run.stdout + run.stderr
-    assert _verbs(recorder) == ["ps", "up", "exec"]
+    # Not running: asked by the verb, and again before anything replaces it.
+    assert _verbs(recorder) == ["ps", "ps", "up", "exec", "exec"]
 
 
 def test_a_running_engine_is_never_recreated(
@@ -202,6 +206,24 @@ def test_a_registry_the_engine_cannot_see_is_refused_with_where_to_copy_it(
     assert f"Copy it to {saved / 'personas.yaml'}, which is mounted" in run.stderr
     assert prompter.asked == [] and recorder.events == []
     assert not project_dir().exists()
+
+
+def test_it_takes_the_image_the_failed_install_was_given(
+    saved: Path,
+    engine: Callable[..., Recorder],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The saved answers do not hold it, and the default would replace it."""
+    own = f"team/ergane-extended:{container_project._engine_image_version()}"
+    engine(verify=VERIFIED)
+    monkeypatch.setattr(
+        init_module, "_prompter_factory", lambda: ScriptedPrompter([CONSENT])
+    )
+
+    run = _invoke(["engine", "install", "--engine-image", own])
+
+    assert run.code == EXIT_OK, run.stdout + run.stderr
+    assert own_image(project_dir()) == own
 
 
 def test_it_waits_its_turn_behind_an_install(

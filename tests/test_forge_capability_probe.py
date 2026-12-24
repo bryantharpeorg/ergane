@@ -400,6 +400,40 @@ async def test_the_capability_seam_is_injectable_and_nothing_escapes_it(
     assert finding.detail == "injected: this binary declares every field the poller sends"
 
 
+@pytest.mark.asyncio
+async def test_a_host_whose_engine_is_a_container_is_told_whose_gh_was_checked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The engine polls with the image's `gh`, and a pass here says nothing of it."""
+    from factory.supervision.container_project import COMPOSE_NAME, project_dir
+    from factory.supervision.engine_identity import EngineIdentity, write_identity
+
+    monkeypatch.setenv("ERGANE_STATE_HOME", str(tmp_path / "state"))
+    probe = verify_module.ForgeCapabilityProbe(
+        capability_seam=lambda: gh_module.ForgeCapability(
+            condition=FORGE_CAPABLE,
+            binary="/usr/bin/gh",
+            version="gh version 9.9.9 (2026-01-01)",
+            command=("pr", "view"),
+            fields=("state",),
+            undeclared=(),
+            detail="declares every field",
+        )
+    )
+
+    native = probe.evaluate(await probe.gather(_blank_config()))
+    write_identity(tmp_path / "state", EngineIdentity("9.9.9", "now", None, None))
+    contained = probe.evaluate(await probe.gather(_blank_config()))
+
+    assert native.detail == "declares every field"
+    assert contained.passed is True
+    assert contained.detail.startswith("declares every field")
+    assert (
+        f"docker compose -f {project_dir() / COMPOSE_NAME} exec ergane "
+        "ergane install --verify" in contained.detail
+    )
+
+
 def test_the_probe_is_registered_with_install_verification() -> None:
     """The registration itself, asserted: an unregistered probe checks nothing."""
     registered = [

@@ -217,6 +217,13 @@ explicitly in the environment used by both the CLI and the worker. Registry
 changes affect future dispatch configuration, not an already frozen epic;
 never edit a running node's copied configuration to switch its route.
 
+**Do not keep changes inside the installed package.** A reinstall or an upgrade
+replaces every file in the tool's environment, and says nothing about the edits
+it removes. `ergane --version` names the installed files that were edited, so
+run it before you reinstall. Keep code changes in a checkout and install from
+that. Keep settings and personas in the operator's folder under the XDG config
+directory, where step 2 above finds the registry: no reinstall touches it.
+
 ## Configuring the control plane
 
 Run the interview and let it write the control-plane config. The interview asks

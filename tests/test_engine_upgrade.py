@@ -15,17 +15,21 @@ import os
 import re
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable, Sequence
 
 import pytest
 import yaml
 
+import factory.cli.nouns as nouns
+import factory.supervision.container_engine as container_engine
 import factory.supervision.container_manifest as manifest_module
 import factory.supervision.engine_upgrade as upgrade_module
 from factory.cli.errors import EXIT_OK, EXIT_USER, OperatorError
 from factory.controlplane.config import ControlPlaneConfig
 from factory.controlplane.verify import render_findings
 from factory.mergequeue.models import Finding
+from factory.supervision.container_project import STORE_FILES
 from factory.supervision.engine_upgrade import COMPOSE_NAME
 from factory.supervision.engine_identity import (
     EngineIdentity,
@@ -43,6 +47,7 @@ from factory.supervision.units import (
     _digest,
     supervision_home,
 )
+from factory import versioning
 from factory.versioning import OpenEpic
 
 
@@ -131,6 +136,8 @@ def _make_owned_project(directory: Path, *, version: str = "0.3.0") -> Path:
             "  ergane:\n"
             f"    image: {image_reference(version)}\n"
             "    init: true\n"
+            "    environment:\n"
+            + "".join(f"      - {name}\n" for name in STORE_FILES)
         ),
         ".env": f"ERGANE_VERSION={version}\n",
         "seccomp-ergane.json": "{}\n",
@@ -504,6 +511,10 @@ def test_default_runner_routes_inventory_through_retention_policy(
             [(argv[1], argv[2:]) for argv, _kwargs in calls]] == [
         ("compose", ("-f", str(project / COMPOSE_NAME), "down")),
         ("compose", ("-f", str(project / COMPOSE_NAME), "up", "-d", "--no-build")),
+        ("compose", (
+            "-f", str(project / COMPOSE_NAME),
+            "exec", "-T", "ergane", "ergane", "install", "--verify",
+        )),
         ("images", ("--format", "{{.Repository}}:{{.Tag}}")),
         ("rmi", (image_reference("0.1.0"),)),
         ("rmi", (image_reference("0.2.0"),)),
@@ -811,6 +822,145 @@ def test_upgrade_refusal_does_not_tell_operator_to_set_variable(
     assert "ERGANE_COMPOSE_PROJECT" not in message
 
 
+def test_upgrade_refuses_to_replace_the_operators_own_image(
+    isolated_state_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The published image has none of what theirs adds, and no gate says why."""
+    monkeypatch.delenv("ERGANE_COMPOSE_PROJECT", raising=False)
+    monkeypatch.setattr(upgrade_module, "cli_version", lambda: "0.4.0")
+    directory = _make_project(isolated_state_home)
+    compose = directory / COMPOSE_NAME
+    compose.write_text(
+        compose.read_text(encoding="utf-8").replace(
+            image_reference("0.3.0"), "team/ergane-extended:0.3.0"
+        ),
+        encoding="utf-8",
+    )
+    before = compose.read_bytes()
+    seam = _FakeDockerSeam()
+
+    for forced in (False, True):
+        with pytest.raises(OperatorError) as raised:
+            upgrade_module.upgrade(open_epics=lambda: (), docker=seam, force=forced)
+        message = str(raised.value)
+        assert "team/ergane-extended:0.3.0" in message
+        # What to do instead, at the version this CLI needs.
+        assert "ergane install --engine-image team/ergane-extended:0.4.0" in message
+    assert seam.calls == []
+    assert compose.read_bytes() == before
+
+
+def test_upgrade_refuses_an_engine_that_keeps_its_records_in_its_container(
+    isolated_state_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only the image is retargeted, so the old records went with the container
+    and the new engine lost its own in the same way, without a word."""
+    monkeypatch.delenv("ERGANE_COMPOSE_PROJECT", raising=False)
+    directory = _make_project(isolated_state_home)
+    compose = directory / COMPOSE_NAME
+    older = compose.read_text(encoding="utf-8").replace("      - ERGANE_LEDGER_PATH\n", "")
+    compose.write_text(older, encoding="utf-8")
+    seam = _FakeDockerSeam()
+
+    for forced in (False, True):
+        with pytest.raises(OperatorError) as raised:
+            upgrade_module.upgrade(open_epics=lambda: (), docker=seam, force=forced)
+        message = str(raised.value)
+        assert f"docker compose -f {compose} cp ergane:" in message
+        # `ergane install` refuses while that container is there.
+        assert f"docker compose -f {compose} down" in message
+        assert "`ergane install`" in message
+    assert seam.calls == []
+    assert compose.read_text(encoding="utf-8") == older
+
+
+@pytest.mark.parametrize(
+    ("ps", "answers", "said"),
+    [
+        (CommandResult(1, "Cannot connect to the Docker daemon"), True, "Cannot connect"),
+        (CommandResult(0, "ergane\n"), False, "does not answer on 127.0.0.1:7299"),
+    ],
+    ids=["docker-cannot-say", "temporal-silent"],
+)
+def test_upgrade_refuses_an_engine_it_cannot_ask(
+    ps: CommandResult,
+    answers: bool,
+    said: str,
+    isolated_state_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unread list is not an empty one: both of these passed for no build."""
+    monkeypatch.delenv("ERGANE_COMPOSE_PROJECT", raising=False)
+    directory = _make_project(isolated_state_home)
+
+    def compose(argv: Sequence[str]) -> CommandResult:
+        return ps if argv[4] == "ps" else CommandResult(0, "127.0.0.1:7299\n")
+
+    monkeypatch.setattr(container_engine, "_run_compose", compose)
+    monkeypatch.setattr(container_engine, "_probe_temporal", lambda *_args: answers)
+    seam = _FakeDockerSeam()
+
+    with pytest.raises(OperatorError) as raised:
+        upgrade_module.upgrade(docker=seam)
+
+    assert said in str(raised.value)
+    assert f"docker compose -f {directory / COMPOSE_NAME} stop" in str(raised.value)
+    assert seam.calls == []
+
+
+@pytest.mark.parametrize("running", [True, False])
+def test_upgrade_asks_the_engine_it_replaces_what_is_open(
+    running: bool,
+    isolated_state_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The shell of a host with a native tier names that tier's Temporal, which
+    knows nothing of a build in the container."""
+    monkeypatch.delenv("ERGANE_COMPOSE_PROJECT", raising=False)
+    monkeypatch.setenv("TEMPORAL_ADDRESS", "localhost:7233")
+    monkeypatch.setenv("TEMPORAL_NAMESPACE", "factory")
+    _make_project(isolated_state_home)
+    asked: list[tuple[str, str]] = []
+
+    def compose(argv: Sequence[str]) -> CommandResult:
+        verb = argv[4]
+        if verb == "ps":
+            return CommandResult(0, "ergane\n" if running else "")
+        if verb == "port":
+            return CommandResult(0, "127.0.0.1:7299\nWARN: said on stderr\n")
+        assert verb == "exec"
+        return CommandResult(0, "TEMPORAL_NAMESPACE=the-engines\n")
+
+    class Client:
+        @staticmethod
+        async def connect(address: str, *, namespace: str) -> Any:
+            asked.append((address, namespace))
+            return Client()
+
+        async def list_workflows(self, _query: str) -> Any:
+            yield SimpleNamespace(id="epic-042-a-spec", raw_info=None)
+
+    monkeypatch.setattr(container_engine, "_run_compose", compose)
+    monkeypatch.setattr(container_engine, "_probe_temporal", lambda *_args: True)
+    monkeypatch.setattr(nouns, "Client", Client)
+    monkeypatch.setattr(
+        versioning, "open_epic_from", lambda execution: OpenEpic(execution.id)
+    )
+    seam = _FakeDockerSeam()
+
+    if running:
+        with pytest.raises(OperatorError, match="epic-042-a-spec is in flight"):
+            upgrade_module.upgrade(docker=seam)
+        assert seam.calls == []
+    else:
+        # A stopped engine builds nothing, and has nobody to ask.
+        upgrade_module.upgrade(docker=seam)
+        assert ("stop", ()) in seam.calls
+    assert asked == ([("127.0.0.1:7299", "the-engines")] if running else [])
+
+
 # ---------------------------------------------------------------------------
 # US2: the owned project persists and launches the requested image
 #
@@ -888,7 +1038,10 @@ def _generate_project(
 
 
 def _capture_docker_children(
-    monkeypatch: pytest.MonkeyPatch, *, inventory: list[str] | None = None
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    inventory: list[str] | None = None,
+    running: str = "",
 ) -> list[tuple[tuple[str, ...], dict[str, Any]]]:
     """Capture every docker child the default runner would spawn."""
     calls: list[tuple[tuple[str, ...], dict[str, Any]]] = []
@@ -899,7 +1052,7 @@ def _capture_docker_children(
             return subprocess.CompletedProcess(
                 argv, 0, "\n".join(inventory or []), ""
             )
-        return subprocess.CompletedProcess(argv, 0, "", "")
+        return subprocess.CompletedProcess(argv, 0, running if "ps" in argv else "", "")
 
     monkeypatch.setattr(upgrade_module.subprocess, "run", run)
     return calls
@@ -910,6 +1063,7 @@ def _green_engine(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         upgrade_module, "verify_controlplane", lambda: ([finding], EXIT_OK)
     )
+    monkeypatch.setattr(container_engine, "_probe_temporal", lambda *_args: True)
 
 
 def _compose_child(
@@ -988,6 +1142,75 @@ def test_compose_child_receives_requested_version_environment(
     assert up_argv[-3:] == ("up", "-d", "--no-build")
     assert up_kwargs["cwd"] == str(directory)
     assert up_kwargs["env"]["ERGANE_VERSION"] == "0.4.0"
+
+
+def test_the_default_seam_verifies_inside_the_new_engine_and_reports_what_it_said(
+    isolated_state_home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The seam's comment said the battery ran inside the container and its body
+    ran it on the host, so a new image was never asked about its own `gh`."""
+    directory = _generate_project(tmp_path, monkeypatch, address="127.0.0.1:9055")
+    monkeypatch.setattr(upgrade_module, "cli_version", lambda: "0.4.0")
+    _green_engine(monkeypatch)
+    order: list[str] = []
+
+    def probe(address: str, _timeout_s: float) -> bool:
+        order.append(f"probe {address}")
+        return True
+
+    def run(argv: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        verb = argv[4] if argv[1] == "compose" else argv[1]
+        order.append(verb)
+        if verb == "exec":
+            assert argv[2:4] == ["-f", str(directory / COMPOSE_NAME)]
+            assert argv[5:] == ["-T", "ergane", "ergane", "install", "--verify"]
+            return subprocess.CompletedProcess(argv, 1, "[FAIL] forge: too old\n", "")
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(container_engine, "_probe_temporal", probe)
+    monkeypatch.setattr(upgrade_module.subprocess, "run", run)
+
+    report = upgrade_module.upgrade(
+        open_epics=lambda: (), _state_home=isolated_state_home
+    )
+
+    # Asked once the engine answers, and never before it.
+    assert order[:4] == ["down", "up", "probe 127.0.0.1:9055", "exec"]
+    assert "[FAIL] forge: too old" in capsys.readouterr().out
+    inside = [f for f in report.findings if f.check == "engine container"]
+    assert [f.passed for f in inside] == [False]
+    # Its own finding: `degraded` still means the version handshake alone.
+    assert report.degraded is False
+
+
+@pytest.mark.parametrize(
+    ("running", "said"), [("ergane\n", "did not answer"), ("", "stopped before")]
+)
+def test_the_default_seam_reports_an_engine_that_never_answers(
+    running: str,
+    said: str,
+    isolated_state_home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _generate_project(tmp_path, monkeypatch, address="127.0.0.1:9055")
+    monkeypatch.setattr(upgrade_module, "cli_version", lambda: "0.4.0")
+    _green_engine(monkeypatch)
+    calls = _capture_docker_children(monkeypatch, running=running)
+    monkeypatch.setattr(container_engine, "_probe_temporal", lambda *_args: False)
+    monkeypatch.setattr(container_engine, "DEFAULT_READINESS_WAIT_S", 0.0)
+
+    report = upgrade_module.upgrade(
+        open_epics=lambda: (), _state_home=isolated_state_home
+    )
+
+    inside = [f for f in report.findings if f.check == "engine container"]
+    assert [f.passed for f in inside] == [False]
+    assert "127.0.0.1:9055" in inside[0].detail and said in inside[0].detail
+    assert not [argv for argv, _kwargs in calls if "exec" in argv]
 
 
 def test_upgrade_preserves_unrelated_fields_and_updates_ownership_digests(

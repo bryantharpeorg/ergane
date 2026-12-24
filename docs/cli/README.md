@@ -25,8 +25,8 @@ There is no global config flag and no global dry-run flag. Nouns are discovered 
 walking `factory/cli/nouns/`; there is no list of them anywhere else, which is
 why a new noun appears in `ergane --help` the moment its module exists.
 
-`--version` prints the version, the git revision, and the endpoints the CLI
-would dial — **without dialing them**:
+`--version` prints the version, what identifies the code, and the endpoints the
+CLI would dial — **without dialing them**:
 
 ```
 $ ergane --version
@@ -34,6 +34,14 @@ ergane 0.9.0 (<git-revision>)
 Temporal: localhost:7233 (namespace ergane)
 Proxy: not configured
 ```
+
+From a checkout, the parentheses hold its commit. From an installed package they
+hold the commit it was built from and a hash of the files that were installed:
+`(<git-revision>, build <hash>)`. The commit is left out when the package was
+built without git, and ends in `-dirty` when it was built from edited files. Two
+installs that print different builds hold different code, even where the version
+is the same. When installed files have been edited since, one more line counts
+and names them.
 
 `--debug` prints full tracebacks for unexpected errors. Without it, an
 unexpected error is rendered as one line.

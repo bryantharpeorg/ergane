@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -160,6 +161,26 @@ def test_requirements_prints_distinct_gateway_aliases(
 # ---------------------------------------------------------------------------
 # T018 [P] [US3-S2] the output names the key-management endpoints
 # ---------------------------------------------------------------------------
+
+
+def test_requirements_says_the_aliases_are_wanted_together(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A ladder and a fallback sized apart did not fit one machine, and an alias
+    failed on every call with nothing here to say the list is a set."""
+    monkeypatch.setattr(config_module, "load_personas", lambda: FIXTURE_PERSONAS)
+    code, out, err = _invoke(["install", "--requirements"])
+    assert code == 0, err
+    said = out.index("does not check that they can be loaded at the same time")
+    assert said > max(out.index(alias) for alias in FIXTURE_ALIASES)
+    assert "on one machine" in out
+
+    # One alias is loaded beside nothing.
+    alone = {"architect": replace(FIXTURE_PERSONAS["architect"], fallback=None)}
+    monkeypatch.setattr(config_module, "load_personas", lambda: alone)
+    code, out, err = _invoke(["install", "--requirements"])
+    assert code == 0, err
+    assert "at the same time" not in out
 
 
 def test_requirements_names_key_management_endpoints(

@@ -35,6 +35,8 @@ class EngineIdentity:
     started_at: str
     image_reference: str | None
     image_digest: str | None
+    #: `build_identity.modules_digest` of the engine's code; absent in older records.
+    build: str | None = None
 
 
 def cli_version() -> str:
@@ -163,6 +165,7 @@ def write_identity(state_home: str | Path, identity: EngineIdentity) -> Path:
         "started_at": identity.started_at,
         "image_reference": identity.image_reference,
         "image_digest": identity.image_digest,
+        "build": identity.build,
     }
     with tempfile.NamedTemporaryFile(
         mode="w",
@@ -190,6 +193,7 @@ def read_identity(state_home: str | Path) -> EngineIdentity | None:
             started_at=document["started_at"],
             image_reference=document.get("image_reference"),
             image_digest=document.get("image_digest"),
+            build=document.get("build"),
         )
     except Exception:
         return None

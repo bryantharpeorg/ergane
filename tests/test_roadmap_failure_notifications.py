@@ -35,6 +35,7 @@ from typing import Any, AsyncIterator, Callable
 import pytest
 from temporalio import activity, workflow
 from temporalio.client._exceptions import WorkflowFailureError
+from temporalio.exceptions import ActivityError, ApplicationError
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import UnsandboxedWorkflowRunner, Worker
 from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner
@@ -1074,3 +1075,67 @@ async def test_unreadable_child_result_records_failure_and_notifies(
         assert "001-alpha" in row[1], row
     finally:
         conn.close()
+
+
+# --- a fault in the factory's own code ----------------------------------------
+
+
+async def _recorded_text(
+    monkeypatch: pytest.MonkeyPatch, exc: Exception, worker_revision: str | None
+) -> str:
+    """What one run's failure is recorded and counted under."""
+    recorded: list[str] = []
+    roadmap = RoadmapWorkflow()
+
+    async def record(_request: RoadmapInput, failure_text: str) -> None:
+        recorded.append(failure_text)
+
+    monkeypatch.setattr(roadmap, "_report_roadmap_failure", record)
+    await roadmap._report_run_failure(
+        RoadmapInput(
+            specs_root="specs",
+            target_repo=TARGET_REPO,
+            proxy_url=PROXY_URL,
+            worker_revision=worker_revision,
+        ),
+        exc,
+    )
+    [text] = recorded
+    return text
+
+
+async def test_a_type_error_in_workflow_code_points_at_the_worker_and_not_the_spec(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`EpicInput.__init__() got an unexpected keyword argument` read as a fault of
+    the roadmap for sixteen hours; the worker's code had changed under the run."""
+    raised = "EpicInput.__init__() got an unexpected keyword argument 'halt_after_pass'"
+
+    text = await _recorded_text(monkeypatch, TypeError(raised), "4be3a1d1")
+
+    assert text.startswith(raised)
+    assert "worker" in text and "4be3a1d1" in text and "not in a spec" in text
+    # Repeats are counted by exact text, so nothing in it may vary with the run.
+    assert text == await _recorded_text(monkeypatch, TypeError(raised), "4be3a1d1")
+    # A worker that cannot name itself still gets the sentence, and no blank name.
+    unnamed = await _recorded_text(monkeypatch, AttributeError(raised), None)
+    assert unnamed.startswith(raised) and "worker" in unnamed and "None" not in unnamed
+
+
+async def test_any_other_failure_is_recorded_in_its_own_words_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An activity's own TypeError is about what it was given, not about replay."""
+    assert await _recorded_text(monkeypatch, ValueError("boom"), "4be3a1d1") == "boom"
+
+    failed = ActivityError(
+        "activity failed",
+        scheduled_event_id=1,
+        started_event_id=2,
+        identity="w",
+        activity_type="read_corpus_activity",
+        activity_id="1",
+        retry_state=None,
+    )
+    failed.__cause__ = ApplicationError("not a mapping", type="TypeError")
+    assert await _recorded_text(monkeypatch, failed, "4be3a1d1") == "not a mapping"

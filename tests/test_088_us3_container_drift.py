@@ -90,6 +90,36 @@ def test_dockerfile_installs_bwrap_at_pinned_path() -> None:
     assert "/usr/bin/bwrap" in text, "Dockerfile must place bwrap at /usr/bin/bwrap"
 
 
+def _dockerfile_steps() -> list[str]:
+    """Each `RUN` as one line, comments dropped and continuations joined."""
+    text = re.sub(r"^\s*#.*\n", "", _parse_dockerfile(), flags=re.MULTILINE)
+    joined = re.sub(r"\\\n\s*", " ", text)
+    return [line for line in joined.splitlines() if line.startswith("RUN ")]
+
+
+def test_the_images_gh_comes_from_github_and_is_checked_against_the_poller() -> None:
+    """Ubuntu's own `gh` is too old to declare every field the landing poller
+    asks for, so every landing from the container parked on its first poll."""
+    steps = _dockerfile_steps()
+    installs = [
+        index
+        for index, step in enumerate(steps)
+        if "apt-get install" in step and re.search(r"\sgh(\s|$)", step)
+    ]
+    assert len(installs) == 1, f"one step installs gh, got {installs}"
+    assert "https://cli.github.com/packages" in steps[installs[0]]
+
+    # The image is asked, not the changelog: a build whose `gh` cannot answer
+    # the poller fails, and the fields stay written in one place.
+    package = next(i for i, step in enumerate(steps) if "ergane --help" in step)
+    checks = [
+        index
+        for index, step in enumerate(steps)
+        if "inspect_forge_capability()" in step and "FORGE_CAPABLE" in step
+    ]
+    assert checks and checks[0] > package, "nothing checks the image's gh"
+
+
 def test_dockerfile_runs_as_non_root() -> None:
     """The runtime user directive is present and not root."""
     text = _parse_dockerfile()

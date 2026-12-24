@@ -382,6 +382,44 @@ def test_the_refusals_remedies_and_the_documented_ones_are_one_string(
     )
 
 
+async def test_the_identity_names_the_code_in_the_image_and_not_the_projects_claim(
+    supervisor_mod, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """`ERGANE_VERSION` comes from the project the host's own CLI generates, so
+    the version check compared that CLI with itself and passed for any image."""
+    from factory.build_identity import modules_digest
+    from factory.supervision.engine_identity import cli_version, read_identity
+
+    state_home = _relocated_state_home(monkeypatch, tmp_path)
+    _write_registry(state_home, {})
+    monkeypatch.setenv("ERGANE_VERSION", "9.9.9")
+    recorded = []
+
+    async def start_child(name: str, argv: list[str]) -> ChildController:
+        child = ChildStub(name)
+        if name == "worker":
+            recorded.append(read_identity(state_home))
+            child.finish(1)
+        return child
+
+    async def ready(address: str, timeout: float) -> bool:
+        return True
+
+    await asyncio.wait_for(
+        supervisor_mod._run_supervisor(
+            {"state_home": str(state_home)}, start_child=start_child, probe_address=ready
+        ),
+        timeout=5.0,
+    )
+
+    assert recorded[0].version == cli_version()
+    # Nothing tells the engine which image it runs from, and a bare version is
+    # not a reference.
+    assert recorded[0].image_reference is None
+    # And the code itself, which a version two builds share does not name.
+    assert recorded[0].build == modules_digest(Path(supervisor_mod.__file__).parents[1])
+
+
 async def test_empty_registry_starts_normally(
     supervisor_mod, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

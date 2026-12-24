@@ -7,7 +7,7 @@ Interview the operator for the five control-plane subsystems, write
 the existing file as defaults, so it is safe to run again to change one answer.
 
 ```
-ergane install [--engine WHERE] [--target-repo PATH] [--lock-timeout SECONDS]
+ergane install [--engine WHERE] [--engine-image REF] [--target-repo PATH] [--lock-timeout SECONDS]
 ergane install --verify [--send-test-message]
 ergane install --requirements
 ergane install --scan [--address ADDR]
@@ -20,6 +20,7 @@ ergane install --non-interactive
 | `--verify` | | skip the interview: probe the declared subsystems and report one finding per check |
 | `--send-test-message` | off | with `--verify`: also deliver one test message through the escalation channel; refused without `--verify` |
 | `--engine` | asked | where the engine runs: `container`, `systemd` or `none`; `container` needs a Docker daemon and an install from a source checkout |
+| `--engine-image` | built from the checkout | run the engine container from an image you built from the engine's own; implies `--engine=container`, and needs no source checkout. The tag has to be the CLI's version; see [Extending the image](../container.md#extending-the-image-for-target-toolchains) |
 | `--requirements` | | print the model aliases and key-management endpoints the gateway must serve |
 | `--scan` | | read-only discovery: list reachable LLM endpoints and their capabilities |
 | `--address` | loopback candidates | probe this address instead of the defaults |
@@ -51,6 +52,9 @@ one to run after changing anything upstream of Ergane.
 - The `host` check starts a sandbox the way a build does. On a kernel that cannot
   refuse a port it passes with a notice that sandboxes can reach Temporal:
   [what that means](../getting-started.md#if-a-sandbox-can-reach-temporal).
+- The `forge` check asks the `gh` on this machine whether it declares every field
+  the landing poller requests. An engine container has its own `gh`, so on a host
+  that runs one the finding also prints the command that checks that one.
 - The `memory` check reads the backend's data API with the key that
   `memory.api_key_env` names. A backend that is up but refuses that key fails.
 - The `escalation` check asks Telegram which bot the token belongs to and
@@ -66,6 +70,12 @@ than after, and hand it to whoever operates the gateway. While the persona
 registry still holds its placeholders it prints the endpoints and what each
 persona's model must support, then exits non-zero naming the registry file to
 create or edit.
+
+An epic may call several of these aliases close together: each builder rung, a
+fallback, a debugger or closer, and the judge, for stories that run side by side.
+Ergane does not check that they can be loaded at the same time. A gateway that
+serves them on one machine has to hold them all together, so choose the ladder
+and its fallbacks as one set.
 
 **`--scan`** — read-only discovery. Lists reachable LLM endpoints and what they
 can do. `--address` points it somewhere other than the loopback candidates. It
@@ -87,8 +97,9 @@ is already in force, both leave it as it is. Where none is, both write the shipp
 example to `~/.config/ergane/personas.yaml`, placeholders included, and its check
 fails until you replace them.
 
-`--engine` is refused beside `--non-interactive` and `--from-file`, because both
-of those configure only and never reach an engine step.
+`--engine` and `--engine-image` are refused beside `--non-interactive` and
+`--from-file`, because both of those configure only and never reach an engine
+step.
 
 ## Where the answers go
 

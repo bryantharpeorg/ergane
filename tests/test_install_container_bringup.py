@@ -25,21 +25,32 @@ from pathlib import Path
 from typing import Any, Callable, Sequence
 
 import pytest
+import yaml
 
 import factory.cli.install as install_module
 from factory.cli.errors import EXIT_OK, EXIT_USER
 from factory.cli.install import ENGINE_CONTAINER
-from factory.supervision import container_engine, container_profile
+from factory import registry
+from factory.supervision import (
+    container_engine,
+    container_profile,
+    container_project,
+    units,
+)
 from factory.supervision.container_manifest import installed_project
 from factory.supervision.container_project import (
     APPARMOR_ARTIFACT,
+    COMPOSE_NAME,
     SECCOMP_ARTIFACT,
     SERVICE_NAME,
+    STORE_FILES,
     project_dir,
 )
+from factory.supervision.engine_identity import cli_version
 from factory.supervision.units import CommandResult
+from factory.versioning import OpenEpic
 
-from tests.test_container_engine import FIXTURE_VERIFY_OUTPUT
+from tests.test_container_engine import FIXTURE_VERIFY_OUTPUT, settings_reply
 
 # 033's walkthrough harness, imported rather than rebuilt.
 from tests.test_ergane_install_walkthrough import (  # noqa: F401
@@ -83,6 +94,16 @@ def engine_host(
     return state_home
 
 
+#: Where Docker says the running engine is published. No config names it.
+ENGINE_ANSWERS_AT = "127.0.0.1:41999"
+
+
+def _env_on_disk() -> dict[str, str]:
+    path = project_dir() / ".env"
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    return dict(line.partition("=")[::2] for line in text.splitlines() if "=" in line)
+
+
 class Recorder:
     """One ordered log of everything the install did through a seam — a single
     list, because the claim under test is *order* across seams."""
@@ -106,6 +127,12 @@ class Recorder:
         verb = argv[4] if len(argv) > 4 else ""
         self.compose.append(tuple(argv))
         self.events.append(f"compose {verb}")
+        # The engine has what compose reads out of the `.env` on disk.
+        settings = settings_reply(argv, _env_on_disk())
+        if settings is not None:
+            return settings
+        if verb == "port":
+            return CommandResult(0, f"{ENGINE_ANSWERS_AT}\n")
         if verb == "exec":
             return self.verify
         if verb == "ps":
@@ -139,6 +166,8 @@ def engine(
         )
         monkeypatch.setattr(container_engine, "_run_compose", recorder.run_compose)
         monkeypatch.setattr(container_engine, "_probe_address", recorder.probe)
+        monkeypatch.setattr(container_engine, "_probe_temporal", recorder.probe)
+        monkeypatch.setattr(units, "_open_epics", lambda _target: ())
         monkeypatch.setattr(
             container_profile, "_run_privileged", recorder.run_privileged
         )
@@ -172,7 +201,9 @@ def test_choosing_the_container_generates_consents_writes_ups_waits_and_verifies
 
     # R3 and trap 6 as one ordered claim: personas, then the privileged act,
     # then the project up — and nothing up before the port was preflighted.
-    assert recorder.events == ["personas", "apparmor_parser", "compose up", "compose exec"]
+    assert recorder.events == [
+        "personas", "apparmor_parser", "compose up", "compose exec", "compose exec",
+    ]
 
     # On disk under the relocated state home: four generated files, remembered.
     directory = project_dir()
@@ -246,7 +277,7 @@ def test_the_host_side_verify_never_runs_on_the_container_path(
 
     assert run.code == EXIT_OK, run.stdout + run.stderr
     assert unreadable in run.stdout
-    assert _verbs(recorder) == ["up", "exec"]
+    assert _verbs(recorder) == ["up", "exec", "exec"]
 
 
 # --- T041 (US5-S2): the failing verify, through the CLI ---
@@ -304,8 +335,9 @@ def test_a_second_install_against_a_half_up_stack_converges(
 
     assert run_two.code == EXIT_OK, run_two.stdout + run_two.stderr
     # The preflight asked `ps`, recognised our own service and let `up` through.
-    # Asked twice: before the project is written, and again just before `up`.
-    assert _verbs(second) == ["ps", "ps", "up", "exec"]
+    # Asked before the project is written and again just before `up`; between the
+    # two the engine is asked what it is building, which is nothing.
+    assert _verbs(second) == ["ps", "ps", "port", "exec", "ps", "up", "exec", "exec"]
     # Byte-identical: a converged install stops touching the directory.
     after = installed_project()
     assert after is not None
@@ -313,6 +345,290 @@ def test_a_second_install_against_a_half_up_stack_converges(
     assert {name: (after.directory / name).read_bytes() for name in after.files} == written
     assert "already current" in run_two.stdout
     assert first.events[0] == second.events[0] == "personas"
+
+
+# --- a build in flight --------------------------------------------------------
+
+
+def _changed_project_over_a_running_engine(
+    walkthrough: Callable[..., tuple[Run, ScriptedPrompter]],
+    engine: Callable[..., Recorder],
+    repo: Path,
+) -> tuple[Recorder, bytes]:
+    """An engine that came up from a project the next install will not generate."""
+    engine(verify=CommandResult(0, FIXTURE_VERIFY_OUTPUT))
+    walkthrough(_answers() + [ENGINE_CONTAINER, CONSENT])
+    repo.mkdir()
+    registry.register("joined-since", repo)
+    before = (project_dir() / COMPOSE_NAME).read_bytes()
+    recorder = engine(
+        verify=CommandResult(0, FIXTURE_VERIFY_OUTPUT), port_answers=True, ps_running=True
+    )
+    return recorder, before
+
+
+def _one_open(_target: Any) -> Any:
+    return (OpenEpic("epic-042-a-spec"),)
+
+
+def _no_reading(_target: Any) -> Any:
+    raise RuntimeError("nothing answered there")
+
+
+@pytest.mark.parametrize(
+    ("open_epics", "said"),
+    [(_one_open, "epic-042-a-spec"), (_no_reading, "nothing answered there")],
+    ids=["one-open", "unreadable"],
+)
+def test_a_changed_project_does_not_replace_an_engine_that_is_building(
+    open_epics: Callable[[Any], Any],
+    said: str,
+    walkthrough: Callable[..., tuple[Run, ScriptedPrompter]],
+    engine: Callable[..., Recorder],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """`up -d` recreates the container, and every attempt inside it dies."""
+    recorder, before = _changed_project_over_a_running_engine(
+        walkthrough, engine, tmp_path / "joined"
+    )
+    monkeypatch.setattr(units, "_open_epics", open_epics)
+
+    run, _prompter = walkthrough(_answers() + [ENGINE_CONTAINER, CONSENT])
+
+    assert run.code == EXIT_USER
+    assert said in run.stderr
+    assert "up" not in _verbs(recorder)
+    assert (project_dir() / COMPOSE_NAME).read_bytes() == before
+    # The way through for an operator who means it anyway.
+    assert f"docker compose -f {project_dir() / COMPOSE_NAME} stop" in run.stderr
+
+
+def test_a_changed_project_waits_for_an_engine_whose_temporal_is_silent(
+    walkthrough: Callable[..., tuple[Run, ScriptedPrompter]],
+    engine: Callable[..., Recorder],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """It may be starting, or too busy with a build to answer in time."""
+    recorder, before = _changed_project_over_a_running_engine(
+        walkthrough, engine, tmp_path / "joined"
+    )
+    monkeypatch.setattr(container_engine, "_probe_temporal", lambda *_args: False)
+
+    run, _prompter = walkthrough(_answers() + [ENGINE_CONTAINER, CONSENT])
+
+    assert run.code == EXIT_USER
+    assert f"does not answer on {ENGINE_ANSWERS_AT}" in run.stderr
+    assert "up" not in _verbs(recorder)
+    assert (project_dir() / COMPOSE_NAME).read_bytes() == before
+
+
+def test_a_changed_project_replaces_an_engine_that_is_not_building(
+    walkthrough: Callable[..., tuple[Run, ScriptedPrompter]],
+    engine: Callable[..., Recorder],
+    tmp_path: Path,
+) -> None:
+    recorder, before = _changed_project_over_a_running_engine(
+        walkthrough, engine, tmp_path / "joined"
+    )
+
+    run, _prompter = walkthrough(_answers() + [ENGINE_CONTAINER, CONSENT])
+
+    assert run.code == EXIT_OK, run.stdout + run.stderr
+    assert "up" in _verbs(recorder)
+    assert (project_dir() / COMPOSE_NAME).read_bytes() != before
+
+
+@pytest.mark.parametrize(
+    ("open_epics", "said"),
+    [(_one_open, "epic-042-a-spec"), (_no_reading, "nothing answered there")],
+    ids=["one-open", "unreadable"],
+)
+def test_an_unchanged_project_leaves_an_engine_that_is_building_alone(
+    open_epics: Callable[[Any], Any],
+    said: str,
+    walkthrough: Callable[..., tuple[Run, ScriptedPrompter]],
+    engine: Callable[..., Recorder],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Measured: `up -d` from a shell with another TERM recreates the container of
+    a project whose files are the same, and so does a rebuilt image."""
+    engine(verify=CommandResult(0, FIXTURE_VERIFY_OUTPUT))
+    walkthrough(_answers() + [ENGINE_CONTAINER, CONSENT])
+    recorder = engine(
+        verify=CommandResult(0, FIXTURE_VERIFY_OUTPUT), port_answers=True, ps_running=True
+    )
+    monkeypatch.setattr(units, "_open_epics", open_epics)
+
+    run, _prompter = walkthrough(_answers() + [ENGINE_CONTAINER, CONSENT])
+
+    # No file waits to be applied, so the install finishes on the engine there is.
+    assert run.code == EXIT_OK, run.stdout + run.stderr
+    assert "up" not in _verbs(recorder)
+    assert FIXTURE_VERIFY_OUTPUT in run.stdout
+    assert "the running engine was left as it is" in run.stdout and said in run.stdout
+    assert f"docker compose -f {project_dir() / COMPOSE_NAME} stop" in run.stdout
+
+
+def test_the_engine_that_is_running_is_the_one_asked(
+    walkthrough: Callable[..., tuple[Run, ScriptedPrompter]],
+    engine: Callable[..., Recorder],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A native tier's exports name its own Temporal, and the project on disk may
+    be one whose `up` failed. Neither is where the build is."""
+    engine(verify=CommandResult(0, FIXTURE_VERIFY_OUTPUT))
+    walkthrough(_answers() + [ENGINE_CONTAINER, CONSENT])
+    recorder = engine(
+        verify=CommandResult(0, FIXTURE_VERIFY_OUTPUT), port_answers=True, ps_running=True
+    )
+    monkeypatch.setenv("TEMPORAL_ADDRESS", "localhost:7233")
+    monkeypatch.setenv("TEMPORAL_NAMESPACE", "factory")
+    asked: list[Any] = []
+
+    def listed(target: Any) -> Any:
+        asked.append((target.address, target.namespace))
+        return _one_open(target)
+
+    monkeypatch.setattr(units, "_open_epics", listed)
+
+    walkthrough(_answers() + [ENGINE_CONTAINER, CONSENT])
+
+    assert asked == [(ENGINE_ANSWERS_AT, _env_on_disk()["TEMPORAL_NAMESPACE"])]
+    assert "up" not in _verbs(recorder)
+
+
+def _unedited(text: str) -> str:
+    return text
+
+
+def _edited(text: str) -> str:
+    return text + "# a line of the operator's own\n"
+
+
+def _with_a_mount(text: str) -> str:
+    return text.replace("    volumes:\n", "    volumes:\n      - /srv/kept:/opt/ergane/.factory\n", 1)
+
+
+def _with_the_names(text: str) -> str:
+    names = "".join(f"      - {name}\n" for name in STORE_FILES)
+    return text.replace("    environment:\n", f"    environment:\n{names}", 1)
+
+
+@pytest.mark.parametrize(
+    ("there", "edit", "refused"),
+    [
+        pytest.param(True, _unedited, True, id="container"),
+        pytest.param(False, _unedited, False, id="no-container"),
+        pytest.param(True, _edited, True, id="edited"),
+        pytest.param(False, _edited, False, id="edited-no-container"),
+        pytest.param(True, _with_a_mount, False, id="own-mount"),
+        pytest.param(True, _with_the_names, False, id="names-added"),
+    ],
+)
+def test_a_container_with_the_only_copy_of_its_records_is_not_replaced(
+    there: bool,
+    edit: Callable[[str], str],
+    refused: bool,
+    walkthrough: Callable[..., tuple[Run, ScriptedPrompter]],
+    engine: Callable[..., Recorder],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An older Ergane kept them in the container's own layer, and the install
+    that moves them to a mount discarded them without a word. An edited compose file
+    is kept, but its container is still replaced for the new version in `.env`."""
+    names = container_project._OPERATIONAL_ENVIRONMENT_NAMES
+    older = tuple(name for name in names if name not in STORE_FILES)
+    engine(verify=CommandResult(0, FIXTURE_VERIFY_OUTPUT))
+    with monkeypatch.context() as as_it_was:
+        as_it_was.setattr(container_project, "_OPERATIONAL_ENVIRONMENT_NAMES", older)
+        walkthrough(_answers() + [ENGINE_CONTAINER, CONSENT])
+    compose = project_dir() / COMPOSE_NAME
+    as_written = compose.read_text(encoding="utf-8")
+    compose.write_text(edit(as_written), encoding="utf-8")
+    assert edit is _unedited or compose.read_text(encoding="utf-8") != as_written
+    before = compose.read_bytes()
+    recorder = engine(verify=CommandResult(0, FIXTURE_VERIFY_OUTPUT))
+    # Stopped, as the operator was told to leave it: only `--all` lists it.
+    listed = recorder.run_compose
+
+    def run_compose(argv: Sequence[str]) -> CommandResult:
+        answer = listed(argv)
+        return CommandResult(0, SERVICE_NAME) if there and "--all" in argv else answer
+
+    monkeypatch.setattr(container_engine, "_run_compose", run_compose)
+
+    run, _prompter = walkthrough(_answers() + [ENGINE_CONTAINER, CONSENT])
+
+    if refused:
+        assert run.code == EXIT_USER
+        assert "up" not in _verbs(recorder)
+        assert compose.read_bytes() == before
+        assert f"docker compose -f {compose} cp {SERVICE_NAME}:" in run.stderr
+        assert f"docker compose -f {compose} down" in run.stderr
+        # An install writes the four names itself, unless it keeps the file.
+        assert (f"add {', '.join(STORE_FILES)} to" in run.stderr) is (edit is _edited)
+    else:
+        assert run.code == EXIT_OK, run.stdout + run.stderr
+        assert "up" in _verbs(recorder)
+        written = set(STORE_FILES) <= set(_engine_service()["environment"])
+        assert written is (edit in (_unedited, _with_the_names))
+
+
+# --- the operator's own image -------------------------------------------------
+
+
+def _engine_service() -> dict[str, Any]:
+    document = yaml.safe_load((project_dir() / COMPOSE_NAME).read_text(encoding="utf-8"))
+    return document["services"][SERVICE_NAME]
+
+
+def test_an_own_image_is_asked_for_by_flag_and_kept_by_the_next_install(
+    walkthrough: Callable[..., tuple[Run, ScriptedPrompter]],
+    engine: Callable[..., Recorder],
+) -> None:
+    """The guide says how to extend the image, and nothing could then run it."""
+    own = f"team/ergane-extended:{cli_version()}"
+    engine(verify=CommandResult(0, FIXTURE_VERIFY_OUTPUT))
+
+    # Naming an engine image answers where the engine runs, so that is not asked.
+    run, prompter = walkthrough(_answers() + [CONSENT], "--engine-image", own)
+
+    assert run.code == EXIT_OK, run.stdout + run.stderr
+    assert not [a for a in prompter.asked if a.prompt.startswith("engine backend")]
+    assert _engine_service()["image"] == own
+    assert "build" not in _engine_service()
+
+    engine(
+        verify=CommandResult(0, FIXTURE_VERIFY_OUTPUT), port_answers=True, ps_running=True
+    )
+    run, _prompter = walkthrough(_answers() + [ENGINE_CONTAINER, CONSENT])
+
+    assert run.code == EXIT_OK, run.stdout + run.stderr
+    assert _engine_service()["image"] == own
+
+
+def test_an_own_image_the_cli_has_moved_past_is_named_before_anything_is_written(
+    walkthrough: Callable[..., tuple[Run, ScriptedPrompter]],
+    engine: Callable[..., Recorder],
+    config_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """After an upgrade of the CLI the operator's image has the old tag."""
+    own = f"team/ergane-extended:{cli_version()}"
+    engine(verify=CommandResult(0, FIXTURE_VERIFY_OUTPUT))
+    walkthrough(_answers() + [CONSENT], "--engine-image", own)
+    before = (project_dir() / COMPOSE_NAME).read_bytes()
+    monkeypatch.setattr(container_project, "_engine_image_version", lambda: "9.9.9")
+    recorder = engine(verify=CommandResult(0, FIXTURE_VERIFY_OUTPUT))
+
+    run, _prompter = walkthrough(_answers() + [ENGINE_CONTAINER, CONSENT])
+
+    assert run.code == EXIT_USER
+    assert own in run.stderr and "team/ergane-extended:9.9.9" in run.stderr
+    assert recorder.events == []
+    assert (project_dir() / COMPOSE_NAME).read_bytes() == before
 
 
 # --- A port the engine cannot have is refused before the project is written ---
@@ -361,4 +677,4 @@ def test_a_managed_temporal_install_reaches_its_engine(
 
     assert run.code == EXIT_OK, run.stdout + run.stderr
     assert "answer on 127.0.0.1:7233" in run.stdout
-    assert _verbs(recorder) == ["up", "exec"]
+    assert _verbs(recorder) == ["up", "exec", "exec"]

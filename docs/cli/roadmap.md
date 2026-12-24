@@ -190,6 +190,12 @@ before you kill its epic. An
 epic that fails the same way at every tick is reported at the first, third and
 ninth, and so on.
 
+**A `TypeError` from the roadmap is about the worker, not about a spec.** The
+report of a `TypeError`, an `AttributeError` or an `ImportError` in the roadmap's
+own code ends with a sentence that says so and names the worker's revision. The
+usual cause is a worker whose code was replaced while the run was open. Restart or
+redeploy the worker, and leave the specs as they are.
+
 **A ready spec is not inert just because it has not been promoted.** The roadmap
 dispatches ready specs on its own, with its own dials. Marking a spec `ready`
 while a roadmap is running is a dispatch decision, not a bookkeeping one — and a

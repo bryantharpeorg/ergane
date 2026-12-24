@@ -13,9 +13,13 @@ verdict under test is its *exit code* (R8).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
+import os
+import socket
+import threading
 from pathlib import Path
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Iterator, Mapping, Sequence
 
 import pytest
 
@@ -61,17 +65,34 @@ FIXTURE_VERIFY_OUTPUT = (
 # --- The seams ---
 
 
+def settings_reply(
+    argv: Sequence[str], settings: Mapping[str, str]
+) -> CommandResult | None:
+    """What an engine with `settings` answers, or `None` if not asked for them."""
+    if ce._PRINT_VARIABLES not in argv:
+        return None
+    names = argv[argv.index(ce._PRINT_VARIABLES) + 2 :]
+    return CommandResult(0, "".join(f"{n}={settings.get(n, '')}\n" for n in names))
+
+
 class FakeCompose:
     """A compose runner recording every argv, answering from a verb-keyed
     table — a table keyed by the whole argv would pass while the argv drifted.
+    `settings` is what the engine has in its environment.
     """
 
-    def __init__(self, **replies: CommandResult) -> None:
+    def __init__(
+        self, settings: Mapping[str, str] | None = None, **replies: CommandResult
+    ) -> None:
         self.calls: list[tuple[str, ...]] = []
         self.replies = replies
+        self.settings = settings or {}
 
     def __call__(self, argv: Sequence[str]) -> CommandResult:
         self.calls.append(tuple(argv))
+        asked = settings_reply(argv, self.settings)
+        if asked is not None:
+            return asked
         return self.replies.get(self.verb(argv), CommandResult(0, ""))
 
     @staticmethod
@@ -136,20 +157,23 @@ def _bring_up(
     runner: FakeCompose,
     probe: Callable[[str, float], bool],
     *,
+    ready: Callable[[str, float], bool] | None = None,
     clock: FakeClock | None = None,
     emit: Callable[[str], None] | None = None,
-    **bounds: float,
+    **options: Any,
 ) -> None:
-    """`bring_up_and_verify` with all four seams closed, spelled once."""
+    """`bring_up_and_verify` with every seam closed, spelled once. `probe` stands
+    for the engine's Temporal as well, unless `ready` is given."""
     clock = FakeClock() if clock is None else clock
     ce.bring_up_and_verify(
         project,
         run=runner,
         probe=probe,
+        ready=probe if ready is None else ready,
         now=clock.now,
         sleep=clock.sleep,
         emit=(lambda _line: None) if emit is None else emit,
-        **bounds,
+        **options,
     )
 
 
@@ -162,7 +186,9 @@ def test_bring_up_ups_the_project_then_waits_bounded_on_the_published_address(
     """US5-S1: `docker compose up -d`, then the wait — on an address derived
     from the project's own published port, so the two cannot drift apart."""
     project = _resolved(host)
-    runner = FakeCompose(exec=CommandResult(0, FIXTURE_VERIFY_OUTPUT))
+    runner = FakeCompose(
+        ps=_ps(SERVICE_NAME), exec=CommandResult(0, FIXTURE_VERIFY_OUTPUT)
+    )
     clock = FakeClock()
     probe = answers_after(2)
 
@@ -170,8 +196,9 @@ def test_bring_up_ups_the_project_then_waits_bounded_on_the_published_address(
 
     compose = project.directory / "compose.yaml"
     # The port was silent at the preflight, so there was nothing to ask `ps`
-    # about and nothing to collide with; up, then wait, then verify.
-    assert runner.verbs == ["up", "exec"]
+    # about and nothing to collide with; up, then wait, then verify. The `ps` is
+    # the first poll's: a container that has stopped is not waited for.
+    assert runner.verbs == ["up", "ps", "exec", "exec"]
     assert runner.calls[0] == ("docker", "compose", "-f", str(compose), "up", "-d")
     # `127.0.0.1:<host port>:7233`; the host dials its first two fields.
     assert project.ports == ("127.0.0.1:7233:7233",)
@@ -185,7 +212,7 @@ def test_a_readiness_timeout_names_the_address_and_the_timeout(host: Any) -> Non
     """US5-S1: the bound is named when reached, and nothing is torn down — a
     floor that will not answer is when an operator most needs its logs."""
     project = _resolved(host)
-    runner = FakeCompose()
+    runner = FakeCompose(ps=_ps(SERVICE_NAME))
     clock = FakeClock()
 
     with pytest.raises(OperatorError) as raised:
@@ -197,8 +224,90 @@ def test_a_readiness_timeout_names_the_address_and_the_timeout(host: Any) -> Non
     assert "logs" in message  # the remedy: go and look
     assert clock.slept  # clipped to the deadline, never past it == [5.0, 5.0, 2.0]
     assert clock.now() == 12.0
-    assert runner.verbs == ["up"]
+    assert set(runner.verbs) == {"up", "ps"}
     assert _teardown_verbs(runner) == []
+
+
+def test_a_container_that_stopped_is_not_waited_for(host: Any) -> None:
+    """Nothing starts it again, and its port never answers."""
+    runner = FakeCompose(ps=_ps())
+    clock = FakeClock()
+
+    with pytest.raises(OperatorError, match="stopped before it answered") as raised:
+        _bring_up(_resolved(host), runner, never, clock=clock)
+
+    assert "logs" in str(raised.value)
+    assert clock.slept == []
+    assert runner.verbs == ["up", "ps"]
+
+
+def test_a_docker_that_cannot_say_does_not_end_the_wait(host: Any) -> None:
+    """One failed `ps` is no proof that the container has stopped."""
+    project = _resolved(host)
+    write_project(project)
+    runner = FakeCompose(ps=CommandResult(1, "Cannot connect to the Docker daemon"))
+
+    _bring_up(project, runner, never, ready=answers_after(2))
+
+    assert runner.verbs == ["up", "ps", "ps", "exec", "exec"]
+
+
+@contextlib.contextmanager
+def _a_port_that_only_accepts() -> Iterator[str]:
+    """What Docker publishes for an engine in which nothing listens yet."""
+
+    def accept(listener: socket.socket) -> None:
+        with contextlib.suppress(OSError):
+            while True:
+                listener.accept()[0].close()
+
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        threading.Thread(target=accept, args=(listener,), daemon=True).start()
+        yield f"127.0.0.1:{listener.getsockname()[1]}"
+        listener.shutdown(socket.SHUT_RDWR)  # `close` alone does not end `accept`
+
+
+def test_a_port_that_only_accepts_is_not_an_engine_that_answers(host: Any) -> None:
+    """Docker accepts on the published port from the moment the container starts,
+    seconds before Temporal listens inside it. The wait ended there, so the
+    verify ran too early and an install of a good engine failed."""
+    runner = FakeCompose(ps=_ps(SERVICE_NAME))
+
+    with _a_port_that_only_accepts() as address:
+        assert ce._probe_address(address, 5.0) is True
+        with pytest.raises(OperatorError, match=f"did not answer on {address}"):
+            ce.bring_up_and_verify(
+                _resolved(host, address), run=runner, emit=lambda _line: None, wait_s=0.0
+            )
+
+    assert "up" in runner.verbs
+    assert "exec" not in runner.verbs
+
+
+def test_a_server_that_never_replies_is_asked_for_a_bounded_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A paused engine accepts the connection and says nothing."""
+
+    async def connect(_address: str) -> None:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr("temporalio.client.Client.connect", connect)
+
+    assert ce._probe_temporal("127.0.0.1:41999", 0.01) is False
+
+
+def test_a_temporal_that_answers_is_ready(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[str] = []
+
+    async def connect(address: str) -> object:
+        asked.append(address)
+        return object()
+
+    monkeypatch.setattr("temporalio.client.Client.connect", connect)
+
+    assert ce._probe_temporal("127.0.0.1:41999", 5.0) is True
+    assert asked == ["127.0.0.1:41999"]
 
 
 def test_the_wait_returns_the_last_observation_rather_than_raising() -> None:
@@ -269,6 +378,155 @@ def test_the_module_never_reaches_for_the_findings_vocabulary() -> None:
     source = Path(ce.__file__).read_text(encoding="utf-8")
     for forbidden in ("factory.controlplane.verify", "[PASS]", "[FAIL]"):
         assert forbidden not in source, forbidden
+
+
+# --- what the host needs to read what the engine writes ---
+
+
+def _exports(printed: list[str]) -> list[str]:
+    return [line.strip() for line in "\n".join(printed).splitlines() if "export " in line]
+
+
+def test_a_finished_bring_up_prints_the_exports_that_read_the_engines_stores(
+    host: Any,
+) -> None:
+    """The host's commands resolve their stores from the operator's shell, which
+    names another tier's or none at all."""
+    project = _resolved(host)
+    printed: list[str] = []
+    has = {a.name: a.value for a in project.env_assignments}
+
+    _bring_up(project, FakeCompose(has), answers_after(1), emit=printed.append)
+
+    runtime = host.state_root / "engine-runtime"
+    assert _exports(printed) == [
+        f"export ERGANE_ROOT={runtime}",
+        f"export ERGANE_VERIFICATION_DB_PATH={runtime / 'verification.db'}",
+        f"export ERGANE_LEDGER_PATH={runtime / 'ledger.db'}",
+        f"export ERGANE_ATTESTATION_DB={runtime / 'attestation.db'}",
+    ]
+
+
+def test_an_engine_without_the_store_paths_is_not_said_to_have_them(host: Any) -> None:
+    """A `.env` the operator edited is kept, so the paths never reach the engine,
+    and exports for them would point the host at empty files."""
+    project = _resolved(host)
+    printed: list[str] = []
+    has = {a.name: a.value for a in project.env_assignments}
+    has |= {"ERGANE_ROOT": "", "ERGANE_LEDGER_PATH": "/another/tier/ledger.db"}
+
+    _bring_up(project, FakeCompose(has), answers_after(1), emit=printed.append)
+
+    said = "\n".join(printed)
+    runtime = host.state_root / "engine-runtime"
+    assert _exports(printed) == []
+    assert f"ERGANE_ROOT={runtime}  (it has none)" in said
+    assert (
+        f"ERGANE_LEDGER_PATH={runtime / 'ledger.db'}  (it has /another/tier/ledger.db)"
+    ) in said
+    assert "ERGANE_VERIFICATION_DB_PATH=" not in said
+    # Where the lines go, and what applies them.
+    assert str(project.directory / ".env") in said
+    assert str(project.directory / "compose.yaml") in said
+    assert "re-run `ergane install`" in said
+
+
+def test_an_engine_that_will_not_say_leaves_the_install_finished(host: Any) -> None:
+    """The verify passed; only what the host's shell needs is not known."""
+    project = _resolved(host)
+    printed: list[str] = []
+
+    def refuses(argv: Sequence[str]) -> CommandResult:
+        asked = settings_reply(argv, {}) is not None
+        return CommandResult(126, "no shell here") if asked else CommandResult(0, "")
+
+    _bring_up(project, refuses, answers_after(1), emit=printed.append)  # type: ignore[arg-type]
+
+    assert _exports(printed) == []
+    assert "no shell here" in "\n".join(printed)
+
+
+@pytest.mark.parametrize(
+    ("shell", "expected"),
+    [
+        ({"TEMPORAL_ADDRESS": "localhost:7233", "TEMPORAL_NAMESPACE": "ergane"}, []),
+        (
+            {"TEMPORAL_ADDRESS": "localhost:7299", "TEMPORAL_NAMESPACE": "another"},
+            [
+                "export TEMPORAL_ADDRESS=127.0.0.1:7233",
+                "export TEMPORAL_NAMESPACE=ergane",
+            ],
+        ),
+    ],
+)
+def test_a_shell_that_names_another_temporal_is_told_the_engines(
+    shell: dict[str, str],
+    expected: list[str],
+    host: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The exports of a native tier send every command to that tier's server."""
+    for name, value in shell.items():
+        monkeypatch.setenv(name, value)
+    project = _resolved(host)
+    printed: list[str] = []
+    has = {a.name: a.value for a in project.env_assignments}
+
+    _bring_up(project, FakeCompose(has), answers_after(1), emit=printed.append)
+
+    assert [line for line in _exports(printed) if "TEMPORAL" in line] == expected
+
+
+def test_what_the_projects_env_file_assigns_is_not_taken_from_the_shell(
+    host: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Compose prefers an exported variable to the `.env` beside its file, and a
+    host with a native tier exports the paths of that tier. Nor are the file's
+    values passed on: read here, a quoted one would reach the engine in quotes."""
+    project = _resolved(host)
+    write_project(project)
+    with (project.directory / ".env").open("a", encoding="utf-8") as env:
+        env.write(
+            'TELEGRAM_BOT_TOKEN="1:a"  # mine\n'
+            "export LANG='C.UTF-8'\n"
+            "# UNRELATED=no\n"
+            "PATH=/only/in/the/engine\n"
+        )
+    docker = tmp_path / "bin" / "docker"
+    docker.parent.mkdir()
+    docker.write_text("#!/bin/sh\nenv\n", encoding="utf-8")
+    docker.chmod(0o755)
+    monkeypatch.setenv("PATH", str(docker.parent), prepend=os.pathsep)
+    monkeypatch.setenv("HOME", str(tmp_path / "the-docker-clis"))
+    for name in ("ERGANE_ROOT", "TELEGRAM_BOT_TOKEN", "LANG", "UNRELATED"):
+        monkeypatch.setenv(name, "from the shell")
+
+    said = ce._run_compose(ce.compose_argv(project.directory / "compose.yaml", "up", "-d"))
+
+    child = dict(line.partition("=")[::2] for line in said.out.splitlines())
+    assert not {"ERGANE_ROOT", "TELEGRAM_BOT_TOKEN", "LANG"} & set(child)
+    assert child["UNRELATED"] == "from the shell"
+    # The docker CLI finds its own settings and plugins through these two.
+    assert child["HOME"] == str(tmp_path / "the-docker-clis")
+    assert child["PATH"].startswith(str(docker.parent))
+
+
+def test_an_engine_left_running_is_verified_and_not_brought_up(host: Any) -> None:
+    """`up` replaces the container for reasons no project file shows."""
+    runner = FakeCompose(ps=_ps(SERVICE_NAME))
+    printed: list[str] = []
+
+    _bring_up(
+        _resolved(host),
+        runner,
+        always,
+        emit=printed.append,
+        left_running="left as it is",
+    )
+
+    assert "up" not in runner.verbs
+    assert "exec" in runner.verbs
+    assert printed[0] == "left as it is"
 
 
 # --- T037 (US5-S2): a failing verify leaves the engine up and names a remedy ---
@@ -370,7 +628,7 @@ def test_a_half_up_stack_converges_rather_than_erroring(host: Any) -> None:
     _bring_up(again, runner, always)  # the port answers: it is our own engine
 
     # It converged: preflight consulted `ps`, saw our own service, and re-upped.
-    assert runner.verbs == ["ps", "up", "exec"]
+    assert runner.verbs == ["ps", "up", "exec", "exec"]
     assert _teardown_verbs(runner) == []
 
 
@@ -418,10 +676,29 @@ def test_the_same_port_answering_from_our_own_service_proceeds(host: Any) -> Non
 
 def test_a_project_not_yet_written_is_not_running(host: Any) -> None:
     """`ergane install` asks before it writes one, and compose cannot open it."""
-    project = _resolved(host)
+    compose = _resolved(host).directory / "compose.yaml"
     complaint = CommandResult(1, f"{SERVICE_NAME} : no such file or directory")
 
-    assert ce.service_running(project.directory / "compose.yaml", run=lambda _argv: complaint) is False
+    assert ce.service_running(compose, run=lambda _argv: complaint) is False
+    assert ce.container_exists(compose, run=lambda _argv: complaint) is False
+
+
+def test_a_docker_that_cannot_say_is_not_an_engine_that_is_not_running(
+    host: Any,
+) -> None:
+    """The same exit code, for a project that is there, answers nothing."""
+    project = _resolved(host)
+    write_project(project)
+    runner = FakeCompose(ps=CommandResult(1, "Cannot connect to the Docker daemon"))
+
+    with pytest.raises(OperatorError, match="Cannot connect to the Docker daemon"):
+        ce.service_running(project.directory / "compose.yaml", run=runner)
+
+    # Asked after a failed `up`, it must not hide what `up` said.
+    runner.replies["up"] = CommandResult(17, "mount denied")
+    with pytest.raises(OperatorError, match="mount denied") as raised:
+        ce.bring_up(project.directory / "compose.yaml", run=runner)
+    assert "re-run `ergane install`" in str(raised.value)
 
 
 def test_a_project_that_publishes_nothing_is_refused_naming_the_answer(

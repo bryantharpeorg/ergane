@@ -233,6 +233,21 @@ def _epic_id_for(spec_dir: str) -> str:
 _UNKNOWN_REVISION_DETAIL = "worker revision is unknown"
 
 
+#: What Python raises when two pieces of code disagree about a name or a
+#: signature. Raised here and not by an activity, whose failure arrives wrapped.
+_CODE_FAULTS = (TypeError, AttributeError, ImportError)
+
+
+def _code_fault_note(worker_revision: str | None) -> str:
+    """What to do about a `_CODE_FAULTS` failure, for the notice that carries it."""
+    revision = f" (revision {worker_revision})" if worker_revision else ""
+    return (
+        ". This fault is in the factory's code and not in a spec. The usual cause is "
+        f"that the code of the worker{revision} changed while this run was open: "
+        "restart or redeploy the worker, and leave the specs as they are."
+    )
+
+
 def _skew_park_detail(
     worker_revision: str | None, tree_revision: str | None
 ) -> str | None:
@@ -1426,10 +1441,17 @@ class RoadmapWorkflow:
         )
 
     async def _report_run_failure(self, request: RoadmapInput, exc: Exception) -> None:
-        """Record and page for a run-level failure before the caller re-raises."""
-        await self._report_roadmap_failure(
-            request, self._roadmap_failure_message(exc)
-        )
+        """Record and page for a run-level failure before the caller re-raises.
+
+        The failure's own text comes first and whole. One fixed sentence follows
+        it for a fault in this code, whose text otherwise reads as something a spec
+        did. Nothing that changes from run to run may join it: repeats are counted
+        by exact text, and a count that never passes one pages at every tick.
+        """
+        failure_text = self._roadmap_failure_message(exc)
+        if isinstance(exc, _CODE_FAULTS):
+            failure_text += _code_fault_note(request.worker_revision)
+        await self._report_roadmap_failure(request, failure_text)
 
     async def _report_run_success(self, request: RoadmapInput) -> None:
         """Report recovery after prior failures.

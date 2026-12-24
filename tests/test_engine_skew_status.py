@@ -10,8 +10,10 @@ import pytest
 import factory.cli.nouns as nouns
 from factory.cli.errors import OperatorError
 from factory.cli.status import collect_floor
+from factory.controlplane.verify import EngineIdentityProbe
 from factory.supervision.engine_identity import (
     EngineIdentity,
+    cli_version,
     identity_path,
     image_reference,
     write_identity,
@@ -92,6 +94,34 @@ def test_status_no_note_when_identity_matches(
     floor = asyncio.run(collect_floor(specs_root))
 
     assert all("engine is running" not in note for note in floor.notes)
+
+
+def test_an_engine_with_other_code_under_this_version_is_noted_and_refuses_nothing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    isolated_state_home: Path,
+) -> None:
+    """A checkout moves many commits inside one version, and its image does not."""
+    write_identity(
+        isolated_state_home,
+        EngineIdentity(
+            version=cli_version(),
+            started_at="2026-12-23T12:00:00+00:00",
+            image_reference=None,
+            image_digest=None,
+            build="0123456789ab",
+        ),
+    )
+    monkeypatch.setattr(nouns, "_open_client", _raise_operator_error)
+
+    floor = asyncio.run(collect_floor(tmp_path))
+
+    assert "different code" in floor.notes[0] and "0123456789ab" in floor.notes[0]
+
+    probe = EngineIdentityProbe()
+    finding = probe.evaluate(asyncio.run(probe.gather(None)))
+    assert finding.passed is True
+    assert finding.detail == floor.notes[0]
 
 
 def test_status_no_note_when_identity_absent(

@@ -44,6 +44,13 @@ INVERSE_MOUNT_REASON = (
     "named and no mount pair is same-path"
 )
 
+#: The three databases an attempt is recorded in, by the variable that names each.
+STORE_FILES: dict[str, str] = {
+    "ERGANE_VERIFICATION_DB_PATH": "verification.db",
+    "ERGANE_LEDGER_PATH": "ledger.db",
+    "ERGANE_ATTESTATION_DB": "attestation.db",
+}
+
 #: Required header content.
 HEADER_PHRASES: tuple[str, ...] = (
     "demonstration",
@@ -196,6 +203,20 @@ def _is_mandatory(value: str) -> bool:
 
 #: Variables the release workflow substitutes; the operator is not required to set them.
 SUBSTITUTED_AT_RELEASE: frozenset[str] = {"ERGANE_VERSION"}
+
+
+def test_the_demo_engine_keeps_its_stores_on_the_state_volume() -> None:
+    """`ERGANE_ROOT` moves the worktrees and none of the three databases, which
+    otherwise land in the container's own layer and go with it."""
+    engine = _load_yaml(_repo_root() / DEMO_COMPOSE)["services"]["ergane"]
+    entries = _env_entries(engine)
+    root = entries["ERGANE_ROOT"]
+
+    assert {name: entries.get(name) for name in STORE_FILES} == {
+        name: f"{root}/{filename}" for name, filename in STORE_FILES.items()
+    }
+    targets = [target for _source, target, _named in _mount_pairs(engine)]
+    assert any(root.startswith(f"{target}/") for target in targets)
 
 
 def test_demo_compose_references_no_relative_paths() -> None:
