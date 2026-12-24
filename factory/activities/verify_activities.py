@@ -61,6 +61,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 import os
 import threading
 from collections.abc import Mapping
@@ -127,6 +128,11 @@ from factory.verify.question import (
     TranscriptReadError,
     detect_operator_question,
 )
+
+#: Each gate result and each verdict is one line here, because the engine's log is
+#: all a container's operator has. Never a gate's output or the judge's words:
+#: those are in the evidence store, where they are bounded.
+logger = logging.getLogger(__name__)
 
 #: The activity error type for a spec the grammar refuses (spec US1). The
 #: message is the parser's, naming the one requirement at fault.
@@ -357,7 +363,7 @@ async def run_gates(request: RunGatesInput) -> list[GateResult]:
     ):
         deadline = (info.started_time + info.start_to_close_timeout).timestamp()
     try:
-        return await asyncio.to_thread(
+        results = await asyncio.to_thread(
             gates.run_gates,
             request.worktree_path,
             manifest_path=request.factory_yaml_path,
@@ -381,6 +387,18 @@ async def run_gates(request: RunGatesInput) -> list[GateResult]:
         raise
     except gates.GateSlotUnavailable as exc:
         raise ApplicationError(str(exc), type=GATE_SLOT_UNAVAILABLE) from exc
+    for result in results:
+        logger.info(
+            "%s/%s attempt %s: gate %s %s (%s) in %.1fs",
+            request.epic_id,
+            request.node_id,
+            request.attempt,
+            result.name,
+            result.status.value,
+            "no exit code" if result.exit_code is None else f"exit {result.exit_code}",
+            result.duration_s,
+        )
+    return results
 
 
 def _artifact_destination(request: RunGatesInput) -> Path | None:
@@ -729,7 +747,7 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
 
         heartbeat_task = asyncio.create_task(heartbeat_subscription_scorer())
     try:
-        return await judge.run_judge(
+        verdict = await judge.run_judge(
             request.criteria,
             request.diff_text,
             proxy_url=request.proxy_url,
@@ -767,6 +785,15 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
         if heartbeat_task is not None:
             heartbeat_task.cancel()
             await asyncio.gather(heartbeat_task, return_exceptions=True)
+    # The scoring job names the node and the attempt; the workflow names the epic.
+    logger.info(
+        "%s: judge %s from model %s for scoring job %s",
+        activity.info().workflow_id if activity.in_activity() else "no workflow",
+        verdict.outcome.value,
+        verdict.model_alias,
+        request.scoring_job_id,
+    )
+    return verdict
 
 
 def _scoring_requirements(request: RunJudgeInput) -> Mapping[str, Any]:

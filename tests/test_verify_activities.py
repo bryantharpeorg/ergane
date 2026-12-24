@@ -832,6 +832,33 @@ async def test_a_failing_gate_is_data_and_does_not_cancel_the_gates_after_it(
     assert "assert add(2, 2) == 5" in failed.output_tail
 
 
+async def test_the_log_names_every_gate_result(
+    env: ActivityEnvironment,
+    node_worktree: Callable[..., Path],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO", logger=verify_activities.__name__)
+
+    results = await env.run(
+        run_gates,
+        RunGatesInput(
+            worktree_path=str(node_worktree("failing-gate")),
+            epic_id="epic-7",
+            node_id="us3",
+            attempt=2,
+        ),
+    )
+
+    lines = [record.getMessage() for record in caplog.records]
+    assert len(lines) == len(results) == 3
+    for line, result in zip(lines, results):
+        assert "epic-7/us3 attempt 2" in line
+        assert result.name in line and result.status.value in line
+    assert "exit 3" in lines[1]
+    # What a gate printed stays in the evidence, where it is bounded and read.
+    assert results[1].output_tail.strip() and results[1].output_tail.strip() not in caplog.text
+
+
 async def test_a_hanging_gate_comes_back_as_a_timeout(
     env: ActivityEnvironment, node_worktree: Callable[..., Path]
 ) -> None:
@@ -1089,6 +1116,24 @@ async def test_the_judge_scores_the_dispatched_scenario(
     # The per-attempt key component 1 minted, not the worker's master key.
     assert judge_proxy.last.headers["authorization"] == f"Bearer {JUDGE_VIRTUAL_KEY}"
     assert MASTER_KEY not in judge_proxy.transcript()
+
+
+async def test_the_log_names_the_verdict_and_whose_it_is(
+    env: ActivityEnvironment,
+    judge_proxy: FakeJudgeProxy,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO", logger=verify_activities.__name__)
+    judge_proxy.reply(scenario_pass(feedback="FEEDBACK-FROM-THE-JUDGE"))
+
+    verdict = await ask_judge(env, scoring_job_id="us3:2:score")
+
+    (line,) = [record.getMessage() for record in caplog.records]
+    assert verdict.outcome.value in line and JUDGE_MODEL_ALIAS in line
+    # The job names the node and attempt, and the workflow names the epic.
+    assert "us3:2:score" in line and env.info.workflow_id in line
+    for private in ("FEEDBACK-FROM-THE-JUDGE", JUDGE_VIRTUAL_KEY, DIFF_TEXT):
+        assert private not in caplog.text
 
 
 async def test_the_prompt_carries_the_criteria_and_prior_feedback_verbatim(
