@@ -35,16 +35,17 @@ import sqlite3
 import subprocess
 import sys
 from collections import Counter
-from dataclasses import dataclass
+from contextlib import closing
+from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from temporalio.client import Client, WorkflowFailureError, WorkflowQueryFailedError, WorkflowQueryRejectedError
 from temporalio.api.enums.v1.workflow_pb2 import PendingActivityState
 from temporalio.exceptions import WorkflowAlreadyStartedError
 from temporalio.service import RPCError, RPCStatusCode
-from datetime import timezone
+from datetime import datetime, timedelta, timezone
 
 #: The server answered but the workflow would not answer this query. A read that
 #: is refused degrades: the command reports the cause and still exits 0.
@@ -58,10 +59,6 @@ QUERY_REFUSED: tuple[type[BaseException], ...] = (
 #: readable, so the read fails with the transport exit code.
 TRANSPORT_FAILED: tuple[type[BaseException], ...] = (RPCError,)
 
-from factory.activities.verify_activities import (
-    DEFAULT_VERIFICATION_DB_PATH,
-    VERIFICATION_DB_PATH_ENV,
-)
 # `EXIT_TRANSPORT` hoisted: `_reset_epic` has named it since it was written
 # without importing it, so a non-NOT_FOUND RPC failure on `describe` raised
 # `NameError` instead of the operator error it meant to.
@@ -72,11 +69,10 @@ from factory.cli.errors import (
     EXIT_USER,
     OperatorError,
 )
+from factory.cli.expiry import expiry_phrase
 from factory.env import (
     ERGANE_ROOT_ENV,
-    ERGANE_VERIFICATION_DB_PATH_ENV,
     FACTORY_ROOT_ENV,
-    FACTORY_VERIFICATION_DB_PATH_ENV,
     resolve_env_path,
 )
 from factory.cli.landing import (
@@ -91,6 +87,12 @@ from factory.cli.promotion import (
     add_promotion_persona_flag,
     checked_promotion_persona,
     with_promotion_persona,
+)
+from factory.cli.verification_store import (
+    existing_verification_store,
+    store_missing,
+    store_reading,
+    verification_store_path as _verification_store_path,
 )
 from factory.config import (
     ConfigError,
@@ -165,7 +167,13 @@ from factory.workgraph.preflight import (
     landing_readiness_preflight,
     prompt_assembly_preflight,
 )
-from factory.workgraph.cli import DEFAULT_SPECS_ROOT, STATUS_READ_TIMEOUT_S, _StatusDeadline
+from factory.workgraph.cli import (
+    DEFAULT_SPECS_ROOT,
+    SPEC_NAME,
+    STATUS_READ_TIMEOUT_S,
+    _StatusDeadline,
+)
+from factory.workgraph.derive import DerivationError, derive_workgraph
 from factory.workgraph.credential_status import (
     CredentialRoute,
     CredentialRunner,
@@ -183,10 +191,14 @@ from factory.mergequeue.models import LandingConfig
 from factory.mergequeue.reset import reset_node_on_forge, reset_note
 from factory.workgraph.worktree import (
     NodeSalvage,
+    WorktreeError,
     branch_name,
+    checkout_root,
     landing_branch,
     read_node_salvage,
     reset as reset_worktree,
+    same_clone,
+    surviving_worktree,
     _has_remote as has_remote,
 )
 from factory.workgraph.landed import _resolve_default_head
@@ -269,6 +281,26 @@ def looked_for(epic_id: str) -> str:
         f"looked for workflow id {candidates[0]}, not {candidates[1]} "
         f"(a spec directory literally named '{epic_id}' would be the latter)"
     )
+
+
+def store_epic_ids(epic_id: str) -> tuple[str, ...]:
+    """Every id this argument's stored rows could be keyed on, the likely one first.
+
+    `workflow_id` read the other way. The verification store, the usage ledger
+    and the attestation journal key a row on the spec directory's name, so a
+    pasted workflow id finds nothing until its prefix comes off. The argument
+    itself stays the second candidate, for a spec directory literally named
+    `epic-…`: stripping alone would hide its rows for good.
+    """
+    if epic_id.startswith(EPIC_ID_PREFIX):
+        return (epic_id.removeprefix(EPIC_ID_PREFIX), epic_id)
+    return (epic_id,)
+
+
+def stored_epic_id(epic_id: str, has_rows: Callable[[str], bool]) -> str:
+    """The id a store actually keys this epic on, or the likely one if it has none."""
+    candidates = store_epic_ids(epic_id)
+    return next((name for name in candidates if has_rows(name)), candidates[0])
 
 
 def _positive_int(value: str) -> int:
@@ -465,6 +497,12 @@ async def _live_spend(
     killing the status report. The two `Exception` catches below are not around
     Temporal calls — they guard decoding a heartbeat payload and reading the
     client data converter, both of which can raise for local reasons.
+
+    The pending activity is the fact and its heartbeat payload is a detail of it
+    (147 FR-007): the entry is recorded before anything is decoded, so a payload
+    that will not decode costs that node its spend and never its agent. When the
+    shared deadline runs out inside a decode, no further payload is tried and
+    the remaining agents are still listed.
     """
     deadline = deadline or _StatusDeadline(STATUS_READ_TIMEOUT_S)
     try:
@@ -492,8 +530,6 @@ async def _live_spend(
             continue
         if activity_info.activity_type.name != "run_agent_attempt":
             continue
-        if converter is None:
-            continue
         node_id = activity_info.activity_id
         if node_id not in nodes:
             continue
@@ -507,25 +543,28 @@ async def _live_spend(
             entry["last_heartbeat_at"] = (
                 activity_info.last_heartbeat_time.ToDatetime(tzinfo=timezone.utc)
             ).isoformat()
-        if activity_info.HasField("heartbeat_details"):
-            try:
-                decoded = await deadline.read(
-                    converter.decode(
-                        list(activity_info.heartbeat_details.payloads),
-                        [UsageSnapshot | None],
-                    ),
-                    "heartbeat decode", optional=True,
-                )
-            except Exception:
-                continue
-            if decoded is None:
-                return live
-            snapshot = decoded[0]
-            if snapshot is not None:
-                entry["spend_usd"] = snapshot.spend_usd
-                entry["cost_basis"] = "proxy_estimate"
-                entry["captured_at"] = snapshot.captured_at
         live[node_id] = entry
+        if converter is None or not activity_info.HasField("heartbeat_details"):
+            continue
+        try:
+            decoded = await deadline.read(
+                converter.decode(
+                    list(activity_info.heartbeat_details.payloads),
+                    [UsageSnapshot | None],
+                ),
+                "heartbeat decode", optional=True,
+            )
+        except Exception:
+            continue
+        if decoded is None:
+            # The deadline is spent, for this payload and for every later one.
+            converter = None
+            continue
+        snapshot = decoded[0] if decoded else None
+        if snapshot is not None:
+            entry["spend_usd"] = snapshot.spend_usd
+            entry["cost_basis"] = "proxy_estimate"
+            entry["captured_at"] = snapshot.captured_at
     return live
 
 
@@ -582,7 +621,8 @@ def render_status(
         lines.append(
             f"{node_id.ljust(id_width)}  {str(node['state']).ljust(state_width)}  "
             f"attempt {node['attempt']}{ladder_token}  {node['branch']}"
-            f"{_routing_token(node)}{_base_token(node, landing_head)}"
+            f"{_routing_token(node)}{_judge_token(node)}"
+            f"{_base_token(node, landing_head)}"
             f"{live_token}{external_token}{_reason_token(node)}"
             f"{_housekeeping_token(node)}{_forge_unavailable_token(node)}"
             f"{_queue_token(node)}{_rerun_token(node)}"
@@ -903,6 +943,28 @@ def _routing_token(node: Mapping[str, Any]) -> str:
     if not persona:
         return ""
     return f"  persona {persona}  model {node.get('model_alias', '')}"
+
+
+#: What both renderers say of an attempt no judge scored: its gates failed
+#: first, it paused on a question, or its agent never started.
+_JUDGE_NOT_RUN = "judge not run"
+
+
+def _judge_token(node: Mapping[str, Any]) -> str:
+    """What the judge answered on the node's newest finished attempt.
+
+    The attempt is named because the newest *finished* one is not the current
+    one while a retry runs: attempt 1's RETRY beside a node on attempt 2 would
+    otherwise read as attempt 2's answer. Absent when nothing is on record,
+    which is a node that has finished no attempt and an older worker's answer.
+    """
+    history = node.get("history")
+    if not history or "judge_outcome" not in history[-1]:
+        return ""
+    newest = history[-1]
+    outcome = newest["judge_outcome"]
+    answer = f"judge {outcome}" if outcome else _JUDGE_NOT_RUN
+    return f"  {answer} (attempt {newest['attempt']})"
 
 
 def _live_agent_token(figure: Mapping[str, Any] | None) -> str:
@@ -1651,7 +1713,7 @@ def external_completion_count_command(args: argparse.Namespace) -> int:
         # No store means no use of the hatch: the count is 0, explicitly
         # measured by the absence of a counter (035-US3, FR-008).
         result = ExternalCompletionCount(total=0, by_spec={})
-        _print_external_completion_count(result, args.as_json)
+        _print_external_completion_count(result, args.as_json, path, present=False)
         return EXIT_OK
 
     try:
@@ -1666,7 +1728,7 @@ def external_completion_count_command(args: argparse.Namespace) -> int:
     finally:
         conn.close()
 
-    _print_external_completion_count(result, args.as_json)
+    _print_external_completion_count(result, args.as_json, path, present=True)
     return EXIT_OK
 
 
@@ -1699,7 +1761,8 @@ def attempts_command(args: argparse.Namespace) -> int:
         # Absent is "nothing has been recorded here", the same answer
         # `external-completion-count` gives — and, as there, a read never
         # creates the store it is reading.
-        print(_no_attempts_line(args.epic_id, path))
+        ids = _ids_looked_under(args.epic_id)
+        print(f"no verification has been recorded for epic {ids}: {store_missing(path)}")
         return EXIT_OK
 
     try:
@@ -1710,7 +1773,8 @@ def attempts_command(args: argparse.Namespace) -> int:
             EXIT_TRANSPORT,
         ) from error
     try:
-        results = epic_history(conn, args.epic_id)
+        epic_id = stored_epic_id(args.epic_id, lambda name: bool(epic_history(conn, name)))
+        results = epic_history(conn, epic_id)
     except sqlite3.Error as error:
         raise OperatorError(
             f"cannot read verification attempts from {path}: {error}",
@@ -1723,7 +1787,7 @@ def attempts_command(args: argparse.Namespace) -> int:
         print(
             json.dumps(
                 {
-                    "epic_id": args.epic_id,
+                    "epic_id": epic_id,
                     "attempts": [
                         dataclasses.asdict(result) for result in results
                     ],
@@ -1738,13 +1802,18 @@ def attempts_command(args: argparse.Namespace) -> int:
         print(_no_attempts_line(args.epic_id, path))
         return EXIT_OK
 
-    print(render_attempts(args.epic_id, results))
+    print(render_attempts(epic_id, results))
     return EXIT_OK
+
+
+def _ids_looked_under(epic_id: str) -> str:
+    return " or ".join(f"'{name}'" for name in store_epic_ids(epic_id))
 
 
 def _no_attempts_line(epic_id: str, path: Path) -> str:
     """The empty answer, naming what was read so it can be disbelieved."""
-    return f"no verification has been recorded for epic '{epic_id}' (read {path})"
+    ids = _ids_looked_under(epic_id)
+    return f"no verification has been recorded for epic {ids} ({store_reading(path)})"
 
 
 #: What the judge-input token says when the row predates 092-US3, or when the
@@ -1791,10 +1860,16 @@ def render_attempts(epic_id: str, results: Sequence[VerificationResult]) -> str:
                 f"dispatch {seen[node_id]} of {totals[node_id]}  {group.dispatch}"
             )
         for result in group.results:
+            answer = (
+                _JUDGE_NOT_RUN
+                if result.judge is None
+                else f"judge {result.judge.outcome.value}"
+            )
             lines.append(
                 f"{result.node_id.ljust(id_width)}  attempt {result.attempt}  "
                 f"{str(result.form.value).ljust(form_width)}  "
-                f"{result.verdict.value}  {_judge_input_token(result.output_check)}"
+                f"{result.verdict.value}  {answer}  "
+                f"{_judge_input_token(result.output_check)}"
             )
             lines += _contradiction_lines(result)
     return "\n".join(lines)
@@ -1864,7 +1939,7 @@ def _judge_input_token(check: OutputCheck) -> str:
 
 
 def why_command(args: argparse.Namespace) -> int:
-    """Assemble the causal chain behind a dead node — one command, two sources.
+    """Assemble the causal chain behind a node's failure — one command, two sources.
 
     The evidence is spread across two places, and nothing joined them: the
     verification store holds the verdicts, the gate results and the judge's
@@ -1892,10 +1967,11 @@ def why_command(args: argparse.Namespace) -> int:
             EXIT_TRANSPORT,
         ) from error
     try:
+        epic_id = stored_epic_id(args.epic_id, lambda name: bool(epic_history(conn, name)))
         if args.node_id is not None:
-            history = node_history(conn, args.epic_id, args.node_id)
+            history = node_history(conn, epic_id, args.node_id)
         else:
-            history = epic_history(conn, args.epic_id)
+            history = epic_history(conn, epic_id)
     except sqlite3.Error as error:
         raise OperatorError(
             f"cannot read verification evidence from {path}: {error}",
@@ -1905,18 +1981,20 @@ def why_command(args: argparse.Namespace) -> int:
         conn.close()
 
     document: Mapping[str, Any] | None = None
+    run_id: str | None = None
     ending_note: str | None = None
     try:
-        document = _query_why_document(args.epic_id)
+        document, run_id = _query_why_document(args.epic_id)
     except _ExecutionAgedOut:
         # NOT_FOUND on the query — the same status a never-started epic
         # produces, so the store rows read above are the only fact that
         # separates the two absences (127-US5, FR-010).
         if not history:
             raise OperatorError(
-                f"no epic '{args.epic_id}' is running here and the "
-                f"verification store at {path} holds no rows for it "
-                f"({looked_for(args.epic_id)})"
+                f"no epic '{args.epic_id}' is running here "
+                f"({looked_for(args.epic_id)}) and the verification store holds "
+                f"no rows for {_ids_looked_under(args.epic_id)} "
+                f"({store_reading(path)})"
             ) from None
         # Rows outlived their execution: the store half above is the answer,
         # the ending is named absent rather than the whole reading refused
@@ -1927,20 +2005,22 @@ def why_command(args: argparse.Namespace) -> int:
         )
 
     print(
+        # The stored id, because the transcript directory is named after it.
         render_why(
-            args.epic_id,
+            epic_id,
             args.node_id,
             history,
             document,
             path,
+            run_id=run_id,
             ending_note=ending_note,
         )
     )
     return EXIT_OK
 
 
-def _query_why_document(epic_id: str) -> Mapping[str, Any] | None:
-    """The `epic_status` answer, or None when the query is refused.
+def _query_why_document(epic_id: str) -> tuple[Mapping[str, Any] | None, str]:
+    """The `epic_status` answer, or None when the query is refused, and the run asked.
 
     A query the workflow will not answer is a degraded reading, not a failed
     command: the store half of the chain is still real, and the ending is
@@ -1965,16 +2045,22 @@ class _ExecutionAgedOut(Exception):
     """
 
 
-async def _query_why(epic_id: str) -> Mapping[str, Any] | None:
-    """The async half of `why_command`'s query read."""
+async def _query_why(epic_id: str) -> tuple[Mapping[str, Any] | None, str]:
+    """The async half of `why_command`'s query read.
+
+    The run id comes along because the store stamps it on every row as its
+    `dispatch`: it is what tells this dispatch's attempts from an earlier one's.
+    """
     client = await _connect()
     handle = client.get_workflow_handle(workflow_id(epic_id))
     try:
-        return await handle.query("epic_status")
-    except QUERY_REFUSED:
-        # The epic exists but will not describe itself. The store half of the
-        # chain is still real; the ending is what is unavailable.
-        return None
+        try:
+            document = await handle.query("epic_status")
+        except QUERY_REFUSED:
+            # The epic exists but will not describe itself. The store half of
+            # the chain is still real; the ending is what is unavailable.
+            document = None
+        return document, (await handle.describe()).run_id
     except TRANSPORT_FAILED as error:
         if error.status is RPCStatusCode.NOT_FOUND:
             raise _ExecutionAgedOut from error
@@ -2057,6 +2143,10 @@ def _why_ending_for_node(node: Mapping[str, Any]) -> list[str]:
     return lines
 
 
+#: The states a node does not leave, in the query document's own spelling.
+_ENDED_STATES = ("MERGED", "FAILED", "KILLED")
+
+
 def render_why(
     epic_id: str,
     node_id: str | None,
@@ -2064,6 +2154,7 @@ def render_why(
     document: Mapping[str, Any] | None,
     store_path: Path,
     *,
+    run_id: str | None = None,
     ending_note: str | None = None,
 ) -> str:
     """The human view of the chain: per node, latest attempt first.
@@ -2075,11 +2166,16 @@ def render_why(
     printed without being opened, listed or tailed (127 plan trap 11).
 
     What counts as a failure worth explaining is the node's own state read off
-    the query answer — KILLED, FAILED, or a landing that did not end MERGED —
-    not whether a node argument was passed: US3-S3 names a passed node
-    explicitly and must still be told it has no failure to explain rather than
-    be shown an empty chain. A node the query knows nothing about (no rows yet,
-    a store half only) falls back to its verification record alone.
+    the query answer — KILLED, FAILED, a landing that did not end MERGED, or
+    any failed attempt while the node is still going — not whether a node
+    argument was passed: US3-S3 names a passed node explicitly and must still
+    be told it has no failure to explain rather than be shown an empty chain. A
+    node the query knows nothing about (no rows yet, a store half only) falls
+    back to its verification record alone.
+
+    `run_id` is the dispatch the epic is on now, or `None` once the execution is
+    gone. Rows of any other dispatch are headed as an earlier one's, and with no
+    run to compare against that is every group but the newest.
     """
     factory_root = resolve_env_path(
         ERGANE_ROOT_ENV, FACTORY_ROOT_ENV, DEFAULT_FACTORY_ROOT_PATH
@@ -2123,8 +2219,19 @@ def render_why(
             lines.append(f"{id_of_node}: no failure to explain")
             continue
         lines.append(f"{id_of_node}:")
-        for result in reversed(results):
-            lines += _why_attempt_lines(result)
+        if node_status is not None and node_status.get("state") not in _ENDED_STATES:
+            # First, so that the failures below do not read as an ending.
+            lines.append(
+                f"  now: {node_status.get('state')} attempt {node_status.get('attempt')}"
+            )
+        # Attempt numbers restart with each dispatch, and the newest rows need not
+        # be this one's: an attempt that ended on a question records none.
+        for number, group in enumerate(reversed(dispatch_groups(results))):
+            earlier = number > 0 if run_id is None else group.dispatch != run_id
+            if earlier:
+                lines.append(f"  earlier dispatch {group.dispatch}")
+            for result in reversed(group.results):
+                lines += _why_attempt_lines(result)
         if results:
             latest = results[-1]
             transcript = transcript_dir(
@@ -2166,11 +2273,12 @@ def _is_failure_to_explain(
 ) -> bool:
     """Whether a node's chain has anything to explain (US3-S3).
 
-    A node the query holds is read by its own state: terminal-and-failed or a
-    landing that ended anywhere but MERGED is a failure; MERGED or still
-    running is not. A node the query knows nothing about falls back to its
-    verification record — a FAIL verdict is a failure wherever the execution
-    went afterwards.
+    A node the query holds is read by its own state first: terminal-and-failed
+    or a landing that ended anywhere but MERGED is a failure, and a node that
+    passed or merged has none, whatever its earlier attempts did. Any other node
+    is still going, and what it is doing now is usually a retry of something, so
+    it falls back to its verification record, as a node the query knows nothing
+    about does: a FAIL verdict is a failure to explain.
     """
     if status is not None:
         state = status.get("state")
@@ -2179,16 +2287,15 @@ def _is_failure_to_explain(
         landing_state = status.get("landing_state")
         if landing_state is not None and landing_state != "MERGED":
             return True
-        if state == "MERGED":
+        if state in ("MERGED", "PASSED"):
             return False
-        # Still running: nothing terminal yet, so nothing to explain — the
-        # operator asked why a node died, and this one has not.
-        return False
     return any(result.verdict.value == "FAIL" for result in results)
 
 
-def _print_external_completion_count(result: ExternalCompletionCount, as_json: bool) -> None:
-    """Render the count, total and per-spec, with the target stated."""
+def _print_external_completion_count(
+    result: ExternalCompletionCount, as_json: bool, path: Path, *, present: bool
+) -> None:
+    """Render the count, total and per-spec, with the target and the store stated."""
     if as_json:
         print(
             json.dumps(
@@ -2197,6 +2304,10 @@ def _print_external_completion_count(result: ExternalCompletionCount, as_json: b
                     "by_spec": result.by_spec,
                     "measured": result.measured,
                     "target": result.target,
+                    "evidence_store": {
+                        "state": "available" if present else "absent",
+                        "path": str(path),
+                    },
                 },
                 indent=2,
             )
@@ -2210,15 +2321,8 @@ def _print_external_completion_count(result: ExternalCompletionCount, as_json: b
             lines.append(f"  {spec.ljust(width)}  {count}")
     else:
         lines.append("  no spec has used the external-completion hatch")
+    lines.append(f"  {store_reading(path) if present else store_missing(path)}")
     print("\n".join(lines))
-
-
-def _verification_store_path() -> Path:
-    return resolve_env_path(
-        ERGANE_VERIFICATION_DB_PATH_ENV,
-        FACTORY_VERIFICATION_DB_PATH_ENV,
-        DEFAULT_VERIFICATION_DB_PATH,
-    )
 
 
 async def _send_signal_with_args(
@@ -2263,12 +2367,41 @@ async def _send_signal(epic_id: str, signal_name: str) -> int:
     return EXIT_OK
 
 
-def _verification_store_path() -> Path:
-    return resolve_env_path(
-        ERGANE_VERIFICATION_DB_PATH_ENV,
-        FACTORY_VERIFICATION_DB_PATH_ENV,
-        DEFAULT_VERIFICATION_DB_PATH,
-    )
+def _names_epic(row_epic_id: str, epic_id: str) -> bool:
+    """Whether a stored row belongs to the epic this argument names.
+
+    Compared through the id seam, never against the raw argument: rows are keyed
+    on the spec directory's name while `build status` prints the workflow id, so
+    a pasted id compared raw reads as an epic with nothing pending.
+    """
+    return workflow_id(row_epic_id) == workflow_id(epic_id)
+
+
+def _read_pending(path: Path, kind: str, read: Callable[[sqlite3.Connection], Any]) -> Any:
+    """One listing read off the store, through the door that cannot write to it."""
+    try:
+        with closing(verify_connect_readonly(path)) as conn:
+            return read(conn)
+    except sqlite3.Error as error:
+        raise OperatorError(
+            f"cannot read pending {kind} from {path}: {error}", EXIT_TRANSPORT
+        ) from error
+
+
+def _nothing_pending_line(
+    kind: str, epic_id: str, path: Path, pending_elsewhere: Iterable[str]
+) -> str:
+    """The empty listing: the store it was read from, and who does have a wait.
+
+    A mistyped id, the wrong store and an epic with nothing waiting would
+    otherwise print the same all-clear, and the question would expire behind it.
+    """
+    line = f"no pending {kind} for epic '{epic_id}' ({store_reading(path)})"
+    counted = Counter(pending_elsewhere)
+    if counted:
+        named = ", ".join(f"{epic} ({n})" for epic, n in sorted(counted.items()))
+        line += f"; pending for other epics: {named}"
+    return line
 
 
 def answer_command(args: argparse.Namespace) -> int:
@@ -2277,31 +2410,36 @@ def answer_command(args: argparse.Namespace) -> int:
 
 
 async def _answer(epic_id: str, question_id: str | None, text: str | None) -> int:
-    store_path = _verification_store_path()
+    store_path = existing_verification_store()
+    if question_id is None:
+        pending = _read_pending(store_path, "questions", pending_questions)
+        questions = [q for q in pending if _names_epic(q.epic_id, epic_id)]
+        if not questions:
+            elsewhere = (q.epic_id for q in pending)
+            print(_nothing_pending_line("questions", epic_id, store_path, elsewhere))
+            return EXIT_OK
+        now = datetime.now(timezone.utc)
+        for q in questions:
+            print(
+                f"{q.question_id}  {q.node_id}  "
+                f"expires {expiry_phrase(q.expires_at, now)}\n"
+                f"  {q.question_text}"
+            )
+        return EXIT_OK
+
     conn = verify_connect(store_path)
     try:
-        if question_id is None:
-            questions = [q for q in pending_questions(conn) if q.epic_id == epic_id]
-            if not questions:
-                print(f"no pending questions for epic '{epic_id}'")
-                return EXIT_OK
-            for q in questions:
-                print(
-                    f"{q.question_id}  {q.node_id}  expires {q.expires_at}\n"
-                    f"  {q.question_text}"
-                )
-            return EXIT_OK
-
         record = get_question(conn, question_id)
         if record is None:
             raise OperatorError(
-                f"question '{question_id}' is not on record; nothing was signalled"
+                f"question '{question_id}' is not on record "
+                f"({store_reading(store_path)}); nothing was signalled"
             )
         # Compared through the seam, not against the raw argument: `answer`
         # checks ownership before it dials, so a pasted workflow id would be
         # refused here and never reach the normalization at all.  This is the
         # same function every verb resolves with, not a second one.
-        if workflow_id(record.epic_id) != workflow_id(epic_id):
+        if not _names_epic(record.epic_id, epic_id):
             raise OperatorError(
                 f"question '{question_id}' belongs to epic '{record.epic_id}', "
                 f"not '{epic_id}'; nothing was signalled"
@@ -2370,40 +2508,108 @@ def names_a_compiled_artifact(argument: str) -> bool:
     return Path(argument).name != argument or argument.endswith(".json")
 
 
-def resolve_reset_graph(argument: str, specs_root: str) -> WorkGraph:
-    """The compiled graph `reset` acts on, from an epic id or an artifact path.
+def resolve_reset_graph(
+    argument: str, specs_root: str, target_repo: str | None = None
+) -> tuple[WorkGraph, bool]:
+    """The graph `reset` and `salvage` act on, from an epic id or an artifact path.
+
+    With it, whether its target repository is only a guess: nobody named one and
+    no compiled graph recorded one, so it is the checkout the spec was read from.
 
     An epic id resolves `<specs_root>/<epic_id>/workgraph.json` off disk, and
-    nothing else: there is no Temporal read that could supply the graph
-    instead.  `describe()` exposes memo and static details only — no input —
-    `ergane build start` sets no memo, and `fetch_history()` is gone past
-    retention, which is precisely the state `reset` exists for.  `_reset_epic`
-    needs `graph.nodes` and `graph.target_repo`, not only the id, so the
-    artifact is the only source there has ever been.
+    there is no Temporal read that could supply the graph instead.  `describe()`
+    exposes memo and static details only — no input — `ergane build start` sets
+    no memo, and `fetch_history()` is gone past retention, which is precisely
+    the state `reset` exists for.
 
-    An artifact path is still accepted, unchanged in meaning (US3-S4).
+    The roadmap compiles its graph in memory and never writes that file, so an
+    epic it dispatched has only its `spec.md`.  That is compiled here, in memory
+    too: these verbs need the node ids and the target repository, and a spec
+    supplies the first of those.
+
+    `target_repo` overrides whichever repository the graph names.  An artifact
+    path is still accepted, unchanged in meaning (US3-S4).
     """
+    if target_repo is not None:
+        named = Path(target_repo).resolve()
+        if checkout_root(named) is None:
+            raise OperatorError(f"--target-repo {named} is not a git checkout")
+        target_repo = str(named)
     if names_a_compiled_artifact(argument):
-        location: Path = Path(argument)
+        graph = _read_compiled(Path(argument))
     else:
-        location = (Path(specs_root) / argument / ARTIFACT_NAME).resolve()
-        if not location.is_file():
+        directories = [
+            (Path(specs_root) / name).resolve() for name in store_epic_ids(argument)
+        ]
+        compiled = next(
+            (d / ARTIFACT_NAME for d in directories if (d / ARTIFACT_NAME).is_file()),
+            None,
+        )
+        authored = next((d for d in directories if (d / SPEC_NAME).is_file()), None)
+        if compiled is not None:
+            graph = _read_compiled(compiled)
+        elif authored is not None:
+            return _compile_in_memory(authored, target_repo), target_repo is None
+        else:
             raise OperatorError(
-                f"no epic '{argument}' is compiled here "
-                f"(looked for {location}); compile it with "
-                f"`ergane spec derive`, pass --specs-root, or give the path to "
-                f"a compiled {ARTIFACT_NAME} instead of an epic id"
+                f"no epic '{argument}' is compiled here (looked for "
+                f"{directories[0] / ARTIFACT_NAME}, and for a {SPEC_NAME} beside "
+                f"it to compile); pass --specs-root, or give the path to a "
+                f"compiled {ARTIFACT_NAME} instead of an epic id"
             )
+    if target_repo is not None:
+        graph = replace(graph, target_repo=target_repo)
+    return graph, False
 
+
+def _read_compiled(location: Path) -> WorkGraph:
     try:
         return load_workgraph(location)
     except WorkGraphError as error:
         raise OperatorError(str(error)) from error
 
 
+def _compile_in_memory(spec_dir: Path, target_repo: str | None) -> WorkGraph:
+    """One spec's graph, for the ids in it, with nothing written back.
+
+    `tasks.md` is left out on purpose: its slices order nodes and can refuse a
+    spec, and neither has any bearing on what a finished epic left behind.
+
+    The repository in use is printed because it may be a guess. An epic is built
+    in the worker's clone, and read against another one it left nothing at all.
+    """
+    spec_path = spec_dir / SPEC_NAME
+    guessed = target_repo is None
+    if target_repo is None:
+        checkout = checkout_root(spec_dir)
+        if checkout is None:
+            raise OperatorError(
+                f"{spec_dir} is not inside a git checkout, so it does not say "
+                "which repository the epic was built in; pass --target-repo"
+            )
+        target_repo = str(checkout)
+    try:
+        graph = derive_workgraph(
+            spec_path.read_text(encoding="utf-8"),
+            epic_id=spec_dir.name,
+            feature=spec_dir.name,
+            specs_root=str(spec_dir.parent),
+            target_repo=target_repo,
+            slice_contention="advise",
+        )
+    except (OSError, UnicodeDecodeError, DerivationError) as error:
+        raise OperatorError(f"{spec_path}: {error}") from error
+    hint = " (pass --target-repo if it was built in another clone)" if guessed else ""
+    print(f"graph compiled from {spec_path}; target repository {target_repo}{hint}")
+    return graph
+
+
 def reset_command(args: argparse.Namespace) -> int:
     """Archive the survivors of a terminated epic so it can be relaunched safely."""
-    return asyncio.run(_reset_epic(resolve_reset_graph(args.epic_id, args.specs_root)))
+    graph, repo_is_a_guess = resolve_reset_graph(
+        args.epic_id, args.specs_root, args.target_repo
+    )
+    return asyncio.run(_reset_epic(graph, repo_is_a_guess=repo_is_a_guess))
 
 
 #: States in which something is actually being done — a key issued, an agent
@@ -2555,7 +2761,87 @@ def _forge_reset_lines(
     return lines
 
 
-async def _reset_epic(graph: WorkGraph, *, forge: Any | None = None) -> int:
+async def _finished_epic_document(handle: Any) -> Mapping[str, Any]:
+    """What a closed epic still says of itself, or nothing when it cannot be asked."""
+    try:
+        document = await handle.query(
+            "epic_status", rpc_timeout=timedelta(seconds=STATUS_READ_TIMEOUT_S)
+        )
+    except QUERY_REFUSED:
+        return {}
+    except TRANSPORT_FAILED:
+        return {}
+    return document if isinstance(document, Mapping) else {}
+
+
+def _refuse_a_wrong_guess(graph: WorkGraph, document: Mapping[str, Any]) -> None:
+    """Refuse when the epic names another repository than the one worked out for it.
+
+    With no worktree left to ask, the wrong clone has nothing of the epic's and
+    would report every node as `nothing to do`, while its branches wait where it
+    was built.
+    """
+    recorded = document.get("target_repo")
+    try:
+        if not recorded or same_clone(recorded, graph.target_repo):
+            return
+    except WorktreeError as error:
+        raise OperatorError(str(error)) from error
+    raise OperatorError(
+        f"epic '{graph.epic_id}' was built in {recorded}, not in "
+        f"{graph.target_repo}; nothing was reset. Run it again with "
+        f"--target-repo {recorded}, or the path that clone has on this machine"
+    )
+
+
+def _worktrees_elsewhere(graph: WorkGraph, factory_root: Path) -> dict[str, Path]:
+    """Which nodes' surviving worktrees another clone owns, and which clone.
+
+    `git worktree remove` fails on one of those, after its tree has been
+    committed, so `reset` leaves them alone. Only when this clone owns none of
+    the survivors is it simply the wrong one, and refused before the first node:
+    an epic relaunched against a second clone can leave worktrees in both, and
+    refusing those outright would refuse the reset from either side.
+    """
+    elsewhere: dict[str, Path] = {}
+    owned_here = False
+    for node in graph.nodes:
+        try:
+            survivor = surviving_worktree(
+                graph.target_repo, graph.epic_id, node.id, factory_root=factory_root
+            )
+        except WorktreeError as error:
+            raise OperatorError(str(error)) from error
+        if survivor is None:
+            continue
+        if survivor.owned:
+            owned_here = True
+        elif survivor.owner is not None:
+            elsewhere[node.id] = survivor.owner
+    if elsewhere and not owned_here:
+        raise OperatorError(
+            f"{_owners_named(elsewhere)}, not to {graph.target_repo}; nothing was "
+            f"reset. {_rerun_elsewhere(elsewhere)}"
+        )
+    return elsewhere
+
+
+def _owners_named(elsewhere: Mapping[str, Path]) -> str:
+    return "; ".join(
+        f"{node_id}'s worktree belongs to {owner}"
+        for node_id, owner in elsewhere.items()
+    )
+
+
+def _rerun_elsewhere(elsewhere: Mapping[str, Path]) -> str:
+    owners = dict.fromkeys(elsewhere.values())
+    flags = " and then with ".join(f"--target-repo {owner}" for owner in owners)
+    return f"Run it again with {flags}"
+
+
+async def _reset_epic(
+    graph: WorkGraph, *, forge: Any | None = None, repo_is_a_guess: bool = False
+) -> int:
     """Reset every node the graph names, after one Temporal read proves it is safe.
 
     Two halves, in this order and never the other one (069-US3). The local half
@@ -2582,6 +2868,9 @@ async def _reset_epic(graph: WorkGraph, *, forge: Any | None = None) -> int:
     `forge` is the seam tests put a repository behind. Left unset — every
     operator invocation — the forge is the one the target repository declares,
     resolved once for the whole graph rather than per node.
+
+    `repo_is_a_guess` is `resolve_reset_graph`'s: a repository nobody named is
+    checked against the one the epic recorded, while the epic can still be asked.
     """
     client = await _connect()
     handle = client.get_workflow_handle(workflow_id(graph.epic_id))
@@ -2597,6 +2886,7 @@ async def _reset_epic(graph: WorkGraph, *, forge: Any | None = None) -> int:
             ) from error
 
     waiting: tuple[str, ...] = ()
+    document: Any = None
     if described is not None and described.status is not None:
         if described.status.name == "RUNNING":
             try:
@@ -2617,15 +2907,26 @@ async def _reset_epic(graph: WorkGraph, *, forge: Any | None = None) -> int:
                 raise OperatorError(refusal)
             waiting = nodes_awaiting_operator(document)
 
+    if repo_is_a_guess and described is not None:
+        _refuse_a_wrong_guess(
+            graph,
+            await _finished_epic_document(handle) if document is None else document,
+        )
+
     factory_root = resolve_env_path(
         ERGANE_ROOT_ENV, FACTORY_ROOT_ENV, DEFAULT_FACTORY_ROOT_PATH
     )
+
+    elsewhere = _worktrees_elsewhere(graph, factory_root)
 
     resolved, absent = (
         (forge, None) if forge is not None else _reset_forge(graph.target_repo)
     )
 
     for node in graph.nodes:
+        if node.id in elsewhere:
+            print(f"{node.id}: left alone, its worktree belongs to {elsewhere[node.id]}")
+            continue
         actions = reset_worktree(
             graph.target_repo,
             graph.epic_id,
@@ -2650,6 +2951,11 @@ async def _reset_epic(graph: WorkGraph, *, forge: Any | None = None) -> int:
             file=sys.stderr,
         )
 
+    if elsewhere:
+        raise OperatorError(
+            f"{', '.join(elsewhere)} not reset: {_owners_named(elsewhere)}. "
+            f"{_rerun_elsewhere(elsewhere)}"
+        )
     return EXIT_OK
 
 
@@ -2672,10 +2978,7 @@ def salvage_command(args: argparse.Namespace) -> int:
     worth of nodes that left nothing is the one wrong answer this verb could
     give that an operator would believe.
     """
-    try:
-        graph = load_workgraph(args.graph)
-    except WorkGraphError as error:
-        raise OperatorError(str(error)) from error
+    graph, _ = resolve_reset_graph(args.graph, args.specs_root, args.target_repo)
 
     repo = Path(graph.target_repo)
     if not repo.is_dir():
@@ -2719,32 +3022,34 @@ def _salvage_block(report: NodeSalvage) -> str:
 async def _resolve(
     epic_id: str, escalation_id: str | None, choice: str | None
 ) -> int:
-    store_path = _verification_store_path()
+    store_path = existing_verification_store()
+    if escalation_id is None:
+        pending = _read_pending(store_path, "escalations", pending_escalations)
+        escalations = [e for e in pending if _names_epic(e.epic_id, epic_id)]
+        if not escalations:
+            elsewhere = (e.epic_id for e in pending)
+            print(_nothing_pending_line("escalations", epic_id, store_path, elsewhere))
+            return EXIT_OK
+        now = datetime.now(timezone.utc)
+        for e in escalations:
+            choices = ", ".join(sorted(c.value for c in e.choices))
+            print(
+                f"{e.escalation_id}  {e.node_id}  "
+                f"expires {expiry_phrase(e.expires_at, now)}\n"
+                f"  choices: {choices}"
+            )
+        return EXIT_OK
+
     conn = verify_connect(store_path)
     try:
-        if escalation_id is None:
-            escalations = [
-                e for e in pending_escalations(conn) if e.epic_id == epic_id
-            ]
-            if not escalations:
-                print(f"no pending escalations for epic '{epic_id}'")
-                return EXIT_OK
-            for e in escalations:
-                choices = ", ".join(sorted(c.value for c in e.choices))
-                print(
-                    f"{e.escalation_id}  {e.node_id}  expires {e.expires_at}\n"
-                    f"  choices: {choices}"
-                )
-            return EXIT_OK
-
         record = get_escalation(conn, escalation_id)
         if record is None:
             raise OperatorError(
-                f"escalation '{escalation_id}' is not on record; "
-                "nothing was signalled"
+                f"escalation '{escalation_id}' is not on record "
+                f"({store_reading(store_path)}); nothing was signalled"
             )
         # Through the seam, for the reason `_answer` records above.
-        if workflow_id(record.epic_id) != workflow_id(epic_id):
+        if not _names_epic(record.epic_id, epic_id):
             raise OperatorError(
                 f"escalation '{escalation_id}' belongs to epic "
                 f"'{record.epic_id}', not '{epic_id}'; nothing was signalled"
@@ -2801,6 +3106,28 @@ async def _resolve(
 
 
 # --- parser -------------------------------------------------------------------
+
+
+def _add_graph_location(parser: argparse.ArgumentParser) -> None:
+    """Where an epic id finds its graph, for the two verbs that take either form."""
+    parser.add_argument(
+        "--specs-root",
+        dest="specs_root",
+        default=DEFAULT_SPECS_ROOT,
+        help=(
+            f"where the epic's compiled {ARTIFACT_NAME}, or the {SPEC_NAME} it is "
+            f"compiled from, lives (default: {DEFAULT_SPECS_ROOT})"
+        ),
+    )
+    parser.add_argument(
+        "--target-repo",
+        dest="target_repo",
+        default=None,
+        help=(
+            "the clone the epic was built in (default: the one the compiled "
+            "graph names, or the repository holding the spec)"
+        ),
+    )
 
 
 def add_parser(subparsers: Any) -> None:
@@ -2955,7 +3282,10 @@ def add_parser(subparsers: Any) -> None:
     answer.add_argument(
         "question_id",
         nargs="?",
-        help="the question id to answer; omit to list pending questions",
+        help=(
+            "the question id to answer; omit to list pending questions "
+            "(`ergane questions list` is the read that cannot answer)"
+        ),
     )
     answer.add_argument(
         "text",
@@ -2972,7 +3302,10 @@ def add_parser(subparsers: Any) -> None:
     resolve.add_argument(
         "escalation_id",
         nargs="?",
-        help="the escalation id to resolve; omit to list pending escalations",
+        help=(
+            "the escalation id to resolve; omit to list pending escalations "
+            "(`ergane escalations list` is the read that cannot resolve)"
+        ),
     )
     resolve.add_argument(
         "choice",
@@ -2990,8 +3323,10 @@ def add_parser(subparsers: Any) -> None:
             f"<specs-root>/<epic-id>/{ARTIFACT_NAME} rather than read off the "
             "workflow, because it cannot be read off the workflow: describe() "
             "exposes no input, start sets no memo, and history is gone past "
-            "retention by the time a reset is wanted. A path to a compiled "
-            f"{ARTIFACT_NAME} is still accepted and still means what it did."
+            "retention by the time a reset is wanted. An epic the roadmap "
+            f"dispatched has no such file, so its {SPEC_NAME} is compiled in "
+            f"memory instead. A path to a compiled {ARTIFACT_NAME} is still "
+            "accepted and still means what it did."
         ),
     )
     reset.add_argument(
@@ -3001,22 +3336,14 @@ def add_parser(subparsers: Any) -> None:
             f"{ARTIFACT_NAME} is still accepted"
         ),
     )
-    reset.add_argument(
-        "--specs-root",
-        dest="specs_root",
-        default=DEFAULT_SPECS_ROOT,
-        help=(
-            "where this epic's compiled graph lives "
-            f"(default: {DEFAULT_SPECS_ROOT})"
-        ),
-    )
+    _add_graph_location(reset)
     reset.set_defaults(run=reset_command)
 
     salvage = commands.add_parser(
         "salvage",
         help="what each of an epic's nodes left behind in the target repo",
         description=(
-            "Read-only. For every node of a compiled graph, report the node's "
+            "Read-only. For every node of an epic's graph, report the node's "
             "branch and tip, every per-attempt salvage ref "
             "(refs/salvage/<epic>/<node>/attempt-<n>-<sha12>), and whether the "
             "branch exists off this machine. Needs no Temporal server, which is "
@@ -3024,7 +3351,11 @@ def add_parser(subparsers: Any) -> None:
             "anyone asks."
         ),
     )
-    salvage.add_argument("graph", help=f"path to a compiled {ARTIFACT_NAME}")
+    salvage.add_argument(
+        "graph",
+        help=f"path to a compiled {ARTIFACT_NAME}, or an epic id as `reset` takes it",
+    )
+    _add_graph_location(salvage)
     salvage.set_defaults(run=salvage_command)
 
     attempts = commands.add_parser(
@@ -3032,8 +3363,8 @@ def add_parser(subparsers: Any) -> None:
         help="what each of an epic's attempts was verified on",
         description=(
             "Read-only. One line per recorded verification: the node, the "
-            "attempt, the verdict, and how much of the diff the judge was "
-            "actually shown — abridged with its numbers, whole, or not "
+            "attempt, the verdict, what the judge answered, and how much of "
+            "the diff it was actually shown — abridged with its numbers, whole, or not "
             "recorded for rows written before the factory measured it. Reads "
             "the evidence store, so it needs no Temporal server: the row "
             "outlives the workflow, and the question is usually asked after "
@@ -3051,14 +3382,14 @@ def add_parser(subparsers: Any) -> None:
 
     why = commands.add_parser(
         "why",
-        help="assemble the causal chain behind a node's death",
+        help="assemble the causal chain behind a node's failure, ended or not",
         description=(
-            "Read-only. For one node — or every terminal node of the epic — "
-            "print the last verdict, the failing gate with a bounded tail of "
+            "Read-only. For one node — or every node of the epic — "
+            "print each recorded verdict, the failing gate with a bounded tail of "
             "its output, the judge's feedback where one exists, the queue "
             "outcomes the landing recorded, the transcript directory of the "
             "latest attempt (composed, never read), and the terminal reason. "
-            "Joins the verification store with the live epic_status query; the "
+            "A node still going prints where it stands first. Joins the verification store with the live epic_status query; the "
             "ending is available only while the execution is."
         ),
     )
@@ -3067,8 +3398,7 @@ def add_parser(subparsers: Any) -> None:
         "node_id",
         nargs="?",
         help=(
-            "the node to explain; omit to report every terminal node of "
-            "the epic"
+            "the node to explain; omit to report every node of the epic"
         ),
     )
     why.set_defaults(run=why_command)

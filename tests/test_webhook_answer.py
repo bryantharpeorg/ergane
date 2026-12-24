@@ -317,7 +317,7 @@ async def test_ergane_answer_resumes_the_waiting_workflow_with_that_text(
 @pytest.mark.parametrize(
     ("outcome", "phrase"),
     [
-        (BridgeOutcome.UNKNOWN, "no question this factory ever asked"),
+        (BridgeOutcome.UNKNOWN, "not on record as a question"),
         (BridgeOutcome.ALREADY_RESOLVED, "already answered"),
         (BridgeOutcome.EXPIRED, "expired"),
     ],
@@ -331,7 +331,7 @@ async def test_an_id_with_nothing_waiting_says_which_of_the_three_it_was(
     outcome: BridgeOutcome,
     phrase: str,
 ) -> None:
-    """T029: answered, expired, or never asked — three cases, three sentences.
+    """T029: answered, expired, or not on record — three cases, three sentences.
     A verb printing one "could not answer" line fails two of them."""
     sent = await ActivityEnvironment().run(send_question, a_question("epic-w"))
     with closing(store.connect(db_path)) as conn:

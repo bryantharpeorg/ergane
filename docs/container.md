@@ -57,6 +57,29 @@ does not migrate workflow history. Do not point two running Temporal servers at
 one file or copy a live SQLite database as an upgrade step. A history migration
 requires a separately planned, quiescent backup/restore and recovery check.
 
+## Remotes: HTTPS to github.com, never an SSH alias
+
+A repository the container builds needs an `origin` that names `github.com` over
+HTTPS. The container has no SSH agent and no `~/.ssh`, so an SSH remote cannot
+authenticate there. A host alias such as `git@github-personal:owner/repo.git`
+fails earlier still: `gh` reads `.git/config` itself, ignores `url.insteadOf`,
+and resolves an alias only through a readable `~/.ssh/config`. On the host, in
+each registered clone:
+
+```bash
+git remote set-url origin https://github.com/<owner>/<repo>.git
+```
+
+`ergane init --check`, `ergane repo onboard` and every epic start refuse such a
+remote on the `repo_read` line and print this command.
+
+The generated project does not deliver a GitHub credential. `~/.config/gh` is not
+mounted, and the factory passes only a fixed list of variables to `gh` and git,
+which does not include `GH_TOKEN` or `GITHUB_TOKEN`: exporting a token into the
+engine does not authenticate its landings. `ergane install --verify` runs
+`gh auth status` with the whole environment, so it can pass where the factory's
+own `gh` is not logged in.
+
 ## Confinement artifacts
 
 Two files define the container's sandbox contract:
