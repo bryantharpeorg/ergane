@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Iterator
 
@@ -43,6 +44,7 @@ from tests.test_ledger_schema import make_record
 
 GATEWAY_PERSONA = "gateway-CHANGEME"
 SUBSCRIPTION_PERSONA = "subscription-CHANGEME"
+JUDGE_PERSONA = "judge-CHANGEME"
 
 
 def completed_stream() -> list[str]:
@@ -426,7 +428,7 @@ def journal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 async def issue_judge(env: ActivityEnvironment, route: str, *, run: str = "run-1") -> KeyLease:
     """The judge's lease on the builder's own attempt."""
     return await env.run(issue_attempt_key, IssueKeyInput(
-        node_id=NODE, epic_id=EPIC, attempt=ATTEMPT, persona="judge", spec_ref=SPEC_REF, route=route,
+        node_id=NODE, epic_id=EPIC, attempt=ATTEMPT, persona=JUDGE_PERSONA, spec_ref=SPEC_REF, route=route,
         target="org/repo", spec_revision="rev", spec_fingerprint="f" * 64, epic_workflow_id="wf", epic_run_id=run,
         invocation_id=f"{run}:{NODE}:judge:score:{ATTEMPT}", launch_ordinal=1, scoring_job_id=f"{NODE}:{ATTEMPT}:score",
     ))
@@ -483,6 +485,19 @@ async def test_a_judge_that_reported_no_tokens_is_unknown_not_the_builders(
     }))
     if scored:
         score(journal, lease, 1, None, None)
+
+    record = await activity_env.run(teardown_attempt, TeardownInput(lease=lease, termination=Termination.COMPLETED))
+
+    assert (record.prompt_tokens, record.completion_tokens, record.usage_status) == (None, None, "unknown")
+
+
+async def test_a_judge_lease_without_a_scoring_job_is_still_not_charged_the_builders_tokens(
+    activity_env: ActivityEnvironment, ledger_path: Path, archive: Path, journal: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A lease a running epic was handed before `scoring_job_id` existed."""
+    monkeypatch.setenv("ERGANE_LEDGER_PATH", str(ledger_path))
+    write_usage(archive)
+    lease = replace(await issue_judge(activity_env, "subscription"), persona="judge", scoring_job_id="")
 
     record = await activity_env.run(teardown_attempt, TeardownInput(lease=lease, termination=Termination.COMPLETED))
 
