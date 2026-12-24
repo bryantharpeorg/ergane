@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping, NamedTuple, Sequence
 
+from factory.activities.verify_activities import DEFAULT_VERIFICATION_DB_PATH
 from factory.attestation.journal import (
     connect_readonly,
     latest_launch,
@@ -27,17 +28,28 @@ from factory.attestation.journal import (
     read_receipt_store,
     read_scoring_evaluations,
 )
-from factory.attestation.attachments import read_attachment_content, read_attachment_events
+from factory.attestation.attachments import (
+    ATTACHMENT_CATEGORIES,
+    read_attachment_content,
+    read_attachment_events,
+)
 from factory.attestation.usage import read_usage_evidence
-from factory.env import FACTORY_LEDGER_PATH_ENV, ERGANE_LEDGER_PATH_ENV, resolve_env_path
+from factory.env import (
+    ERGANE_LEDGER_PATH_ENV,
+    ERGANE_VERIFICATION_DB_PATH_ENV,
+    FACTORY_LEDGER_PATH_ENV,
+    FACTORY_VERIFICATION_DB_PATH_ENV,
+    resolve_env_path,
+)
 from factory.supervision.readiness_receipt import (
     ReceiptValidationError,
     project_receipt,
     render_receipt_text,
 )
-from factory.verify.models import ArtifactType, GateArtifact, VerificationResult
+from factory.verify.models import UNKNOWN_DISPATCH, ArtifactType, GateArtifact, VerificationResult
 from factory.verify.store import connect_readonly, node_history
 from factory.attestation.rollup import SpecRollup, RollupError
+from factory.workgraph.worktree import select_factory_root
 
 FORMAT = "ergane-attestation-story"
 SPEC_FORMAT = "ergane-attestation-spec"
@@ -79,6 +91,9 @@ class Item(NamedTuple):
     reason: str
     sensitivity: str = "text"
     archive_name: str | None = None
+    #: Whether somebody asked for it: a selector, a policy, an attachment. A strict export refuses
+    #: only for what was asked for, so a gate artifact taken automatically never blocks one.
+    required: bool = True
 
 
 class ExportResult(NamedTuple):
@@ -117,6 +132,11 @@ class Subject:
     def value(self) -> str:
         return f"{self.target}:{self.epic_id}/{self.node_id}"
 
+    @property
+    def label(self) -> str:
+        """The subject as a packet spells it. The journal is still looked up by `target`."""
+        return f"{_target_label(self.target)}:{self.epic_id}/{self.node_id}"
+
 
 def parse_subject(value: str) -> Subject:
     if not value or ":" not in value or "/" not in value.partition(":")[2]:
@@ -133,6 +153,15 @@ def parse_subject(value: str) -> Subject:
     return Subject(target, epic, node)
 
 
+def _target_label(target: str) -> str:
+    """A target as a packet names it: a checkout's folder name, never its path on this host.
+
+    A packet is made to be handed on, and a private absolute path must not
+    travel in one. It also keeps the subject the same when a checkout moves.
+    """
+    return Path(target).name if target.startswith("/") else target
+
+
 def _safe_target(target: str) -> str:
     return Path(target).name if target.startswith("/") else target.replace("/", "-")
 
@@ -141,15 +170,23 @@ def _canonical(value: object) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
 
 
+def _is_safe_component(value: str) -> bool:
+    return re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", value) is not None and value not in {".", ".."}
+
+
 def _safe_component(value: str, label: str) -> str:
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", value) or value in {".", ".."}:
+    if not _is_safe_component(value):
         raise PacketError(f"unsafe {label}")
     return value
 
 
-def _packet_directory(root: Path, subject: Subject) -> Path:
+def _packet_path(root: Path, subject: Subject) -> Path:
     target = _safe_component(_safe_target(subject.target), "target")
-    path = root / "attestation" / "packets" / target / subject.epic_id / subject.node_id
+    return root / "attestation" / "packets" / target / subject.epic_id / subject.node_id
+
+
+def _packet_directory(root: Path, subject: Subject) -> Path:
+    path = _packet_path(root, subject)
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     for directory in (path, *path.parents[:4]):
         os.chmod(directory, 0o700)
@@ -209,6 +246,33 @@ def _selected_receipts(journal: Path, launches: Sequence[LaunchRecord]) -> dict[
     return {"available": True, "unavailable_reason": None, "receipts": tuple(receipts)}
 
 
+def _launch_revisions(
+    journal: Path, launches: Sequence[LaunchRecord]
+) -> tuple[tuple[LaunchRecord, tuple[str, ...]], ...]:
+    """Each launch with the revisions that select it: its outcome, and what its judge tested."""
+    tested: dict[str, list[str]] = {}
+    for evaluation in _selected_evaluations(read_scoring_evaluations(journal), launches):
+        tested.setdefault(evaluation.invocation_id, []).append(evaluation.tested_revision)
+    return tuple(
+        (launch, tuple(value for value in (launch.outcome, *tested.get(launch.invocation_id, ())) if value))
+        for launch in launches
+    )
+
+
+def _ambiguity(revisions: Sequence[tuple[LaunchRecord, tuple[str, ...]]]) -> str:
+    """The refusal a multi-launch subject gets, naming every revision that would be accepted."""
+    selected: dict[str, list[LaunchRecord]] = {}
+    for launch, values in revisions:
+        for value in dict.fromkeys(values):
+            selected.setdefault(value, []).append(launch)
+    lines = [
+        f"{value} ({len(launches)} launches)" if len(launches) > 1
+        else f"{value} ({launches[0].phase} launch, {launches[0].outcome or 'no outcome yet'})"
+        for value, launches in selected.items()
+    ] or ["there is none to pass yet: no launch has an outcome or a judge's tested revision"]
+    return "\n  ".join(("ambiguous subject; pass an explicit revision", *lines))
+
+
 def show_subject(root: Path, subject: str, revision: str | None = None) -> dict[str, object]:
     parsed = parse_subject(subject)
     if not root.is_dir():
@@ -217,27 +281,14 @@ def show_subject(root: Path, subject: str, revision: str | None = None) -> dict[
     selected_launches = _selected_launches(read_launches(journal), parsed)
     if not selected_launches:
         raise PacketError(f"no subject {subject}")
-    if revision is None and len(selected_launches) > 1:
-        raise PacketError("ambiguous subject; pass an explicit revision")
-    if revision is not None:
-        selected = []
-        records = read_scoring_evaluations(journal)
-        evaluations = _selected_evaluations(records, selected_launches)
-        evaluation_by_invocation = {}
-        for evaluation in evaluations:
-            evaluation_by_invocation.setdefault(evaluation.invocation_id, []).append(evaluation)
-        for launch in selected_launches:
-            if launch.outcome == revision or (
-                launch.invocation_id in evaluation_by_invocation
-                and any(
-                    evaluation.tested_revision == revision
-                    for evaluation in evaluation_by_invocation[launch.invocation_id]
-                )
-            ):
-                selected.append(launch)
-        if not selected:
+    matched_launches = selected_launches
+    if revision is not None or len(selected_launches) > 1:
+        revisions = _launch_revisions(journal, selected_launches)
+        if revision is None:
+            raise PacketError(_ambiguity(revisions))
+        matched_launches = tuple(launch for launch, values in revisions if revision in values)
+        if not matched_launches:
             raise PacketError(f"revision {revision} not found")
-    matched_launches = selected if revision is not None else selected_launches
     launch_dicts = [dataclasses.asdict(launch) for launch in matched_launches]
     readiness_receipts = _selected_receipts(journal, matched_launches)
     return {
@@ -249,13 +300,17 @@ def show_subject(root: Path, subject: str, revision: str | None = None) -> dict[
     }
 
 
+def _identity(artifact: GateArtifact) -> Identity:
+    return Identity(artifact.gate, artifact.path, artifact.dispatch, artifact.capture_id)
+
+
 def _find_artifacts(results: Sequence[VerificationResult], identity: Identity) -> tuple[GateArtifact, ...]:
     found = [
         artifact
         for result in results
         for gate in result.gate_results
         for artifact in gate.artifacts
-        if Identity(artifact.gate, artifact.path, artifact.dispatch, artifact.capture_id) == identity
+        if _identity(artifact) == identity
     ]
     unique = {repr(dataclasses.asdict(item)) for item in found}
     if len(unique) > 1:
@@ -263,11 +318,104 @@ def _find_artifacts(results: Sequence[VerificationResult], identity: Identity) -
     return tuple(found)
 
 
-def _artifact_root(root: Path) -> Path:
-    path = root / "artifacts"
-    if not path.is_dir():
-        raise PacketError(f"missing artifact store: {path}")
-    return path
+def _own_verdict(
+    results: Sequence[VerificationResult], run: str, attempt: int | None
+) -> Sequence[VerificationResult]:
+    """The one verdict whose artifacts a packet takes when nobody selects any.
+
+    The newest of the epic run that launched the subject last, or that run's
+    verdict on `attempt`. Rows are kept per epic and node, so without the run a
+    rebuilt story, or another target's story of the same name, would answer.
+    """
+    return [result for result in results if result.dispatch == run and attempt in (None, result.attempt)][-1:]
+
+
+def _verdicts(root: Path, subject: Subject, run: str) -> list[VerificationResult]:
+    """Every verdict kept under the story's names, with the store that knows its newest run first.
+
+    The journal can be kept apart from the verdicts, so after the store beside
+    it come the one the gates write to and the factory root's own. A store that
+    is there can still be an old copy: the first to hold a verdict of `run`
+    speaks for every run it knows, and the others add only the runs it does not.
+    Only the one beside the journal is owed to the caller, so another that cannot
+    be read, or that holds a row this version cannot decode, counts as not found.
+    """
+    beside = root / "verification.db"
+    written = resolve_env_path(
+        ERGANE_VERIFICATION_DB_PATH_ENV, FACTORY_VERIFICATION_DB_PATH_ENV, DEFAULT_VERIFICATION_DB_PATH
+    )
+    found: list[list[VerificationResult]] = []
+    for store in dict.fromkeys((beside, written, select_factory_root().path / "verification.db")):
+        if not store.is_file():
+            continue
+        try:
+            with closing(connect_readonly(store)) as connection:
+                results = node_history(connection, subject.epic_id, subject.node_id)
+        except (sqlite3.Error, KeyError, TypeError, ValueError):
+            if store == beside:
+                raise
+            continue
+        found.append(results)
+    found.sort(key=lambda results: not any(result.dispatch == run for result in results))
+    verdicts: list[VerificationResult] = []
+    for results in found:
+        known = {result.dispatch for result in verdicts}
+        verdicts += [result for result in results if result.dispatch not in known]
+    return verdicts
+
+
+def _held_artifacts(directory: Path, run: str) -> dict[Identity, bytes]:
+    """The gate artifacts of `run` that the story's newest packet already carries.
+
+    An export can be made where the gates' own stores are out of reach. It
+    takes them from here, so a later packet never holds less than the one before.
+    """
+    head = packet_chain_head(directory)
+    if head is None:
+        return {}
+    path = directory / f"{head}.zip"
+    try:
+        entries = verify_packet(path)["entries"]
+    except PacketError:
+        return {}
+    with zipfile.ZipFile(path) as archive:
+        return {
+            Identity(**entry["identity"]): archive.read(name)
+            for name, entry in entries.items()
+            if entry.get("identity") and entry["identity"]["dispatch"] == run
+            and not entry.get("attachment") and entry.get("sensitivity") != "opaque"
+        }
+
+
+def _artifact_root(root: Path, source: Path) -> Path:
+    """The store to read `source` from: beside the journal, or under the factory root gates write to."""
+    # A verdict names its artifact by the resolved path, whatever way `root` was typed.
+    stores = [
+        store
+        for store in (root.resolve() / "artifacts", select_factory_root().path.resolve() / "artifacts")
+        if store.is_dir()
+    ]
+    if not stores:
+        raise PacketError("missing artifact store")
+    return next((store for store in stores if source.is_relative_to(store)), stores[0])
+
+
+def _archive_name(identity: Identity, used_names: set[str]) -> str:
+    """The artifact's own file name, behind its capture when that name is taken or not a safe one.
+
+    A category's name is taken from the start: reports attached by hand go in a
+    directory of that name, and an archive with both cannot be extracted.
+    """
+    name = Path(identity.path).name
+    if (
+        not _is_safe_component(name)
+        or name in ATTACHMENT_CATEGORIES
+        or ATTACHMENT_PREFIX + name in used_names
+    ):
+        name = _safe_component(f"{identity.capture_id}-{name}", "artifact name")
+    if ATTACHMENT_PREFIX + name in used_names:
+        raise PacketError(f"duplicate archive name: {ATTACHMENT_PREFIX + name}")
+    return ATTACHMENT_PREFIX + name
 
 
 def _open_bounded(source: Path, artifact_root: Path, limits: ArchiveLimits) -> bytes:
@@ -335,10 +483,14 @@ def _source_status(root: Path, artifact: GateArtifact, limits: ArchiveLimits) ->
         return "refused", "raw CLI transcripts are excluded", None
     source = Path(artifact.stored_path)
     try:
-        data = _open_bounded(source, _artifact_root(root), limits)
+        data = _open_bounded(source, _artifact_root(root, source), limits)
     except PacketError as error:
         message = str(error)
         return ("oversized", message, None) if "too large for max_artifact_bytes" in message else ("refused", message, None)
+    except FileNotFoundError:
+        return "missing", "retained artifact bytes are gone", None
+    except OSError as error:
+        return "refused", f"artifact source could not be read: {error.strerror}", None
     if artifact.digest and artifact.digest != hashlib.sha256(data).hexdigest():
         return "refused", "stored artifact digest does not match retained bytes", None
     return "included", "retained declared artifact", data
@@ -377,7 +529,7 @@ def _usage_rows(root: Path, launches: Sequence[dict[str, object]]) -> list[dict[
 def _report(root: Path, subject: Subject, results: Sequence[VerificationResult], launches: Sequence[dict[str, object]], evaluations: Sequence[dict[str, object]], completeness: Sequence[Item]) -> str:
     launches = [dataclasses.asdict(launch) for launch in launches]
     evaluations = [dataclasses.asdict(evaluation) for evaluation in evaluations]
-    lines = [f"# Attestation: {html.escape(subject.value)}", ""]
+    lines = [f"# Attestation: {html.escape(subject.label)}", ""]
     for launch in launches:
         lines.extend([
             f"- launch `{_redact(launch.get('invocation_id'))}`: outcome `{_redact(launch.get('outcome'))}`",
@@ -392,12 +544,32 @@ def _report(root: Path, subject: Subject, results: Sequence[VerificationResult],
         lines.append(f"- attempt {result.attempt}: `{result.verdict.value}`")
     lines.extend(["", "## Completeness", ""])
     for item in completeness:
-        lines.append(f"- `{item.identity.key()}`: `{item.status}` — {_redact(item.reason)}")
+        lines.append(f"- `{item.identity.key()}`: `{item.status}` — {_redact(item.reason)}"
+                     + (" (not required)" if "required" in _completeness(item) else ""))
     lines.extend(["", "## Usage", ""])
     for row in _usage_rows(root, launches):
         lines.append(f"- {_redact(row)}")
-    lines.extend(["", "Attachments are exact retained bytes. Opaque bytes are not redacted and may contain sensitive data."])
+    lines.extend(["", "Attachments are exact retained bytes. They are not redacted and may contain sensitive data."])
     return "\n".join(lines) + "\n"
+
+
+def _completeness(item: Item) -> dict[str, object]:
+    """One item as the manifest's `completeness` lists it; a gap nobody asked about says so."""
+    entry: dict[str, object] = {"status": item.status, "reason": item.reason}
+    if item.status != "included" and not item.required:
+        entry["required"] = False
+    return entry
+
+
+def _refused_by_strict(entry: Mapping[str, object]) -> bool:
+    """Whether a listed item is a gap strict completeness refuses, rather than one it only reports."""
+    return entry.get("status") != "included" and entry.get("required") is not False
+
+
+def _check_strict(strict: bool, completeness: Mapping[str, Mapping[str, object]]) -> None:
+    refused = [f"{name}={entry.get('status')}" for name, entry in completeness.items() if _refused_by_strict(entry)]
+    if strict and refused:
+        raise PacketError("packet is incomplete: " + "; ".join(refused))
 
 
 def _read_existing_manifests(directory: Path) -> list[dict[str, object]]:
@@ -444,17 +616,32 @@ def export_packet(
     subject: str,
     *,
     output: Path | None = None,
-    selectors: Sequence[Identity | tuple[str, str, str, str]] = (),
+    selectors: Sequence[Identity | tuple[str, str, str, str]] | None = None,
+    attempt: int | None = None,
     required_categories: Sequence[str] = (),
+    required_relationships: Sequence[tuple[str, str]] = (),
     limits: ArchiveLimits | None = None,
     strict: bool = False,
 ) -> ExportResult:
+    """Write one story's packet from the evidence kept for it.
+
+    `selectors` names the gate artifacts to carry. Without it the packet takes
+    every one the story's own verdict declared, except the opaque ones, which
+    must be asked for by name. Every packet of a story comes through here, so
+    one made later holds what the one before it held. `attempt` pins the
+    verdict; the newest answers otherwise.
+
+    `strict` refuses a packet that lacks anything asked for: by a selector, by
+    `required_categories` or `required_relationships`, or by attaching it. An
+    artifact taken without being named is not such a thing. When it cannot be
+    carried the packet lists it and `complete` is false, but strict accepts it:
+    a gate keeps only small files, and what it kept cannot be changed later.
+    """
     parsed = parse_subject(subject)
     bounds = limits or ArchiveLimits()
     if not root.is_dir():
         raise PacketError(f"missing evidence root: {root}")
     journal = _require_file(root / "attestation.db", "attestation journal")
-    verification_path = root / "verification.db"
     launches = read_launches(journal)
     selected_launches = _selected_launches(launches, parsed)
     if not selected_launches:
@@ -464,22 +651,32 @@ def export_packet(
     if subject_launch is None:
         raise PacketError(f"no subject {subject}")
 
-    if verification_path.is_file():
-        connection = connect_readonly(verification_path)
-        connection.row_factory = None
-        try:
-            results = node_history(connection, parsed.epic_id, parsed.node_id)
-        finally:
-            connection.close()
-    else:
-        results = ()
-
+    run = subject_launch.epic_run_id
+    results = _verdicts(root, parsed, run)
     records = read_scoring_evaluations(journal)
     evaluations = _selected_evaluations(records, selected_launches)
-    identities = tuple(Identity(*selector) for selector in selectors)
+    items: list[Item] = []
+    held: dict[Identity, bytes] = {}
+    if selectors is None:
+        results_searched = _own_verdict(results, run, attempt)
+        held = _held_artifacts(_packet_path(root, parsed), run)
+        identities = tuple(dict.fromkeys(
+            _identity(artifact)
+            for result in results_searched for gate in result.gate_results for artifact in gate.artifacts
+            if artifact.type != ArtifactType.OPAQUE
+        ))
+        if not results_searched:
+            items.append(Item(
+                Identity("verification", "verdict", run, str(attempt or "newest")), "missing",
+                "no verdict was found, so gate artifacts it may declare are not listed", required=False,
+            ))
+            # Which attempt a held artifact came from is not recorded, so a pinned one takes none.
+            identities = tuple(held) if attempt is None else ()
+    else:
+        results_searched = results
+        identities = tuple(Identity(*selector) for selector in selectors)
     if len(set(identities)) != len(identities):
         raise PacketError("duplicate artifact selection")
-    items: list[Item] = []
     contents: dict[str, bytes] = {}
     total = 0
     used_names: set[str] = set()
@@ -497,30 +694,32 @@ def export_packet(
             f"unattributed evaluations: {unattributed}",
         ))
     for identity in identities:
-        found = _find_artifacts(results, identity)
-        artifact = found[0] if found else None
-        if artifact is None:
-            item = Item(identity, "missing", "no matching captured artifact")
+        found = _find_artifacts(results_searched, identity)
+        if found:
+            status, reason, data = _source_status(root, found[0], bounds)
         else:
-            status, reason, data = _source_status(root, artifact, bounds)
-            sensitivity = "opaque" if artifact.type == ArtifactType.OPAQUE else "text"
-            if data is None:
-                item = Item(identity, status, reason, sensitivity)
+            status, reason, data = "missing", "no matching captured artifact", None
+        if data is None and identity in held:
+            status, reason, data = "included", "retained declared artifact", held[identity]
+        # Bytes are carried as the gate wrote them, so nothing but the report is redacted text.
+        opaque = bool(found) and found[0].type == ArtifactType.OPAQUE
+        item = Item(identity, status, reason, "opaque" if opaque else "unredacted", required=selectors is not None)
+        if data is not None:
+            try:
+                name = _archive_name(identity, used_names)
+            except PacketError as error:
+                if selectors is not None:
+                    raise
+                # Nobody asked for this one by name, so it costs itself and not the packet.
+                items.append(item._replace(status="refused", reason=str(error)))
+                continue
+            total += len(data)
+            if total > bounds.max_total_bytes:
+                item = item._replace(status="oversized", reason="selected artifacts are too large for max_total_bytes")
             else:
-                name = ATTACHMENT_PREFIX + _safe_component(Path(artifact.path).name, "artifact name")
-                if name in used_names:
-                    name = ATTACHMENT_PREFIX + _safe_component(
-                        f"{identity.capture_id}-{Path(artifact.path).name}", "artifact name"
-                    )
-                if name in used_names:
-                    raise PacketError(f"duplicate archive name: {name}")
-                total += len(data)
-                if total > bounds.max_total_bytes:
-                    item = Item(identity, "oversized", "selected artifacts are too large for max_total_bytes", sensitivity)
-                else:
-                    contents[name] = data
-                    used_names.add(name)
-                    item = Item(identity, "included", reason, sensitivity, name)
+                contents[name] = data
+                used_names.add(name)
+                item = item._replace(archive_name=name)
         items.append(item)
 
     attachments = read_attachment_events(journal, subject)
@@ -544,22 +743,27 @@ def export_packet(
             contents[name] = data
             used_names.add(name)
             item = Item(identity, "included", "accepted local report bytes", "opaque", name)
-            attachment_metadata[name] = dataclasses.asdict(attachment)
+            attachment_metadata[name] = {
+                **dataclasses.asdict(attachment), "subject": parsed.label, "target": _target_label(parsed.target),
+            }
         items.append(item)
 
     for category in sorted(set(required_categories) - {attachment.category for attachment in attachments}):
         identity = Identity("attachment", category, "", "missing")
         items.append(Item(identity, "missing", "category selected by packet policy is absent", "opaque"))
+    covered = {(attachment.category, attachment.relationship) for attachment in attachments}
+    for category, relationship in sorted(set(required_relationships) - covered):
+        identity = Identity("attachment", category, relationship, "missing")
+        items.append(Item(identity, "missing", f"no {category} evidence covers {relationship}", "opaque"))
 
     incomplete = [item for item in items if item.status != "included"]
-    if strict and incomplete:
-        raise PacketError("packet is incomplete: " + "; ".join(f"{item.identity.key()}={item.status}" for item in incomplete))
-
-    completeness = {
-        item.identity.key(): {"status": item.status, "reason": item.reason}
-        for item in items
-    }
-    report = _report(root, parsed, results, selected_launches, evaluations, items).encode("utf-8")
+    completeness = {item.identity.key(): _completeness(item) for item in items}
+    _check_strict(strict, completeness)
+    # Verdicts are kept per epic and node, so another target's story of the same name shares these
+    # rows. One written before verdicts named their run cannot be told apart, and stays.
+    runs = {UNKNOWN_DISPATCH, *(launch.epic_run_id for launch in selected_launches)}
+    own_results = [result for result in results if result.dispatch in runs]
+    report = _report(root, parsed, own_results, selected_launches, evaluations, items).encode("utf-8")
     attachment_lines = [
         f"- `{_redact(attachment.delivery_id)}` category `{_redact(attachment.category)}`"
         f" relationship `{_redact(attachment.relationship)}` tested `{_redact(attachment.tested_revision)}`"
@@ -590,13 +794,13 @@ def export_packet(
     else:
         predecessor = packet_chain_head(directory)
         revision = hashlib.sha256(
-            f"{subject}\0{FORMAT}\0{subject_launch.spec_revision}\0{subject_launch.spec_fingerprint}\0{content_digest}\0{predecessor}".encode()
+            f"{parsed.label}\0{FORMAT}\0{subject_launch.spec_revision}\0{subject_launch.spec_fingerprint}\0{content_digest}\0{predecessor}".encode()
         ).hexdigest()
     manifest = {
         "schema_version": 1,
         "format": FORMAT,
         "generator_version": GENERATOR_VERSION,
-        "subject": subject,
+        "subject": parsed.label,
         "spec_revision": subject_launch.spec_revision,
         "spec_fingerprint": subject_launch.spec_fingerprint,
         "content_revision": revision,
@@ -661,7 +865,7 @@ def export_spec_rollup(
     bounds = limits or ArchiveLimits()
     contents: dict[str, bytes] = {}
     attachment_metadata: dict[str, dict[str, object]] = {}
-    completeness: dict[str, dict[str, str]] = {}
+    completeness: dict[str, dict[str, object]] = {}
     nested_bytes: dict[str, bytes] = {}
     selected_revisions: dict[str, str] = {}
     for story in rollup.selected_content:
@@ -686,15 +890,13 @@ def export_spec_rollup(
             rollup.spec_fingerprint,
             bounds,
         )
-        nested_complete = all(
-            item.get("status") == "included"
-            for item in nested_manifest.get("completeness", {}).values()
-        )
-        status = story.packet_status if nested_complete else "partial"
+        gaps = [item for item in nested_manifest["completeness"].values() if item.get("status") != "included"]
         completeness[name] = {
-            "status": status,
+            "status": "partial" if gaps else story.packet_status,
             "reason": f"landing provenance: {story.provenance}",
         }
+        if gaps and not any(_refused_by_strict(item) for item in gaps):
+            completeness[name]["required"] = False
         selected_revisions[story.node_id] = story.revision_id
 
     report = _canonical({
@@ -717,7 +919,7 @@ def export_spec_rollup(
         "schema_version": 1,
         "format": SPEC_FORMAT,
         "generator_version": GENERATOR_VERSION,
-        "target": rollup.target,
+        "target": _target_label(rollup.target),
         "spec_name": rollup.spec_name,
         "spec_revision": rollup.spec_revision,
         "spec_fingerprint": rollup.spec_fingerprint,
@@ -833,7 +1035,7 @@ def export_epic_packet(root: Path, target: str, epic_id: str, nodes: Sequence[Ma
     lines = ["# Epic packet", "", f"- subject: `{_redact(parsed.value)}`", ""]
     for node in nodes:
         reason, reference = node.get("reason", ""), node.get("packet_reference", "")
-        lines.append(f"- {node['node_id']} — {node['state']}" + (f" (`{reference}`)" if reference else "") + (f": {reason}" if reason else ""))
+        lines.append(f"- {node['node_id']} — {node['state']}" + (f" (`{reference}`)" if reference else "") + (f": {_redact(reason)}" if reason else ""))
     report = "\n".join(lines) + "\n"
     content_bytes = report.encode("utf-8"); contents = {REPORT_NAME: content_bytes}
     content_digest = hashlib.sha256(content_bytes).hexdigest()
@@ -934,13 +1136,7 @@ def verify_packet(
             digest = hashlib.sha256(b"".join(payload[name] for name in sorted(payload))).hexdigest()
             if digest != manifest.get("content_digest"):
                 raise PacketError("content digest mismatch")
-            incomplete = [
-                f"{name}={entry.get('status')}"
-                for name, entry in completeness.items()
-                if entry.get("status") != "included"
-            ]
-            if strict and incomplete:
-                raise PacketError("packet is incomplete: " + "; ".join(incomplete))
+            _check_strict(strict, completeness)
             return manifest
     except (zipfile.BadZipFile, zlib.error) as error:
         raise PacketError("corrupted archive") from error

@@ -13,7 +13,7 @@ from factory.attestation.archive import export_packet, read_manifest
 from factory.attestation.attachments import ATTACHMENT_CATEGORIES, attach_attachment, read_attachment_events
 from factory.verify.factory_yaml import parse_factory_config
 from factory.verify.models import PacketPolicy
-from tests.test_attestation_lifecycle import seed_launch
+from tests.test_attestation_lifecycle import seed_launch, seed_verdict
 
 
 ROOT = Path(__file__)
@@ -66,6 +66,7 @@ def root(tmp_path: Path) -> Path:
     value = tmp_path / "evidence"
     value.mkdir()
     seed_launch(value / "attestation.db", "org/repo", "167", "US3", "invocation")
+    seed_verdict(value / "verification.db", "167", "US3")
     return value
 
 

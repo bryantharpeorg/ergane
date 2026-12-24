@@ -693,9 +693,14 @@ def fake_litellm() -> Iterator[FakeLiteLLM]:
 def litellm_env(
     fake_litellm: FakeLiteLLM, monkeypatch: pytest.MonkeyPatch
 ) -> FakeLiteLLM:
-    """Point the activities' env credentials at the fake (contracts/activities.md)."""
+    """Point the activities' env credentials at the fake (contracts/activities.md).
+
+    The fake publishes a spend row the moment it is added, so a teardown has no
+    batch to wait for: its re-reads happen, without the waits between them.
+    """
     monkeypatch.setenv("LITELLM_PROXY_URL", fake_litellm.base_url)
     monkeypatch.setenv("LITELLM_MASTER_KEY", fake_litellm.master_key)
+    monkeypatch.setattr("factory.activities.usage_activities.FINAL_READ_DELAYS", (0, 0))
     return fake_litellm
 
 
