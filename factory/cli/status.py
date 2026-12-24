@@ -712,11 +712,14 @@ async def closed_run_status(handle: Any) -> str | None:
     """How a roadmap run ended, when it ended badly; `None` for any other answer.
 
     Asked after the run has answered its query, so a description that cannot be
-    read costs this one line and never the reading beside it.
+    read costs this one line and never the reading beside it. That includes a
+    run in a state this client has no name for, which it reports as a
+    `ValueError`. Any other exception is a defect and escapes: the missing line
+    is read as "the run is alive".
     """
     try:
         name = getattr((await handle.describe()).status, "name", None)
-    except Exception:
+    except (RPCError, RuntimeError, OSError, ValueError):
         return None
     return name if name in _ENDED_BADLY else None
 

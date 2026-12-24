@@ -490,7 +490,8 @@ async def roadmap_status_command(args: argparse.Namespace) -> int:
     except QUERY_REFUSED as error:
         try:
             close_status = (await handle.describe()).status
-        except Exception:
+        # `ValueError` is a run in a state this client has no name for.
+        except (RPCError, RuntimeError, OSError, ValueError):
             close_status = None
         close_status_name = "unknown" if close_status is None else close_status.name
         refusal_lines = str(error).splitlines()

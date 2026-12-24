@@ -45,6 +45,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from temporalio.client import WorkflowExecutionStatus
 
 from factory.cli import roadmap as roadmap_cli
 from factory.cli import status as status_cli
@@ -127,19 +128,23 @@ class _StubClient:
     """Enough Temporal for `_disposition` to reach the run's own query.
 
     The ladder is not exercised here — US1 owns that read and proves it against
-    the four fakes — so the only call this has to answer is the `roadmap_status`
-    query `_disposition` makes once a location names a run.
+    the four fakes — so the only calls this has to answer are the two
+    `_disposition` makes once a location names a run: the `roadmap_status` query,
+    and the description that says whether the run is still open.
     """
 
     def __init__(self, document: Any) -> None:
         self._document = document
 
     def get_workflow_handle(self, workflow_id: str, **_kwargs: Any) -> Any:
-        return SimpleNamespace(query=self._query)
+        return SimpleNamespace(query=self._query, describe=self._describe)
 
     async def _query(self, name: str, *_args: Any, **_kwargs: Any) -> Any:
         assert name == "roadmap_status", f"unexpected query {name!r}"
         return self._document
+
+    async def _describe(self) -> Any:
+        return SimpleNamespace(status=WorkflowExecutionStatus.RUNNING)
 
 
 def _disposition(

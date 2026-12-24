@@ -273,11 +273,13 @@ async def test_scoring_reaps_its_own_descendants(finish, tmp_path, monkeypatch):
     task = asyncio.create_task(run_judge(
         CRITERIA, "diff", proxy_url="", virtual_key="", model_alias="synthetic-sol",
         route="subscription", backend="codex-subscription", reasoning_effort="high",
-        timeout=0.5 if finish == "timeout" else 10,
+        # Long enough for the fake to start and fork on a busy host.
+        timeout=5 if finish == "timeout" else 60,
     ))
     if finish == "cancel":
-        async with asyncio.timeout(5):
-            while not child_file.exists():
+        async with asyncio.timeout(60):
+            # The file is there before what is written to it.
+            while not (child_file.exists() and child_file.read_text()):
                 await asyncio.sleep(0.01)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
@@ -290,13 +292,14 @@ async def test_scoring_reaps_its_own_descendants(finish, tmp_path, monkeypatch):
     child = int(child_file.read_text())
     # Linux may retain an already-dead orphan briefly as a zombie. Inspect
     # only this invocation's recorded child, never scan the shared process set.
-    async with asyncio.timeout(3):
+    async with asyncio.timeout(30):
         while True:
             stat = Path(f"/proc/{child}/stat")
             try:
                 if stat.read_text().split(")", 1)[1].split()[0] == "Z":
                     break
-            except FileNotFoundError:
+            except (FileNotFoundError, ProcessLookupError):
+                # The second is a process that ended between the open and the read.
                 break
             await asyncio.sleep(0.01)
 

@@ -30,6 +30,7 @@ from temporalio.client import (
     ScheduleActionStartWorkflow,
     ScheduleIntervalSpec,
     ScheduleSpec,
+    WorkflowExecutionStatus,
 )
 from temporalio.service import RPCError, RPCStatusCode
 
@@ -131,7 +132,11 @@ class _FakeWorkflowHandle:
         self._client.described.append(self.id)
         if self.id not in self._client.workflows:
             raise RPCError("workflow not found", RPCStatusCode.NOT_FOUND, b"")
-        return SimpleNamespace(id=self.id, workflow_type="RoadmapWorkflow")
+        return SimpleNamespace(
+            id=self.id,
+            workflow_type="RoadmapWorkflow",
+            status=WorkflowExecutionStatus.RUNNING,
+        )
 
     async def query(self, name: str, *args: Any, **kwargs: Any) -> Any:
         self._client.queried.append((self.id, name))
