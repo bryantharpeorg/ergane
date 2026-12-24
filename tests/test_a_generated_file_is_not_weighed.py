@@ -313,6 +313,14 @@ def test_only_a_double_star_crosses_a_directory(
     assert ("+NEW = 'line'" not in shown(repo, glob)) is matches
 
 
+def test_a_node_cannot_break_the_check_with_a_very_deep_path() -> None:
+    """Git takes a file thousands of directories down, and the builder picks the path."""
+    path = "a/" * 5000 + "code.py"
+    patch = f"diff --git a/{path} b/{path}\n@@ -1 +1 @@\n-old\n+new\n"
+
+    assert elide_generated(patch, [f"**/a/**/{LOCK}"]) == patch
+
+
 def test_code_moved_out_of_a_generated_path_is_shown(repo: Path) -> None:
     git(repo, "mv", "dist/app.js", "src/app.js")
     write(repo, "src/app.js", lines("app", 2_000) + "MOVED = 1\n")

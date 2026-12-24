@@ -121,8 +121,8 @@ owns the real current-model canary and an empty-floor exact-revision worker refr
 One exception to sending a change whole (D-139): the changed lines of a file that the
 repository's landing branch lists under `generated_paths` are neither counted nor sent.
 The judge is told of each such file and how much was left out, and a refusal by
-`diff_refusal_bytes` counts them and names the largest. The list is read from the
-landing branch on the remote, never from the builder's copy.
+`diff_refusal_bytes` says how many such files there were and names the largest. The
+list is read from the landing branch on the remote, never from the builder's copy.
 
 **The active 96 KiB refusal is an emergency safeguard, not a story budget.** The
 deterministic check refuses an assembled story diff exceeding the repository's

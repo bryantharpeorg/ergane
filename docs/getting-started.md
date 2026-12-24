@@ -160,7 +160,9 @@ without failing, and the worker's log carries `SANDBOX_PORTS_OPEN` at every laun
 newer kernel is the remedy.
 
 The refusal is by port number and at every address. A repository whose gates run a
-Temporal of their own, or connect to one elsewhere, needs it on another port.
+Temporal of their own, or connect to one elsewhere, needs it on another port. It works
+the other way round too: if you point Ergane at a Temporal on any other port, sandboxes
+can reach it, and nothing reports that.
 
 ## Installing Ergane
 

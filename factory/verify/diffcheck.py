@@ -767,7 +767,8 @@ def conflict_marker_violations(patch: str) -> list[HygieneViolation]:
     that quotes one in a string passes. A closing line left alone is not matched,
     because deeply quoted mail looks the same, and nor is the row of equals signs,
     because Markdown underlines a heading with one. A path git would quote is
-    named the way git quotes it.
+    named the way git quotes it. The patch has every carriage return made a new
+    line, so in a file that holds bare ones the line number counts those too.
     """
     violations: list[HygieneViolation] = []
     path = ""

@@ -128,14 +128,29 @@ def _is_generated(chunk: str, generated_paths: Sequence[str]) -> bool:
 
 
 def _path_matches(path: list[str], glob: list[str]) -> bool:
-    """Whether the whole path matches, where only `**` crosses a directory."""
-    if not glob:
-        return not path
-    if glob[0] == "**":
-        return _path_matches(path, glob[1:]) or bool(path) and _path_matches(path[1:], glob)
-    return (
-        bool(path) and fnmatchcase(path[0], glob[0]) and _path_matches(path[1:], glob[1:])
-    )
+    """Whether the whole path matches, where only `**` crosses a directory.
+
+    A node chooses how deep its paths go, so this follows every place in the pattern
+    that could come next, one directory at a time, and never recurses.
+    """
+
+    def reached(places: set[int]) -> set[int]:
+        for place, part in enumerate(glob):
+            if part == "**" and place in places:
+                places.add(place + 1)
+        return places
+
+    places = reached({0})
+    for name in path:
+        places = reached(
+            {
+                place if glob[place] == "**" else place + 1
+                for place in places
+                if place < len(glob)
+                and (glob[place] == "**" or fnmatchcase(name, glob[place]))
+            }
+        )
+    return len(glob) in places
 
 
 def _without_changes(section: str) -> str:
