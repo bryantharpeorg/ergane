@@ -81,16 +81,17 @@ Parsing rules (`factory/verify/judge.py`, pure):
   even if `verdict` says `pass` — the stricter interpretation always wins (FR-003;
   holistic passing prohibited).
 - Malformed responses consume one judge attempt (spec edge case). After the cap,
-  the judgment is `FAIL` with the parse failure as feedback — garbage never
-  becomes a pass (SC-002).
+  the judge is `JUDGE_UNAVAILABLE` with the parse failure as its reason: the work
+  was not scored, and garbage never becomes a pass (SC-002, D-130).
 
 ## Bounds (SC-003)
 
 - ≤ 1 + 2 judge invocations per verification cycle (`max_judge_retries = 2`),
   within the node's total attempt cap (default 3).
 - HTTP failures retry briefly in-activity; persistent unavailability surfaces as
-  `JUDGE_UNAVAILABLE` → verdict falls back to deterministic-gates-only with
-  `judge_unavailable = true` and an operator notification (spec edge case).
+  `JUDGE_UNAVAILABLE` → the attempt is recorded FAIL with
+  `judge_unavailable = true` and held for the operator to re-score. It never
+  passes on its gates alone (D-124).
 - `max_tokens` is sized for a *reasoning* model, not for the verdict: thinking is
   billed to the same output budget and returned in `reasoning_content`, which the
   parser never reads. A reply carrying `finish_reason: "length"` is therefore

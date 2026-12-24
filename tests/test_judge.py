@@ -22,10 +22,10 @@ into a false PASS, so each gets its own section here.
   is actually enforced.
 - **Garbage never becomes a pass, and never becomes unbounded spend.** A
   malformed response consumes one judge attempt and asks for another; on the
-  last attempt it becomes FAIL carrying the parse failure as feedback (SC-002,
-  SC-003). The HTTP layer retries a briefly-unreachable backend and then gives
-  up with `JudgeUnavailableError` — the gates-only fallback is the verdict
-  composer's decision, not one this module may take on its behalf.
+  last attempt the judge is unavailable, carrying the parse failure as its
+  reason (SC-002, SC-003, D-130). The HTTP layer retries a briefly-unreachable
+  backend and then gives up with `JudgeUnavailableError` — what happens to the
+  attempt is the workflow's decision, not one this module may take.
 
 Two credential facts are asserted rather than assumed. The judge authenticates
 with the per-attempt virtual key component 1 minted for it, and the master key
@@ -1329,27 +1329,54 @@ async def test_malformed_below_the_cap_is_a_retry(
     assert verdict.outcome is JudgeOutcome.RETRY
 
 
-async def test_the_last_judge_attempt_turns_malformed_into_fail(
+async def test_a_judge_that_is_never_readable_is_unavailable_not_a_fail(
     proxy: FakeJudgeProxy,
 ) -> None:
-    """Garbage never becomes a pass (SC-002), and never becomes unbounded spend
-    either (SC-003): 1 + 2 retries is the whole budget."""
+    """The work was never scored, so the story is not charged for it (D-130):
+    garbage still never becomes a pass (SC-002) or unbounded spend (SC-003),
+    because 1 + 2 retries is the whole budget and the refusal is permanent."""
     proxy.reply("nope, not JSON")
+    records: list[Any] = []
+
+    with pytest.raises(JudgeUnavailableError) as failure:
+        await judge(
+            proxy,
+            judge_attempt=1 + DEFAULT_MAX_JUDGE_RETRIES,
+            evaluation_sink=records.append,
+        )
+
+    with pytest.raises(JudgeParseError) as parse_failure:
+        parse("nope, not JSON")
+    assert str(parse_failure.value) in str(failure.value)
+    assert failure.value.permanent and not failure.value.outage
+    assert [(record.status, record.parse_error) for record in records] == [
+        ("parse_error", str(parse_failure.value))
+    ]
+
+
+async def test_a_tighter_judge_budget_runs_out_sooner(proxy: FakeJudgeProxy) -> None:
+    """The cap is a deployment knob, so the first attempt can also be the last."""
+    proxy.reply("nope, not JSON")
+
+    with pytest.raises(JudgeUnavailableError):
+        await judge(proxy, judge_attempt=1, max_judge_retries=0)
+
+
+async def test_a_readable_fail_on_the_last_ask_is_still_a_fail(
+    proxy: FakeJudgeProxy,
+) -> None:
+    proxy.reply(
+        verdict_json(
+            verdict="fail",
+            scenarios=[(scenario_id, False) for scenario_id in SCENARIO_IDS],
+            feedback="nothing here satisfies US2",
+        )
+    )
 
     verdict = await judge(proxy, judge_attempt=1 + DEFAULT_MAX_JUDGE_RETRIES)
 
     assert verdict.outcome is JudgeOutcome.FAIL
-    assert verdict.findings == []
-    assert verdict.feedback
-
-
-async def test_a_tighter_judge_budget_fails_sooner(proxy: FakeJudgeProxy) -> None:
-    """The cap is a deployment knob, so the first attempt can also be the last."""
-    proxy.reply("nope, not JSON")
-
-    verdict = await judge(proxy, judge_attempt=1, max_judge_retries=0)
-
-    assert verdict.outcome is JudgeOutcome.FAIL
+    assert len(verdict.findings) == len(SCENARIO_IDS)
 
 
 def test_the_judge_retry_budget_is_the_deployments() -> None:

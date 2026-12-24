@@ -18,14 +18,16 @@ this module is a way to talk the factory into a false PASS:
   dispatched scenario must appear exactly once, and a `verdict: pass` next to a
   `pass: false` finding is a RETRY (R5). Holistic passing is what FR-003 exists
   to prohibit, and `parse_verdict` is where the prohibition is enforced.
-- **Garbage becomes neither a pass nor unbounded spend.** A malformed response
-  consumes one judge attempt and asks for another; on the last attempt it becomes
-  FAIL carrying the parse failure as feedback (SC-002, SC-003).
+- **Garbage becomes neither a pass, a finding nor unbounded spend.** A malformed
+  response consumes one judge attempt and asks for another; on the last attempt
+  the judge is unavailable, with the parse failure as its reason (SC-002, SC-003,
+  D-130).
 
 Two things this module deliberately does not decide. It never falls back to a
-gates-only verdict: a backend that stays down through `MAX_HTTP_ATTEMPTS` raises
-`JudgeUnavailableError`; whether the attempt is held belongs to the workflow,
-and an outage never becomes a PASS (D-124). And it never reads a credential from the
+gates-only verdict: a backend that stays down through `MAX_HTTP_ATTEMPTS`, or a
+judge no reply of which could be read, raises `JudgeUnavailableError`; whether
+the attempt is held belongs to the workflow, and neither becomes a PASS
+(D-124). And it never reads a credential from the
 environment — the per-attempt virtual key component 1 minted for persona `judge`
 arrives as an argument, so the master key sitting in the same worker process has
 no path into these bytes (FR-009, constitution V).
@@ -673,7 +675,8 @@ def parse_verdict(
     wins — which is the whole of FR-003's prohibition on holistic passing.
 
     Raises `JudgeParseError` naming what was wrong; the caller turns that into a
-    judge retry or, on the last attempt, a FAIL carrying it as feedback.
+    judge retry or, on the last attempt, an unavailable judge carrying it as the
+    reason.
 
     `truncated_input` and `gates_shown` are facts about the prompt rather than
     about the response, and they are arguments for that reason: this function
@@ -860,10 +863,12 @@ async def run_judge(
     cannot contain it. `None` is the pre-116 behaviour and assembles the
     pre-116 prompt.
 
-    A response this module cannot read is not an error: it comes back as a
-    RETRY verdict carrying the parse failure as feedback, or — once
-    `judge_attempt` has reached `1 + max_judge_retries` — as FAIL, because
-    garbage never becomes a pass and never becomes unbounded spend.
+    A response this module cannot read comes back as a RETRY verdict carrying
+    the parse failure as feedback. Once `judge_attempt` has reached
+    `1 + max_judge_retries` it raises `JudgeUnavailableError` instead, marked
+    permanent: a judge that was never readable has not scored the work, so the
+    story is not failed for it, and garbage never becomes a pass or unbounded
+    spend (D-130).
 
     A verdict this module *can* read but which contradicts one of those gate
     results comes back as a RETRY too, on the same budget (116 FR-007): the ask
@@ -873,8 +878,9 @@ async def run_judge(
     returned exactly as the judge gave it — whether a node fails on it is
     `compose_result`'s decision, never this module's.
 
-    Raises `JudgeUnavailableError` when the proxy could not be reached, and
-    `ValueError` when the node has no scenarios to score.
+    Raises `JudgeUnavailableError` when the proxy could not be reached or no
+    reply could be read, and `ValueError` when the node has no scenarios to
+    score.
     """
     prompt = build_prompt(
         criteria,
@@ -940,8 +946,17 @@ async def run_judge(
         exhausted = judge_attempt >= 1 + max_judge_retries
         feedback = _malformed_feedback(exc, exhausted=exhausted)
         persist("parse_error", completion, feedback=feedback, parse_error=str(exc))
+        if exhausted:
+            # The work was never scored, so this is no answer about it (D-130).
+            # Permanent: the re-asks were the retries, and the same ask again
+            # would be one the judge attempts already bounded. Not an outage:
+            # only a subscription transport's outage may start the gateway
+            # fallback (D-100).
+            raise JudgeUnavailableError(
+                feedback, deliveries=completion.deliveries, permanent=True
+            ) from exc
         return JudgeVerdict(
-            outcome=JudgeOutcome.FAIL if exhausted else JudgeOutcome.RETRY,
+            outcome=JudgeOutcome.RETRY,
             findings=[], feedback=feedback, judge_attempt=judge_attempt,
             truncated_input=prompt.truncated_input, model_alias=model_alias,
             gates_shown=prompt.gates_shown,
@@ -1014,9 +1029,8 @@ def _reask_on_contradiction(
     — because a second budget would be a second place deciding how often a model
     is re-asked, and the two would drift.
 
-    Spent, this returns the judge's verdict untouched. It does *not* escalate to
-    FAIL the way an unreadable response does, and it does not soften to PASS:
-    both would be this module deciding the node's fate, and that decision is
+    Spent, this returns the judge's verdict untouched. It does not escalate to
+    FAIL, and it does not soften to PASS: both would be this module deciding the node's fate, and that decision is
     `compose_result`'s alone (plan trap 7). What the composer does with a
     contradiction it can still see is its own business.
     """
@@ -1061,11 +1075,12 @@ def _contradiction_feedback(
 def _malformed_feedback(exc: JudgeParseError, *, exhausted: bool) -> str:
     """What the next attempt — or the evidence store — is told went wrong."""
     tail = (
-        "No judge attempts remain, so this counts as a failure rather than a pass."
+        "No judge attempts remain, so the judge counts as unavailable: the work "
+        "was not scored, and nothing here is a finding about it."
         if exhausted
         else "Answer again with only the JSON verdict object described above."
     )
-    return f"The judge's response could not be read: {exc} {tail}"
+    return f"The judge's response could not be read: {exc}. {tail}"
 
 
 async def _complete(
