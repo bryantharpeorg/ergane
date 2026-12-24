@@ -574,19 +574,22 @@ def _normalize(text: str) -> str:
 
 
 def _spec_text_at(repo: Path, rev: str, spec_dir: str, *, missing_ok: bool) -> str | None:
-    """The spec file's text at `rev`, or None if missing and `missing_ok`."""
+    """The spec file's text at `rev`, or None if missing and `missing_ok`.
+
+    Whether a refused `git show` meant "no such file at this revision" is asked
+    of git's tree listing, never read out of the sentence it printed: that
+    wording is git's own and moves between releases (D-098). `ls-tree` exits 0
+    with nothing to say about an absent path, and refuses a revision it cannot
+    read, so an unreachable commit still raises rather than passing for a spec
+    with no baseline. It is asked only after a refusal, because the attestation
+    walk reads one revision per commit and the ordinary read is a hit.
+    """
     path = f"specs/{spec_dir}/spec.md"
     try:
         return _git(repo, "show", f"{rev}:{path}")
-    except WorktreeError as exc:
-        text = str(exc)
-        # Git phrases a missing path at a valid revision two ways:
-        #   - "does not exist in '<rev>'"
-        #   - "exists on disk, but not in '<rev>'"
-        # Both mean "the file is absent at this revision" (US1 FR-001).
-        if missing_ok and (
-            "does not exist" in text or "exists on disk, but not in" in text
+    except WorktreeError:
+        if missing_ok and not _git(
+            repo, "ls-tree", "--full-tree", "--name-only", "-z", rev, "--", path
         ):
-            return None
-        # If the commit itself is unreachable, re-raise with the original detail.
+            return None  # absent at this revision (US1 FR-001)
         raise

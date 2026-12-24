@@ -23,6 +23,7 @@ from typing import Callable
 
 import pytest
 
+from factory.workgraph import landed as landed_module
 from factory.workgraph.landed import (
     Fingerprint,
     LandedFact,
@@ -732,3 +733,58 @@ def test_fingerprint_missing_file_returns_no_baseline_sentinel(
     assert isinstance(fp, Fingerprint)
     assert fp.revision == missing
     assert fp.digest is None
+
+
+def test_fingerprint_absence_does_not_depend_on_gits_wording(
+    repo_builder: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """D-098: whether the spec exists at a revision is asked of git's object
+    database, never read out of the sentence a failed `git show` prints."""
+    repo = repo_builder({"spec.md": _spec(stories=["US1"])})
+    env = _git_env(Path(os.environ.get("HOME", "/tmp")))
+    shutil.rmtree(repo / "specs" / "016-delta-derivation")
+    _git(repo, "add", "-A", env=env)
+    missing = _commit(repo, "remove spec dir", env=env)
+
+    real_git = landed_module._git
+
+    def reworded(cwd: Path, *args: str, **kwargs: object) -> str:
+        try:
+            return real_git(cwd, *args, **kwargs)
+        except WorktreeError as exc:
+            raise WorktreeError("git said it some other way", stderr="reworded") from exc
+
+    monkeypatch.setattr(landed_module, "_git", reworded)
+
+    assert fingerprint(repo, missing, "016-delta-derivation", "US1").digest is None
+
+
+def test_fingerprint_at_an_unknown_revision_is_an_error_not_an_absence(
+    repo_builder: Callable[..., Path],
+) -> None:
+    """The control: an unreachable commit is not a spec that does not exist there."""
+    repo = repo_builder({"spec.md": _spec(stories=["US1"])})
+    with pytest.raises(WorktreeError):
+        fingerprint(repo, "0" * 40, "016-delta-derivation", "US1")
+
+
+def test_a_show_that_fails_on_a_present_spec_is_an_error_not_an_absence(
+    repo_builder: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The other control: the file is there and git still could not read it."""
+    repo = repo_builder({"spec.md": _spec(stories=["US1"])})
+    env = _git_env(Path(os.environ.get("HOME", "/tmp")))
+    head = _git(repo, "rev-parse", "HEAD", env=env).strip()
+    real_git = landed_module._git
+
+    def broken_show(cwd: Path, *args: str, **kwargs: object) -> str:
+        if args[0] == "show":
+            raise WorktreeError("the read failed")
+        return real_git(cwd, *args, **kwargs)
+
+    monkeypatch.setattr(landed_module, "_git", broken_show)
+
+    with pytest.raises(WorktreeError, match="the read failed"):
+        fingerprint(repo, head, "016-delta-derivation", "US1")

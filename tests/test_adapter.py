@@ -348,15 +348,17 @@ def git_commit_in_child_environment(
     cwd: Path,
     home: Path,
     env: dict[str, str],
+    *git_options: str,
 ) -> subprocess.CompletedProcess[str]:
     """Make a git commit inside `cwd` using only the constructed child environment.
 
     The environment is the adapter's `attempt_env` output plus `ATTEMPT_ARCHIVE`
     if present. This is *not* a test helper that smuggles `GIT_AUTHOR_*` in:
-    the assertion is that the home's `.gitconfig` provides identity.
+    the assertion is that the home's `.gitconfig` provides identity. `git_options`
+    go before the subcommand, for the one control that supplies an identity itself.
     """
     return subprocess.run(
-        ["git", "commit", "--quiet", "--allow-empty", "-m", "agent commit"],
+        ["git", *git_options, "commit", "--quiet", "--allow-empty", "-m", "agent commit"],
         cwd=str(cwd),
         env=env,
         capture_output=True,
@@ -1793,7 +1795,18 @@ async def test_a_git_commit_fails_without_the_factory_seeded_identity(
 
     commit_result = git_commit_in_child_environment(worktree, unseeded_home, env)
     assert commit_result.returncode != 0
-    assert "Author identity unknown" in commit_result.stderr
+
+    # The missing identity was the only thing wrong: hand git one on the command
+    # line, in the same worktree and environment, and the same commit goes through.
+    # Asked this way rather than by quoting git, whose wording is its own (D-098).
+    with_identity = git_commit_in_child_environment(
+        worktree,
+        unseeded_home,
+        env,
+        "-c", "user.name=Control",
+        "-c", "user.email=control@ergane.invalid",
+    )
+    assert with_identity.returncode == 0, with_identity.stderr
 
 
 async def test_the_archive_holds_both_artifacts_after_a_completed_attempt(
