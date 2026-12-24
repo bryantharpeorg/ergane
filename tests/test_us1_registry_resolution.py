@@ -109,10 +109,11 @@ def test_xdg_config_home_wins_when_env_override_missing(
 
 
 def test_package_data_resolves_when_no_override(
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv(ERGANE_PERSONAS_PATH_ENV, raising=False)
     monkeypatch.delenv(XDG_CONFIG_HOME_ENV, raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
 
     resolved = _resolve_default_registry_path()
 

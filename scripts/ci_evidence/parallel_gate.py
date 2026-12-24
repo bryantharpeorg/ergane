@@ -34,6 +34,13 @@ SCHEMA = "ergane.parallel-gate/1"
 #: has finished. Re-reading costs about 0.25 s on this repository, so the run
 #: stops within seconds of the edit instead of 20 minutes later.
 SOURCE_RECHECK_S = 10.0
+#: Open files each worker may hold. systemd's default soft limit is 1,024, which
+#: a factory worker's gates inherited, while a builder runs at 524,288: on
+#: 2026-10-14 a gate worker ran out after one Temporal test server failed to
+#: start, and 429 tests errored behind it, where the builder's own gate could
+#: not. The Operator chose this figure on 2026-10-15. `factory/worker.py` now
+#: raises its own limit too; this covers a gate that something else started.
+OPEN_FILES = 65536
 
 
 def changed_paths(before: dict, after: dict) -> list[str]:
@@ -257,6 +264,9 @@ def watch(root: Path, producer_fd: int) -> int:
     # Temporal's native Java test server reserves address space well beyond
     # resident usage. Bound virtual reservation separately from the RSS budget.
     resource.setrlimit(resource.RLIMIT_AS, (8 * 1024**3, 8 * 1024**3))
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if soft < min(hard, OPEN_FILES):
+        resource.setrlimit(resource.RLIMIT_NOFILE, (min(hard, OPEN_FILES), hard))
     started = time.monotonic()
     observed, remaining = {}, {}
     peak_rss, peak_processes = 0, 0
