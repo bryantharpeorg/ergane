@@ -1194,6 +1194,7 @@ def _gate_to_dict(gate: GateResult) -> dict[str, Any]:
         "output_truncated": gate.output_truncated,
         "concurrent_gates": gate.concurrent_gates,
         "worktree_writes": list(gate.worktree_writes),
+        "worktree_writes_total": gate.worktree_writes_total,
         "writes_declared": gate.writes_declared,
         "artifacts": [
             {
@@ -1235,6 +1236,7 @@ def _gate_from_dict(data: dict[str, Any]) -> GateResult:
         # from stored evidence, so a field that skipped this codec would be lost
         # the moment the row was re-read.
         worktree_writes=tuple(data.get("worktree_writes", ())),
+        worktree_writes_total=data.get("worktree_writes_total", 0),
         # Absent means nobody declared this gate a writer, which is the honest
         # reading of any row written before the `writes:` key existed — and of
         # every row a manifest that declares nothing will ever produce.
@@ -1267,12 +1269,14 @@ def _output_check_to_dict(check: OutputCheck) -> dict[str, Any]:
         "artifacts_present": check.artifacts_present,
         "passed": check.passed,
         "hygiene_violations": [
-            {"path": violation.path, "rule": violation.rule}
+            {"path": violation.path, "rule": violation.rule, "paths": violation.paths}
             for violation in check.hygiene_violations
         ],
         "size_refusal": _size_refusal_to_dict(check.size_refusal),
         "size_warning": _size_warning_to_dict(check.size_warning),
         "abridgement": _abridgement_to_dict(check.abridgement),
+        "undeclared_paths": check.undeclared_paths,
+        "undeclared_total": check.undeclared_total,
     }
 
 
@@ -1311,6 +1315,7 @@ def _size_refusal_to_dict(refusal: DiffSizeRefusal | None) -> dict[str, Any] | N
     return {
         "total_bytes": refusal.total_bytes,
         "limit_bytes": refusal.limit_bytes,
+        "base_sha": refusal.base_sha,
         "largest_files": [
             {"path": named.path, "size_bytes": named.size_bytes}
             for named in refusal.largest_files
@@ -1334,6 +1339,9 @@ def _size_refusal_from_dict(data: dict[str, Any] | None) -> DiffSizeRefusal | No
             DiffFileSize(path=item["path"], size_bytes=item["size_bytes"])
             for item in data.get("largest_files", ())
         ],
+        # Absent on a row written before the base was recorded, and None there
+        # means nobody knows it, never that it was some usual one.
+        base_sha=data.get("base_sha"),
     )
 
 
@@ -1384,7 +1392,9 @@ def _output_check_from_dict(data: dict[str, Any]) -> OutputCheck:
         # nothing was refused, which is the only honest reading of a row from a
         # run where nothing could be.
         hygiene_violations=[
-            HygieneViolation(path=item["path"], rule=item["rule"])
+            HygieneViolation(
+                path=item["path"], rule=item["rule"], paths=item.get("paths", 1)
+            )
             for item in data.get("hygiene_violations", ())
         ],
         # Likewise for 045 FR-003: an absent key is a row from a run where no
@@ -1395,6 +1405,9 @@ def _output_check_from_dict(data: dict[str, Any]) -> OutputCheck:
         # shown", which every row written before that story means and no row
         # written since can mean.
         abridgement=_abridgement_from_dict(data.get("abridgement")),
+        # Absent on an older row, where nobody compared the diff with a record.
+        undeclared_paths=data.get("undeclared_paths"),
+        undeclared_total=data.get("undeclared_total", 0),
     )
 
 

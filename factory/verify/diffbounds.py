@@ -161,7 +161,7 @@ def abridgement(diff_text: str, *, limit: int = DIFF_INPUT_LIMIT) -> DiffAbridge
 
 
 def size_refusal(
-    diff_text: str, *, limit: int = DIFF_REFUSAL_THRESHOLD
+    diff_text: str, *, limit: int = DIFF_REFUSAL_THRESHOLD, base_sha: str | None = None,
 ) -> DiffSizeRefusal | None:
     """What `diff_text` would cost the judge, iff that is more than may be spent.
 
@@ -185,6 +185,9 @@ def size_refusal(
     The per-file sizes come out of the same sections, which is what lets the
     refusal name what spent the budget rather than only the total: "your diff is
     2.1 MB" starts a hunt that "`.ergane/homes/chat.json` is 1.4 MB" ends.
+
+    `base_sha` is the commit `diff_text` was read against. Text cannot say, so
+    only a caller that knows passes it.
     """
     total, sections = assembled(diff_text)
     if total <= limit:
@@ -194,6 +197,7 @@ def size_refusal(
         total_bytes=total,
         limit_bytes=limit,
         largest_files=largest_files(sections),
+        base_sha=base_sha,
     )
 
 

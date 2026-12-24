@@ -6,6 +6,7 @@ import subprocess
 
 import pytest
 
+from factory.git_safety import NESTED_UNREAD
 from factory.verify import diffcheck
 from factory.verify.factory_yaml import load_factory_config
 
@@ -240,8 +241,8 @@ def test_an_unreadable_bounds_diff_is_infrastructure_not_a_violation(
     repo.write(BOUNDS, "observe: false\n")
     base_ref = base if declared_base else None
     expected = (
-        "diff", "--no-renames", "--name-only", "-z", base_ref or "HEAD",
-        "--", BOUNDS,
+        "diff", "--no-renames", NESTED_UNREAD, "--name-only", "-z", base_ref or "HEAD",
+        "--",
     )
     original_git = diffcheck._git
     original_rule = diffcheck.operator_bounds_violations

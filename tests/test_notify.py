@@ -72,10 +72,12 @@ from factory.notify.messages import (
 )
 from factory.notify.service import SIGNAL_NAME, BridgeOutcome, CallbackBridge
 from factory.verify.models import (
+    DiffSizeRefusal,
     EscalationChoice,
     EscalationRecord,
     GateResult,
     GateStatus,
+    HygieneViolation,
     JudgeOutcome,
     JudgeScenarioFinding,
     JudgeVerdict,
@@ -500,6 +502,61 @@ def test_the_history_names_an_empty_diff_for_what_it_is() -> None:
 
     assert "diff" in summary
     assert "worktree" in summary
+
+
+def failed_output_check(**fields: object) -> OutputCheck:
+    return OutputCheck(
+        write_scope="worktree", has_diff=True, expected_artifacts=[],
+        artifacts_present=None, passed=False, **fields,
+    )
+
+
+@pytest.mark.parametrize(
+    ("base_sha", "named"), [("c0ffee" * 6 + "c0ff", "c0ffeec0ffee"), (None, "a base nobody recorded")],
+)
+def test_the_history_says_how_big_a_refused_diff_was_and_what_it_was_measured_from(
+    base_sha: str | None, named: str,
+) -> None:
+    """A bare "FAILED" tells an operator neither, and they decide what happens next."""
+    refusal = DiffSizeRefusal(
+        total_bytes=226_778, limit_bytes=98_304, largest_files=[], base_sha=base_sha,
+    )
+
+    summary = render_history([make_result(output_check=failed_output_check(size_refusal=refusal))])
+
+    [line] = [line for line in summary.splitlines() if "output check" in line]
+    assert "226778" in line and "98304" in line
+    assert f"measured from {named}" in line
+
+
+def test_the_history_names_the_first_refused_paths_and_counts_the_rest() -> None:
+    violations = [HygieneViolation(f"build/{index}.o", "runtime root") for index in range(5)]
+
+    summary = render_history(
+        [make_result(output_check=failed_output_check(hygiene_violations=violations))]
+    )
+
+    [line] = [line for line in summary.splitlines() if "output check" in line]
+    assert "carries 5 path(s) it may not" in line
+    assert "build/0.o" in line and "build/2.o" in line and "build/3.o" not in line
+    assert "+2 more" in line
+
+
+def test_the_history_says_which_rule_refused_a_path_and_clips_a_long_one() -> None:
+    """The path alone cannot tell a conflict marker from an ignored file."""
+    long_rule = "gate manifest: " + "a" * 1_000 + " the end"
+    lines = []
+    for rule in (".gitignore:3:*.log", long_rule):
+        violations = [HygieneViolation("docs/n.md", rule), HygieneViolation("b.md", "another rule")]
+        summary = render_history(
+            [make_result(output_check=failed_output_check(hygiene_violations=violations))]
+        )
+        lines += [line for line in summary.splitlines() if "output check" in line]
+
+    assert "docs/n.md (.gitignore:3:*.log), b.md (another rule)" in lines[0]
+    assert "docs/n.md (gate manifest: aaa" in lines[1]
+    assert "the end" not in lines[1] and "b.md (another rule)" in lines[1]
+    assert len(lines[1]) < 300
 
 
 def test_oversized_evidence_keeps_its_tail_and_says_what_it_dropped() -> None:

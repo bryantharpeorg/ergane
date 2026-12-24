@@ -168,6 +168,10 @@ refused it, and the judge's feedback, latest first; then the transcript
 directory, the merge queue's outcomes and the terminal reason. Without a node id
 it answers for every node of the epic.
 
+An attempt that changed files outside the `writes` its story's Refinement Record
+declares also gets a line naming them. That is advice, and it fails nothing; the
+pull request of a story that passed lists the same files.
+
 It does not wait for the node to end. A node on its second attempt prints
 `now: RUNNING attempt 2` and then what failed the first. Attempt numbers restart
 with each dispatch, so rows an earlier one left are headed `earlier dispatch`:

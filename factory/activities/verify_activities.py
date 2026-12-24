@@ -76,7 +76,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from factory.verify import diffcheck, gates, judge, store
-from factory.attestation.models import AttemptGitEvidence, JudgeEvaluationRecord
+from factory.attestation.models import AttemptGitEvidence, GitFileChange, JudgeEvaluationRecord
 from factory.attestation.journal import (
     journal_path as default_journal_path,
     record_attempt_evidence,
@@ -103,6 +103,7 @@ from factory.supervision.readiness_receipt import (
     normalized_receipt,
     unavailable,
 )
+from factory.verify.evidence_bounds import first_named
 from factory.verify.factory_yaml import resolve_manifest_path
 from factory.verify.gates import publish_artifact_capture
 from factory.verify.git_evidence import capture_attempt_evidence as capture_git_evidence
@@ -488,6 +489,9 @@ class CheckOutputInput:
     dispatched_spec_dir: str | None = None
     #: 272 / D-086: contract paths this node builds against unchanged.
     frozen_files: dict[str, str] = field(default_factory=dict)
+    #: The story being built, whose declared writes the diff is compared with.
+    #: Empty on a payload from before the field, and then nothing is compared.
+    story_key: str = ""
 
 
 @activity.defn
@@ -516,6 +520,7 @@ async def check_output(request: CheckOutputInput) -> OutputCheck:
             diff_size_limit=request.diff_size_limit,
             dispatched_spec_dir=request.dispatched_spec_dir,
             frozen_files=request.frozen_files,
+            story_key=request.story_key,
         )
     except diffcheck.WorktreeMissingError as exc:
         # The path travels with the error: by the time an operator reads this
@@ -566,7 +571,7 @@ def _complete_output_check(request: CheckOutputInput) -> OutputCheck:
     result = diffcheck.check_output(request.worktree_path, request.write_scope,
         request.expected_artifacts, request.base_ref, diff_size_limit=grant.output_bytes,
         strict=True, dispatched_spec_dir=request.dispatched_spec_dir,
-        frozen_files=request.frozen_files)
+        frozen_files=request.frozen_files, story_key=request.story_key)
     evidence = CompleteInputEvidence(request.complete_input.digest, binding, revision,
         candidate['candidate_sha256'], total, total + gate_bytes, gate_bytes, full_bytes,
         grant.provider_receipt, _review_digest(asdict(criteria)),
@@ -1282,8 +1287,13 @@ class CaptureAttemptEvidenceInput:
 async def capture_attempt_evidence(
     request: CaptureAttemptEvidenceInput,
 ) -> AttemptGitEvidence:
-    """Read exact Git evidence while the worktree still exists."""
-    return capture_git_evidence(
+    """Read exact Git evidence while the worktree still exists.
+
+    The journal row holds every changed file. What comes back names only the first
+    of them (`evidence_bounds`), because the caller uses the revisions and a list
+    of thousands is a result Temporal refuses.
+    """
+    evidence = capture_git_evidence(
         request.worktree_path,
         base_ref=request.base_ref,
         attempted_ref=request.attempted_ref,
@@ -1296,6 +1306,15 @@ async def capture_attempt_evidence(
         dispatch=request.dispatch,
         journal_path=default_journal_path(),
     )
+    return replace(
+        evidence,
+        attempted_files=_first_changes(evidence.attempted_files),
+        verified_files=_first_changes(evidence.verified_files),
+    )
+
+
+def _first_changes(files: tuple[GitFileChange, ...]) -> tuple[GitFileChange, ...]:
+    return tuple(first_named(files, lambda change: f"{change.path}{change.old_path or ''}"))
 
 
 @activity.defn

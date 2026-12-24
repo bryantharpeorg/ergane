@@ -133,6 +133,14 @@ as it is: changing it reopens the story under `--delta`.
 Do not add an edge for caution. Two stories that only share a file stay
 parallel; order them only when one consumes what the other lands.
 
+No task tells a builder to change another spec's `spec.md`, `plan.md` or
+`tasks.md`. The output check refuses that diff (D-131 in Ergane's decision log).
+Name the edit in the review instead: the operator makes it in a pull request of
+its own.
+
+A story that changes the target's gate manifest (`ergane.yaml`) lists it in its
+`writes`. The output check refuses the edit otherwise, whatever the prose says.
+
 For append-only decision logs, name one integration writer, preserve landed entries byte-for-byte, and compare candidate
 epics in the release DAG: an intra-epic graph says nothing about another epic's
 writers. Cross-spec concurrency is advisory only.

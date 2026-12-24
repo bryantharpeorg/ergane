@@ -46,6 +46,7 @@ fake agrees with itself.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from pathlib import Path
 from typing import Callable
@@ -53,6 +54,7 @@ from typing import Callable
 import pytest
 
 from factory.config import WriteScope
+from factory.verify import diffcheck
 from factory.verify.diffbounds import DIFF_INPUT_LIMIT, size_refusal
 from factory.verify.diffcheck import (
     HygieneViolation,
@@ -61,6 +63,7 @@ from factory.verify.diffcheck import (
     hygiene_violations,
     runtime_root_prefixes,
 )
+from factory.verify.factory_yaml import LEGACY_MANIFEST_NAME, MANIFEST_NAME
 from factory.verify.models import (
     CriteriaSet,
     DiffAbridgement,
@@ -434,6 +437,438 @@ def test_only_the_dispatched_specs_three_documents_are_refused(
     assert result.hygiene_violations == [HygieneViolation(path=plan, rule=rule)]
 
 
+MINE = "specs/001-mine"
+OTHER = "specs/002-other"
+
+
+@pytest.fixture
+def two_specs(node_worktree: Callable[..., Path]) -> tuple[Path, str]:
+    """A node worktree whose base holds its own spec and somebody else's."""
+    worktree = node_worktree()
+    for directory in (MINE, OTHER):
+        for name in ("spec.md", "plan.md", "tasks.md", "evidence/us1.txt"):
+            write(worktree, f"{directory}/{name}", f"{directory} {name}\n")
+    commit(worktree, "two specs before the node starts")
+    base = base_of(worktree)
+    write(worktree, TRACKED_FILE, "def add(a, b):\n    return a + b + 0\n")
+    return worktree, base
+
+
+@pytest.mark.parametrize("committed", [False, True])
+@pytest.mark.parametrize("change", ["edit", "delete", "rename"])
+def test_another_specs_criteria_are_refused_too(
+    two_specs: tuple[Path, str], change: str, committed: bool,
+) -> None:
+    """The residue 137 left open: a story could edit the bar another story is held to."""
+    worktree, base = two_specs
+    path = f"{OTHER}/tasks.md"
+    if change == "edit":
+        write(worktree, path, "- [x] nothing left to do\n")
+    elif change == "delete":
+        (worktree / path).unlink()
+    else:
+        git(worktree, "mv", path, f"{OTHER}/notes.md")
+    if committed:
+        commit(worktree, "a story tidies another story's spec")
+
+    result = check_output(
+        worktree, WriteScope.WORKTREE, base_ref=base, dispatched_spec_dir=MINE,
+    )
+
+    assert result.passed is False
+    [violation] = result.hygiene_violations
+    assert violation.path == path
+    assert violation.rule.startswith("another spec's criteria: ")
+    assert "## OPERATOR QUESTION" in violation.rule
+
+
+@pytest.mark.parametrize("committed", [False, True])
+def test_a_story_may_still_write_a_new_spec_and_another_specs_evidence(
+    two_specs: tuple[Path, str], committed: bool,
+) -> None:
+    worktree, base = two_specs
+    write(worktree, "specs/003-new/spec.md")
+    write(worktree, f"{OTHER}/evidence/us1.txt", "a corrected transcript\n")
+    write(worktree, "docs/plan.md")
+    if committed:
+        commit(worktree, "a story that authors a spec")
+
+    result = check_output(
+        worktree, WriteScope.WORKTREE, base_ref=base, dispatched_spec_dir=MINE,
+    )
+
+    assert (result.passed, result.hygiene_violations) == (True, [])
+
+
+def test_another_specs_criteria_need_a_declared_spec_directory(
+    two_specs: tuple[Path, str],
+) -> None:
+    """With none declared, nothing says where this repository keeps its specs."""
+    worktree, base = two_specs
+    write(worktree, f"{OTHER}/spec.md", "an easier bar\n")
+
+    result = check_output(worktree, WriteScope.WORKTREE, base_ref=base)
+
+    assert (result.passed, result.hygiene_violations) == (True, [])
+
+
+def test_specs_git_cannot_compare_are_an_error_not_a_pass(
+    two_specs: tuple[Path, str], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worktree, base = two_specs
+    original = diffcheck._git
+
+    def unreadable(path: Path, *args: str, **kwargs: object) -> str | None:
+        return None if "specs/" in args else original(path, *args, **kwargs)
+
+    monkeypatch.setattr(diffcheck, "_git", unreadable)
+
+    with pytest.raises(WorktreeMissingError, match=str(worktree)):
+        check_output(
+            worktree, WriteScope.WORKTREE, base_ref=base, dispatched_spec_dir=MINE,
+        )
+
+
+@pytest.mark.parametrize("committed", [False, True])
+def test_a_folder_replaced_by_a_link_can_still_be_checked(
+    two_specs: tuple[Path, str], committed: bool,
+) -> None:
+    """Git answers no ignore question about a path that is now behind a link."""
+    worktree, _ = two_specs
+    write(worktree, "old/page.md", "removed\n")
+    commit(worktree, "a target with a folder the story replaces")
+    base = base_of(worktree)
+    (worktree / "old/page.md").unlink()
+    (worktree / "old").rmdir()
+    write(worktree, "new/other.txt", "entirely other text\n" * 9)
+    write(worktree, GATE_ORDER_LOG, "noise\n")
+    (worktree / "old").symlink_to("new")
+    if committed:
+        commit(worktree, "a story replaces a folder by a link", force=True)
+
+    result = check_output(worktree, WriteScope.WORKTREE, base_ref=base)
+
+    assert result.has_diff
+    # The other paths are still asked about.
+    assert paths_of(result.hygiene_violations) == ({GATE_ORDER_LOG} if committed else set())
+
+
+def test_a_folder_replaced_by_a_link_to_itself_can_still_be_checked(
+    two_specs: tuple[Path, str],
+) -> None:
+    worktree, _ = two_specs
+    write(worktree, "old/page.md", "removed\n")
+    commit(worktree, "a target with a folder the story replaces")
+    base = base_of(worktree)
+    (worktree / "old/page.md").unlink()
+    (worktree / "old").rmdir()
+    (worktree / "old").symlink_to("old")
+
+    assert check_output(worktree, WriteScope.WORKTREE, base_ref=base).passed
+
+
+MANIFEST_RULE = "gate manifest: "
+
+
+@pytest.mark.parametrize("committed", [False, True])
+@pytest.mark.parametrize("change", ["edit", "delete", "rename"])
+def test_a_gate_manifest_the_spec_does_not_name_is_refused(
+    two_specs: tuple[Path, str], change: str, committed: bool,
+) -> None:
+    """The gates run from the node's own copy, so a node could edit what grades it."""
+    worktree, base = two_specs
+    if change == "edit":
+        with (worktree / MANIFEST_NAME).open("a", encoding="utf-8") as manifest:
+            manifest.write("# every gate is fine now\n")
+    elif change == "delete":
+        (worktree / MANIFEST_NAME).unlink()
+    else:
+        git(worktree, "mv", MANIFEST_NAME, "docs-manifest.yaml")
+    if committed:
+        commit(worktree, "a story changes its own gates")
+
+    result = check_output(
+        worktree, WriteScope.WORKTREE, base_ref=base, dispatched_spec_dir=MINE,
+    )
+
+    assert result.passed is False
+    [violation] = result.hygiene_violations
+    assert violation.path == MANIFEST_NAME
+    assert violation.rule.startswith(MANIFEST_RULE)
+    assert "## OPERATOR QUESTION" in violation.rule
+
+
+def test_a_legacy_gate_manifest_is_protected_too(two_specs: tuple[Path, str]) -> None:
+    worktree, base = two_specs
+    write(worktree, LEGACY_MANIFEST_NAME, "version: 1\n")
+
+    result = check_output(
+        worktree, WriteScope.WORKTREE, base_ref=base, dispatched_spec_dir=MINE,
+    )
+
+    assert paths_of(result.hygiene_violations) == {LEGACY_MANIFEST_NAME}
+
+
+@pytest.mark.parametrize("document", ["spec.md", "plan.md", "tasks.md"])
+def test_a_story_may_change_the_manifest_its_spec_names(
+    two_specs: tuple[Path, str], document: str,
+) -> None:
+    """D-042 lets a story change its manifest; the spec is where that is declared."""
+    worktree, _ = two_specs
+    write(worktree, f"{MINE}/{document}", f"T004 Declare the new gate in `{MANIFEST_NAME}`.\n")
+    commit(worktree, "the operator declares the edit before dispatch")
+    base = base_of(worktree)
+    with (worktree / MANIFEST_NAME).open("a", encoding="utf-8") as manifest:
+        manifest.write("# a comment the spec asked for\n")
+
+    result = check_output(
+        worktree, WriteScope.WORKTREE, base_ref=base, dispatched_spec_dir=MINE,
+    )
+
+    assert (result.passed, result.hygiene_violations) == (True, [])
+
+
+RECORD = """\
+# Plan
+
+No existing test, golden, `CODEOWNERS` or `ergane.yaml` is edited by US2.
+
+## Refinement Record
+
+```yaml
+stories:
+  US1:
+    writes: [ergane.yaml]
+  US2:
+    writes: [src/calc.py]
+```
+"""
+
+
+@pytest.mark.parametrize("story_key", ["US1", "US2"])
+def test_a_stated_record_decides_and_prose_about_the_manifest_does_not(
+    two_specs: tuple[Path, str], story_key: str,
+) -> None:
+    """Specs name the manifest to forbid the edit, or to quote a gate from it."""
+    worktree, _ = two_specs
+    write(worktree, f"{MINE}/plan.md", RECORD)
+    commit(worktree, "the operator lands a plan with a record")
+    base = base_of(worktree)
+    with (worktree / MANIFEST_NAME).open("a", encoding="utf-8") as manifest:
+        manifest.write("# every gate is fine now\n")
+
+    result = check_output(
+        worktree, WriteScope.WORKTREE, base_ref=base, dispatched_spec_dir=MINE,
+        story_key=story_key,
+    )
+
+    if story_key == "US1":
+        assert (result.passed, result.hygiene_violations) == (True, [])
+        return
+    assert result.passed is False
+    [violation] = result.hygiene_violations
+    assert violation.path == MANIFEST_NAME
+    assert "`writes`" in violation.rule
+
+
+@pytest.mark.parametrize("mark", ["--assume-unchanged", "--skip-worktree"])
+def test_a_manifest_edit_git_was_told_to_overlook_is_refused(
+    two_specs: tuple[Path, str], mark: str,
+) -> None:
+    """The gates read the disk, and a node writes the index git answers from."""
+    worktree, base = two_specs
+    git(worktree, "update-index", mark, MANIFEST_NAME)
+    write(worktree, MANIFEST_NAME, 'version: 1\ngates:\n  test: "true"\n')
+    assert MANIFEST_NAME not in git(worktree, "status", "--porcelain")
+
+    result = check_output(
+        worktree, WriteScope.WORKTREE, base_ref=base, dispatched_spec_dir=MINE,
+    )
+
+    assert result.passed is False
+    assert paths_of(result.hygiene_violations) == {MANIFEST_NAME}
+
+
+@pytest.mark.parametrize("planted", ["file", "link"])
+def test_an_ignored_manifest_beside_the_legacy_one_is_refused(
+    two_specs: tuple[Path, str], planted: str,
+) -> None:
+    """The new name wins over the old one, and an ignored file is in no diff."""
+    worktree, _ = two_specs
+    git(worktree, "mv", MANIFEST_NAME, LEGACY_MANIFEST_NAME)
+    commit(worktree, "a target that still has the old name")
+    base = base_of(worktree)
+    write(worktree, "docs/gates.yaml", "version: 1\n")
+    with (worktree / ".gitignore").open("a", encoding="utf-8") as ignored:
+        ignored.write(f"/{MANIFEST_NAME}\n")
+    if planted == "file":
+        write(worktree, MANIFEST_NAME, "version: 1\n")
+    else:
+        (worktree / MANIFEST_NAME).symlink_to("docs/gates.yaml")
+    assert MANIFEST_NAME not in git(worktree, "status", "--porcelain", "-uall")
+
+    result = check_output(
+        worktree, WriteScope.WORKTREE, base_ref=base, dispatched_spec_dir=MINE,
+    )
+
+    assert paths_of(result.hygiene_violations) == {MANIFEST_NAME}
+
+
+def test_a_manifest_checked_out_with_other_line_endings_is_not_an_edit(
+    two_specs: tuple[Path, str],
+) -> None:
+    worktree, _ = two_specs
+    write(worktree, ".gitattributes", "*.yaml text eol=crlf\n")
+    commit(worktree, "a target that checks its YAML out with CRLF")
+    base = base_of(worktree)
+    manifest = worktree / MANIFEST_NAME
+    manifest.unlink()
+    git(worktree, "checkout", "--", MANIFEST_NAME)
+    assert b"\r\n" in manifest.read_bytes()
+    write(worktree, "src/more.py", "MORE = 1\n")
+
+    result = check_output(
+        worktree, WriteScope.WORKTREE, base_ref=base, dispatched_spec_dir=MINE,
+    )
+
+    assert (result.passed, result.hygiene_violations) == (True, [])
+
+
+def test_a_target_whose_manifest_is_a_link_is_not_refused_for_it(
+    two_specs: tuple[Path, str],
+) -> None:
+    worktree, _ = two_specs
+    git(worktree, "mv", MANIFEST_NAME, "docs-manifest.yaml")
+    (worktree / MANIFEST_NAME).symlink_to("docs-manifest.yaml")
+    commit(worktree, "a target that keeps its manifest elsewhere")
+    base = base_of(worktree)
+    write(worktree, "src/more.py", "MORE = 1\n")
+
+    result = check_output(
+        worktree, WriteScope.WORKTREE, base_ref=base, dispatched_spec_dir=MINE,
+    )
+
+    assert (result.passed, result.hygiene_violations) == (True, [])
+
+
+def link_manifest(worktree: Path, target: str, *via: str) -> str:
+    """Move the manifest to `target`, linked from its root name through `via`; the new base."""
+    (worktree / target).parent.mkdir(parents=True, exist_ok=True)
+    (worktree / MANIFEST_NAME).rename(worktree / target)
+    names = [MANIFEST_NAME, *via, target]
+    for link, behind in zip(names, names[1:]):
+        (worktree / link).symlink_to(os.path.relpath(behind, Path(link).parent))
+    commit(worktree, "a target that keeps its manifest elsewhere")
+    return base_of(worktree)
+
+
+@pytest.mark.parametrize("hidden", [False, True], ids=["seen-by-git", "hidden-from-git"])
+@pytest.mark.parametrize(
+    "via", [(), (LEGACY_MANIFEST_NAME,), ("conf/current.yaml",)], ids=["", "legacy-name", "folder"],
+)
+def test_an_edit_behind_a_linked_manifest_is_refused(
+    two_specs: tuple[Path, str], via: tuple[str, ...], hidden: bool,
+) -> None:
+    """The gates read through the link, so the file behind it is the manifest."""
+    worktree, _ = two_specs
+    base = link_manifest(worktree, "conf/gates.yaml", *via)
+    if hidden:
+        git(worktree, "update-index", "--assume-unchanged", "conf/gates.yaml")
+    write(worktree, "conf/gates.yaml", 'version: 1\ngates:\n  test: "true"\n')
+    write(worktree, "src/more.py", "MORE = 1\n")
+
+    result = check_output(
+        worktree, WriteScope.WORKTREE, base_ref=base, dispatched_spec_dir=MINE,
+    )
+
+    assert result.passed is False
+    [violation] = result.hygiene_violations
+    assert violation.path == "conf/gates.yaml"
+    assert violation.rule.startswith(MANIFEST_RULE) and MANIFEST_NAME in violation.rule
+
+
+@pytest.mark.parametrize("declared", [MANIFEST_NAME, "conf/gates.yaml"])
+def test_a_story_that_declares_a_linked_manifest_may_edit_the_file_behind_it(
+    two_specs: tuple[Path, str], declared: str,
+) -> None:
+    worktree, _ = two_specs
+    write(worktree, f"{MINE}/plan.md", RECORD.replace(f"[{MANIFEST_NAME}]", f"[{declared}]"))
+    base = link_manifest(worktree, "conf/gates.yaml")
+    write(worktree, "conf/gates.yaml", "version: 1\n")
+
+    result = check_output(
+        worktree, WriteScope.WORKTREE, base_ref=base, dispatched_spec_dir=MINE, story_key="US1",
+    )
+
+    assert (result.passed, result.hygiene_violations) == (True, [])
+
+
+@pytest.mark.parametrize("target", ["/nowhere/gates.yaml", "../gates.yaml", "..", ".", "gone.yaml",
+                                    "src", "linked/gates.yaml", MANIFEST_NAME])
+def test_a_manifest_link_that_leads_to_no_file_of_its_own_stops_nothing(
+    two_specs: tuple[Path, str], target: str,
+) -> None:
+    worktree, _ = two_specs
+    write(worktree, "conf/gates.yaml", "version: 1\n")
+    (worktree / "linked").symlink_to("conf")
+    (worktree / MANIFEST_NAME).unlink()
+    (worktree / MANIFEST_NAME).symlink_to(target)
+    commit(worktree, "a target whose manifest this check cannot follow")
+    base = base_of(worktree)
+    write(worktree, "src/more.py", "MORE = 1\n")
+
+    result = check_output(
+        worktree, WriteScope.WORKTREE, base_ref=base, dispatched_spec_dir=MINE,
+    )
+
+    assert (result.passed, result.hygiene_violations) == (True, [])
+
+
+def test_a_manifest_git_cannot_read_is_an_error_not_a_refusal(
+    two_specs: tuple[Path, str], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worktree, base = two_specs
+    original = diffcheck._git
+
+    def unreadable(path: Path, *args: str, **kwargs: object) -> str | None:
+        return None if args[-1].endswith(f":{MANIFEST_NAME}") else original(path, *args, **kwargs)
+
+    monkeypatch.setattr(diffcheck, "_git", unreadable)
+
+    with pytest.raises(WorktreeMissingError, match=str(worktree)):
+        check_output(
+            worktree, WriteScope.WORKTREE, base_ref=base, dispatched_spec_dir=MINE,
+        )
+
+
+def test_a_node_cannot_name_the_manifest_in_its_own_copy_of_the_spec(
+    two_specs: tuple[Path, str],
+) -> None:
+    """The spec that counts is the one at the base. Git can be told to overlook an edit."""
+    worktree, base = two_specs
+    git(worktree, "update-index", "--assume-unchanged", f"{MINE}/tasks.md")
+    write(worktree, f"{MINE}/tasks.md", f"T004 Change `{MANIFEST_NAME}`.\n")
+    (worktree / MANIFEST_NAME).unlink()
+
+    result = check_output(
+        worktree, WriteScope.WORKTREE, base_ref=base, dispatched_spec_dir=MINE,
+    )
+
+    assert MANIFEST_NAME in paths_of(result.hygiene_violations)
+
+
+def test_a_manifest_edit_without_a_declared_spec_directory_passes_as_before(
+    two_specs: tuple[Path, str],
+) -> None:
+    worktree, base = two_specs
+    with (worktree / MANIFEST_NAME).open("a", encoding="utf-8") as manifest:
+        manifest.write("# a comment\n")
+
+    result = check_output(worktree, WriteScope.WORKTREE, base_ref=base)
+
+    assert (result.passed, result.hygiene_violations) == (True, [])
+
+
 def test_an_own_spec_diff_without_a_declaration_produces_todays_record_exactly(
     node_worktree: Callable[..., Path],
 ) -> None:
@@ -456,6 +891,94 @@ def test_an_own_spec_diff_without_a_declaration_produces_todays_record_exactly(
             total_bytes=whole.total_bytes, limit_bytes=DIFF_INPUT_LIMIT,
         ),
     )
+
+
+# --- a merge conflict nobody resolved ----------------------------------------
+
+#: Built from pieces, so that no line of this file starts with a marker itself.
+CONFLICT = "\n".join(
+    [
+        "# Notes",
+        "",
+        "<" * 7 + " HEAD",
+        "the node's paragraph",
+        "=" * 7,
+        "the landing branch's paragraph",
+        ">" * 7 + " origin/main",
+        "",
+    ]
+)
+
+
+@pytest.mark.parametrize("committed", [False, True])
+def test_an_unresolved_conflict_is_refused_naming_the_file_and_line(
+    node_worktree: Callable[..., Path], committed: bool,
+) -> None:
+    """No gate reads a prose file, and to the forge a committed marker is just content."""
+    worktree = node_worktree()
+    base = base_of(worktree)
+    write(worktree, TRACKED_FILE, "def add(a, b):\n    return a + b\n")
+    write(worktree, "docs/two words.md", CONFLICT)
+    if committed:
+        commit(worktree, "a merge resolved badly")
+
+    result = check_output(worktree, WriteScope.WORKTREE, base_ref=base)
+
+    assert result.passed is False
+    [violation] = result.hygiene_violations
+    assert violation.path == "docs/two words.md"
+    assert violation.rule.startswith("conflict marker: line 3 ")
+    assert "keep the file" in violation.rule
+
+
+def test_an_opening_marker_left_behind_alone_is_refused(
+    node_worktree: Callable[..., Path],
+) -> None:
+    """A resolution done by hand can remove the rest of the block and miss this line."""
+    worktree = node_worktree()
+    base = base_of(worktree)
+    write(worktree, "docs/notes.md", f"# Notes\n{'<' * 7} HEAD\nthe node's paragraph\n")
+
+    [violation] = check_output(worktree, WriteScope.WORKTREE, base_ref=base).hygiene_violations
+
+    assert violation.path == "docs/notes.md"
+    assert violation.rule.startswith("conflict marker: line 2 ")
+
+
+@pytest.mark.parametrize(
+    ("path", "text"),
+    [
+        ("docs/heading.md", "Conclusions\n=======\n\nNothing else.\n"),
+        ("src/find.py", f'def dirty(text):\n    return "{"<" * 7} HEAD" in text\n'),
+        ("docs/quoted.md", "".join(f"    {line}\n" for line in CONFLICT.splitlines())),
+        ("docs/mail.md", f"{'>' * 7} what the first of eight people wrote\n"),
+    ],
+    ids=["markdown-underline", "quoted-in-code", "indented", "quoted-mail"],
+)
+def test_text_that_only_resembles_a_conflict_passes(
+    node_worktree: Callable[..., Path], path: str, text: str,
+) -> None:
+    worktree = node_worktree()
+    base = base_of(worktree)
+    write(worktree, path, text)
+
+    result = check_output(worktree, WriteScope.WORKTREE, base_ref=base)
+
+    assert (result.passed, result.hygiene_violations) == (True, [])
+
+
+def test_a_conflict_the_node_did_not_add_is_not_the_nodes_to_answer_for(
+    node_worktree: Callable[..., Path],
+) -> None:
+    worktree = node_worktree()
+    write(worktree, "docs/notes.md", CONFLICT)
+    commit(worktree, "the block was there before the node began")
+    base = base_of(worktree)
+    write(worktree, "docs/notes.md", CONFLICT + "One more line.\n")
+
+    result = check_output(worktree, WriteScope.WORKTREE, base_ref=base)
+
+    assert (result.passed, result.hygiene_violations) == (True, [])
 
 
 # --- US1-S3: parity, which means byte parity --------------------------------

@@ -569,7 +569,9 @@ class GateResult:
     the way `concurrent_gates` is. Tracked content and unignored new paths only
     — the same set `worktree.diff` puts in front of the judge — because a gate
     that wrote an ignored path cannot have moved what the judge scores. A tuple
-    rather than a list because this dataclass is frozen.
+    rather than a list because this dataclass is frozen. It names the first paths
+    only (`evidence_bounds`), and `worktree_writes_total` is how many there were;
+    `writes_counted` reads both, because rows written before the total have zero.
 
     `writes_declared` says the target repo's manifest named this gate in its
     `writes:` block (084 FR-010), and it is on the result rather than only in
@@ -592,6 +594,12 @@ class GateResult:
     worktree_writes: tuple[str, ...] = ()
     writes_declared: bool = False
     artifacts: tuple[GateArtifact, ...] = ()
+    worktree_writes_total: int = 0
+
+    @property
+    def writes_counted(self) -> int:
+        """How many paths this gate wrote, named here or not."""
+        return max(self.worktree_writes_total, len(self.worktree_writes))
 
 
 # Diff/artifact entities -----------------------------------------------------
@@ -599,20 +607,38 @@ class GateResult:
 
 @dataclass(frozen=True)
 class HygieneViolation:
-    """One changed path a diff may not carry, and the rule that refused it.
+    """One changed path a diff may not carry as it is, and the rule that refused it.
 
     `rule` is quotable evidence rather than a category, because the next attempt
     is shown it verbatim and "which rule refused this?" is the question it has to
-    answer before it can shrink its diff. Three shapes occur: git's own
-    `<source>:<line>:<pattern>` when the target repository's ignore rules matched
-    the path; `runtime root: <name>/` when the path sits under a directory
-    that belongs to the factory rather than to the node; and
-    `dispatched spec: <directory>/` when the path is spec.md, plan.md or tasks.md
-    directly inside the repository-relative spec directory governing this node.
+    answer before it can shrink its diff. These shapes occur:
+
+    - git's own `<source>:<line>:<pattern>`, when the target repository's ignore
+      rules matched the path;
+    - `runtime root: <name>/`, when the path sits under a directory that belongs
+      to the factory rather than to the node;
+    - `dispatched spec: <directory>/`, when the path is spec.md, plan.md or
+      tasks.md directly inside the repository-relative spec directory governing
+      this node;
+    - `another spec's criteria: ...`, when the path is one of those documents in
+      any other spec, and the diff changes or deletes it;
+    - `frozen contract: ...` and `operator bounds: ...`, when the path belongs to
+      another story or to the operator;
+    - `gate manifest: ...`, when the path is the manifest the gates are read from
+      and the story does not declare the edit;
+    - `conflict marker: line <n> ...`, when the file still holds an unresolved
+      merge conflict. This one asks for the file to be fixed, not removed.
+
+    A rule about whose file it is ends with the landing commit it was compared
+    with, when the worktree had merged one.
+
+    A record names the first refused paths only (`evidence_bounds`). When it left
+    some out, its last entry stands for all of those, and `paths` is how many.
     """
 
     path: str
     rule: str
+    paths: int = 1
 
 
 @dataclass(frozen=True)
@@ -646,11 +672,18 @@ class DiffSizeRefusal:
     which the worktree read limit itself bounds (`worktree.DIFF_READ_LIMIT`);
     past that bound the total is a floor, and a floor already an order of
     magnitude over the cap answers the only question being asked of it.
+
+    `base_sha` is the commit it was measured from: the one the ref named when the
+    patch was read, never the ref. A story that is too big and a measurement
+    taken from the wrong commit give the same total, and the base is what tells
+    them apart. None means nobody recorded it, which is true of every row written
+    before the field existed.
     """
 
     total_bytes: int
     limit_bytes: int
     largest_files: list[DiffFileSize]
+    base_sha: str | None = None
 
 
 @dataclass(frozen=True)
@@ -752,6 +785,12 @@ class OutputCheck:
     `size_warning` carries the preferred-size notice for admitted large diffs.
     It decides nothing, and defaults to None so older payloads and stored rows
     retain their meaning. Refused diffs carry `size_refusal` instead.
+
+    `undeclared_paths` names the changed files that the story's Refinement Record
+    does not list among its writes. It is advice and decides nothing: a story may
+    have good reason, and builders are told to add tool caches to `.gitignore`.
+    It holds the first of them and `undeclared_total` counts them all. None means
+    there was no record to compare with, never that the story kept inside it.
     """
 
     write_scope: str
@@ -765,6 +804,8 @@ class OutputCheck:
     complete_input: CompleteInputEvidence | None = None
     #: Informational only; absent on historical rows and diffs within preference.
     size_warning: DiffSizeWarning | None = None
+    undeclared_paths: list[str] | None = None
+    undeclared_total: int = 0
 
 
 # Judge entities -------------------------------------------------------------

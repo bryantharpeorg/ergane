@@ -61,6 +61,8 @@ differently-attributed history for the same attempt on two machines. For the sam
 reason the subprocess environment is 002's gate allowlist: git spawned by the
 factory sees no factory credentials (constitution V). Command-scope settings
 disable planted fsmonitor commands and hooks, and automatic maintenance (291).
+No command here asks a repository a node left inside its worktree about that
+repository's own files, because git would answer by running the filters it names.
 
 Every failure here raises `WorktreeError` naming the path involved. None of it
 fails open: a worktree that cannot be created, committed to, or removed is an
@@ -77,13 +79,13 @@ import re
 import subprocess
 import tempfile
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
-from collections.abc import Mapping
 from pathlib import Path
 
-from factory.git_safety import safe_git_env
+from factory.git_safety import NESTED_UNREAD, safe_git_env
 from factory.usage.models import Termination
 from factory.verify.models import RefConflictInfo
 from factory.env import (
@@ -91,7 +93,14 @@ from factory.env import (
     FACTORY_ROOT_ENV,
     resolve_env_path,
 )
-from factory.verify.factory_yaml import FactoryConfigError, load_factory_config, resolve_manifest_path
+from factory.verify.factory_yaml import (
+    LEGACY_MANIFEST_NAME,
+    MANIFEST_NAME,
+    FactoryConfigError,
+    load_factory_config,
+    parse_factory_config,
+    resolve_manifest_path,
+)
 from factory.verify.gates import scrubbed_env
 
 #: Modern worker-host state directory (US2).  `.ergane/` is the new default.
@@ -111,6 +120,10 @@ SALVAGE_AUTHOR_EMAIL = "factory@ergane.invalid"
 #: Generous enough for a checkout of a large repository, bounded so a wedged git
 #: cannot hold a node's terminal path open forever.
 GIT_TIMEOUT_S = 300
+
+#: How long each question to the remote may take while a verdict waits on it. An
+#: unanswered one exempts nothing, so this only bounds the wait.
+LANDING_PROOF_TIMEOUT_S = 30
 
 #: How far behind the landing branch's current head a recorded pin may sit, in
 #: commits the branch has gained since it, and still be reused (118 US1
@@ -675,7 +688,7 @@ def salvage(
     if _head_subject(path) == message and not _is_dirty(path):
         return _head(path)
 
-    _git(path, "add", "-A")
+    _stage_everything(path)
     _git(
         path,
         # The factory's automated commits never wait on a passphrase, whatever
@@ -1634,20 +1647,28 @@ def sync_with_target(
         raise TargetFetchError(str(exc), stderr=exc.stderr) from exc
 
     target_ref = f"{remote}/{default}"
-    try:
-        # Merge, in the node's worktree, onto the node branch. The merge commit
-        # is the factory's (the `_SALVAGE_IDENTITY` salvage already uses), and
-        # never waits on a passphrase.
-        _git(
-            path,
-            "-c",
-            "commit.gpgsign=false",
-            "merge",
-            "--quiet",
-            target_ref,
-            env_extra=_SALVAGE_IDENTITY,
-        )
-    except WorktreeError:
+    with _nested_repositories_unread(path) as marked:
+        # In a target that uses sparse checkout, a merge applies the patterns again
+        # and would drop the marks.
+        settings = ("-c", "core.sparseCheckout=false") if marked else ()
+        try:
+            # Merge, in the node's worktree, onto the node branch. The merge
+            # commit is the factory's (the `_SALVAGE_IDENTITY` salvage already
+            # uses), and never waits on a passphrase.
+            _git(
+                path,
+                "-c",
+                "commit.gpgsign=false",
+                *settings,
+                "merge",
+                "--quiet",
+                target_ref,
+                env_extra=_SALVAGE_IDENTITY,
+            )
+            clean = True
+        except WorktreeError:
+            clean = False
+    if not clean:
         # The merge conflicted: git exited non-zero and left the markers in the
         # tree. Report the conflicted paths as data, with the merged-in target
         # head as the base the debugger resolves against.
@@ -1672,7 +1693,7 @@ def _target_head(repo: Path, ref: str) -> str:
 def _conflicted_files(path: Path) -> tuple[str, ...]:
     """Paths git reports as unmerged after a conflicted merge (FR-006)."""
     try:
-        out = _git(path, "diff", "--name-only", "--diff-filter=U")
+        out = _git(path, "diff", NESTED_UNREAD, "--name-only", "--diff-filter=U")
     except WorktreeError:
         return ()
     return tuple(line for line in out.splitlines() if line)
@@ -1752,6 +1773,56 @@ def landing_branch(repo: Path | str) -> str:
     return resolve_landing_base(repo).branch
 
 
+def merged_landing_commit(
+    worktree: Path | str, *, base_ref: str, remote: str = "origin",
+) -> str | None:
+    """The newest landing-branch commit this worktree has taken in since `base_ref`.
+
+    None when it took in none, and None when that cannot be proven: the caller
+    then holds the node to every change it was about to charge it with.
+
+    Nothing the node can write is believed. The branch is the one the manifest
+    named at `base_ref`, because the node may have edited the copy in its tree,
+    and the factory pushes node branches to the same remote. Where that branch
+    stands is asked of the remote itself, because a node writes the target's
+    refs and could point `origin/<branch>` at a commit of its own.
+    """
+    path = Path(worktree)
+    try:
+        base = _rev_parse(path, f"{base_ref}^{{commit}}")
+        if _head(path) == base:
+            return None
+        names = _git(
+            path, "ls-tree", "--name-only", base, "--", MANIFEST_NAME, LEGACY_MANIFEST_NAME,
+        ).split()
+        manifest = MANIFEST_NAME if MANIFEST_NAME in names else LEGACY_MANIFEST_NAME
+        # `git show` would answer with the target of a manifest that is a link.
+        read = _git_bytes(
+            path, "cat-file", "--batch", "--follow-symlinks", stdin=f"{base}:{manifest}\n".encode(),
+        )
+        text = read.decode("utf-8", errors="replace").partition("\n")[2]
+        config = parse_factory_config(text, source=manifest)
+        ref = f"refs/heads/{config.landing_branch}"
+        listing = _git(path, "ls-remote", remote, ref, timeout_s=LANDING_PROOF_TIMEOUT_S)
+        head = next(
+            (line.split("\t")[0] for line in listing.splitlines() if line.endswith(f"\t{ref}")),
+            None,
+        )
+        if head is None:
+            return None
+        if not _has_commit(path, head):
+            # The branch moved on after the merge. No submodule is followed: a
+            # node could have planted the one git would run a fetch in.
+            _git(
+                path, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", remote, ref,
+                timeout_s=LANDING_PROOF_TIMEOUT_S,
+            )
+        merged = _git(path, "merge-base", "HEAD", head).strip()
+        return merged if merged != base and _is_ancestor(path, base, merged) else None
+    except (WorktreeError, FactoryConfigError, OSError, subprocess.SubprocessError):
+        return None
+
+
 def _default_branch(repo: Path) -> str:
     """The target clone's default branch (its current `HEAD`'s symbolic ref).
 
@@ -1803,7 +1874,7 @@ def diff(worktree: Path | str, *, base_ref: str, limit: int = DIFF_READ_LIMIT,
         # tracked file hidden by a newly-added ignore rule look deleted.
         index = {"GIT_INDEX_FILE": str(Path(scratch) / "index")}
         _git(path, "read-tree", base_ref, env_extra=index)
-        _git(path, "add", "-A", env_extra=index)
+        _stage_everything(path, env_extra=index)
         if strict:
             from factory.verify.models import CompleteInputRefused
             raw = _git_bytes(path, "diff", "--cached", base_ref, env_extra=index)
@@ -1845,7 +1916,8 @@ def prove_spec_revision(
         raise WorktreeError(f"spec source path is not repository-relative: {spec_path}")
 
     status = _git(
-        root, "status", "--porcelain", "--untracked-files=all", "--", str(relative)
+        root, "status", NESTED_UNREAD, "--porcelain", "--untracked-files=all",
+        "--", str(relative),
     ).strip()
     if status:
         raise WorktreeError(
@@ -2229,7 +2301,7 @@ def _commit_leftovers(epic_id: str, node_id: str, path: Path) -> None:
     """
     if not _is_dirty(path):
         return
-    _git(path, "add", "-A")
+    _stage_everything(path)
     _git(
         path,
         "-c",
@@ -2518,19 +2590,31 @@ def _git(
     return completed.stdout
 
 
-def _git_bytes(cwd: Path, *args: str, env_extra: dict[str, str] | None = None) -> bytes:
-    """Run one read-only git command as bytes, with `_git`'s protected environment."""
+def _git_bytes(
+    cwd: Path, *args: str, env_extra: dict[str, str] | None = None, stdin: bytes | None = None,
+) -> bytes:
+    """Run one git command as bytes, with `_git`'s protected environment.
+
+    For output that must arrive exactly, and for paths, which git holds as bytes
+    that need not be UTF-8; `stdin` carries those the other way.
+    """
     env = scrubbed_env() | {"GIT_TERMINAL_PROMPT": "0"} | (env_extra or {}) | safe_git_env()
     try:
         completed = subprocess.run(
             ["git", "-C", str(cwd), *args],
             capture_output=True,
-            check=True,
             env=env,
+            input=stdin,
             timeout=GIT_TIMEOUT_S,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         raise WorktreeError(f"git {' '.join(args)} failed in {cwd}: {exc}") from exc
+    if completed.returncode != 0:
+        stderr = completed.stderr.decode("utf-8", errors="replace")
+        raise WorktreeError(
+            f"git {' '.join(args)} failed in {cwd}: exit {completed.returncode}: {stderr.strip()}",
+            stderr=stderr,
+        )
     return completed.stdout
 
 
@@ -2548,7 +2632,96 @@ def _head_subject(path: Path) -> str | None:
 
 def _is_dirty(path: Path) -> bool:
     """Whether the tree holds anything to commit, untracked files included."""
-    return bool(_git(path, "status", "--porcelain", "--untracked-files=all").strip())
+    return bool(
+        _git(path, "status", NESTED_UNREAD, "--porcelain", "--untracked-files=all").strip()
+    )
+
+
+def _nested_repositories(path: Path, env_extra: dict[str, str] | None = None) -> list[bytes]:
+    """The checked-out repositories the index records as gitlinks, repo-relative.
+
+    These are the ones git would ask about their own files. A gitlink with no
+    `.git` under it, which is all a submodule is in a fresh worktree, is never
+    asked, and nor is one now behind a symbolic link, which git takes for
+    deleted. One left unmerged is not either: `git add` replaces it unread, and
+    `git merge` refuses to start.
+    """
+    root = os.fsencode(path)
+    listing = _git_bytes(path, "ls-files", "-s", "-z", env_extra=env_extra)
+    entries = (entry.partition(b"\t") for entry in listing.split(b"\0") if entry)
+    return [
+        name
+        for head, _, name in entries
+        if head.startswith(b"160000 ") and head.endswith(b" 0")
+        and os.path.lexists(os.path.join(root, name, b".git"))
+        and not _is_behind_a_link(root, name)
+    ]
+
+
+def _is_behind_a_link(root: bytes, name: bytes) -> bool:
+    """Whether `name`, or a directory on the way to it from `root`, is a symbolic link."""
+    parts = name.split(b"/")
+    return any(
+        os.path.islink(os.path.join(root, *parts[:count])) for count in range(1, len(parts) + 1)
+    )
+
+
+def _stage_everything(path: Path, *, env_extra: dict[str, str] | None = None) -> None:
+    """`git add -A`, without asking a nested repository whether its files changed.
+
+    The add leaves the marked repositories alone, so `update-index` then records
+    where each one points. That is all `add` would have recorded: git never
+    captures a nested repository's files. Naming them as exclusions to `add`
+    instead would not do: it refuses a path that is ignored or behind a link,
+    and staging must not fail where a plain `git add -A` works.
+    """
+    with _nested_repositories_unread(path, env_extra) as marked:
+        # In a target that uses sparse checkout, git otherwise drops the mark of
+        # anything that is there. The patterns stay on: without them, `add` would
+        # record every file they leave out as deleted.
+        settings = ("-c", "sparse.expectFilesOutsideOfPatterns=true") if marked else ()
+        _git(path, *settings, "add", "-A", env_extra=env_extra)
+    if not marked:
+        return
+    nested = _nested_repositories(path, env_extra)
+    if nested:
+        _git_bytes(
+            path, "update-index", "-z", "--stdin", env_extra=env_extra, stdin=b"\0".join(nested),
+        )
+
+
+@contextmanager
+def _nested_repositories_unread(
+    path: Path, env_extra: dict[str, str] | None = None,
+) -> Iterator[bool]:
+    """Keep the git command run inside from asking a nested repository about its files.
+
+    For `git add` and `git merge`, which have no flag for it: each nested
+    repository is marked skip-worktree for as long as the command runs. Yields
+    whether there was one to mark, because the command then needs a setting that
+    keeps the mark in a target that uses sparse checkout.
+    """
+    nested = _nested_repositories(path, env_extra)
+    if not nested:
+        yield False
+        return
+    _git_bytes(
+        path, "update-index", "-z", "--skip-worktree", "--stdin",
+        env_extra=env_extra, stdin=b"\0".join(nested),
+    )
+    try:
+        yield True
+    finally:
+        # Asked again, because the command may have taken one out of the index. A
+        # merge can also have put a file in its place, which inherits the mark.
+        listing = _git_bytes(path, "ls-files", "-s", "-z", env_extra=env_extra)
+        entries = (entry.partition(b"\t") for entry in listing.split(b"\0") if entry)
+        left = [name for head, _, name in entries if head.endswith(b" 0") and name in set(nested)]
+        if left:
+            _git_bytes(
+                path, "update-index", "-z", "--no-skip-worktree", "--stdin",
+                env_extra=env_extra, stdin=b"\0".join(left),
+            )
 
 
 def _is_ancestor(repo: Path, ancestor: str, descendant: str | None = None) -> bool:
