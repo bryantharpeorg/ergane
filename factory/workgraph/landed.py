@@ -50,30 +50,15 @@ _HISTORICAL_LANDING_RE = re.compile(
 )
 
 #: The rescue trailer grammar: a line in the commit BODY naming epic, node and
-#: story. It is the third accepted grammar (107 FR-015). It belongs in a commit
-#: message on the branch: what a squash merge keeps as its body is the target
-#: repository's `squash_merge_commit_message`, and under COMMIT_MESSAGES the pull
+#: story, the third accepted grammar (107 FR-015). It belongs in a commit message
+#: on the branch: under `squash_merge_commit_message: COMMIT_MESSAGES` the pull
 #: request's description never reaches git. The `node_id` is the story key
-#: lowercased, matching the deriver's minting invariant; the story part is named
-#: explicitly so the grammar never has to guess.
+#: lowercased, matching the deriver's minting invariant.
 #:
 #: The render end is `rescue_trailer` below; a change to either must change both,
 #: on the same contract D-034 states for `_LANDING_RE` and `messages.pr_title`.
 _RESCUE_TRAILER_RE = re.compile(
     r"^Rescue:\s*(?P<epic_id>[^/\s]+)/(?P<node_id>[^:\s]+):\s*(?P<story_key>US\d+)\s*$"
-)
-
-#: A title a person typed: the landing subject, and then something more. Two
-#: shapes only: ` - <text>`, which is what `rescue_title` below renders, and
-#: parentheticals, which is how operators have annotated a landing by hand. Any
-#: other words after the story key ("US1 criteria fix") are a change *about* the
-#: story, not its landing, and stay unattributed (107 FR-015).
-#:
-#: It is weaker evidence than the three grammars above, so it only ever fills a
-#: story none of them found: see `landed_facts`.
-_HAND_TYPED_LANDING_RE = re.compile(
-    r"^(?P<epic_id>[^/\s]+)/(?P<node_id>[^:\s]+):\s*(?P<story_key>US\d+)\s+"
-    r"(?:-\s+\S.*|\([^()]*\)(?:\s*\([^()]*\))*)\s*$"
 )
 
 
@@ -87,57 +72,6 @@ def rescue_trailer(*, epic_id: str, node_id: str, story_key: str) -> str:
     return f"Rescue: {epic_id}/{node_id}: {story_key}"
 
 
-def rescue_title(*, epic_id: str, story_key: str, story_title: str | None = None) -> str:
-    """The pull request title a landing made by hand must carry.
-
-    It names the story key first, so the title attributes the landing by itself:
-    the trailer rides in a commit body, and a squash merge decides what of that
-    is kept. With a story title it is parsed by `_HAND_TYPED_LANDING_RE`; without
-    one it is the queue's own subject, which `_LANDING_RE` reads.
-    """
-    subject = f"{epic_id}/{story_key.lower()}: {story_key}"
-    return f"{subject} - {story_title}" if story_title else subject
-
-
-def rescue_recipe(
-    *, epic_id: str, story_key: str, story_title: str | None = None
-) -> tuple[str, ...]:
-    """How to land one story by hand so that `landed_facts` can see it, as lines.
-
-    Either line is enough on its own. Both are given because they fail
-    differently: a title gets edited, and a commit body gets dropped.
-    """
-    trailer = rescue_trailer(
-        epic_id=epic_id, node_id=story_key.lower(), story_key=story_key
-    )
-    return (
-        f"title:   {rescue_title(epic_id=epic_id, story_key=story_key, story_title=story_title)}",
-        f"trailer: {trailer}",
-        "Put the trailer in a commit message on the branch: a squash merge can "
-        "drop the pull request's description.",
-    )
-
-
-def hand_landing_lines(*, epic_id: str, node_id: str) -> tuple[str, ...]:
-    """The recipe, said to an operator who holds a node's branch and not its spec.
-
-    `ergane spec landed` prints the recipe once a landing has been looked for and
-    missed. These lines go where the operator is *before* landing the branch: a
-    landing's escalation page, the epic's own account of a landing that died, and
-    the external-completion verb. Those know the node and not the story's title,
-    so the title is the bare subject, which is the queue's own.
-
-    Empty for a node id that is not a story's, which no landing can be read for.
-    """
-    story_key = node_id.upper()
-    if re.fullmatch(r"US\d+", story_key) is None:
-        return ()
-    return (
-        "To land this branch by hand instead, open a PR with:",
-        *(f"  {line}" for line in rescue_recipe(epic_id=epic_id, story_key=story_key)),
-    )
-
-
 #: How `git log` separates the body from its subject within one record (`%x1f`,
 #: the ASCII unit separator), and how it separates records from each other (`-z`,
 #: NUL). Widening the read from subjects to bodies is a change to how the log is
@@ -149,8 +83,7 @@ _LOG_RECORD_SEP = "\x00"
 
 class LandedKind(StrEnum):
     """Provenance of a landing fact: observed by queue grammar, attested by spec,
-    historical git merge, or rescued by a hand-opened PR, which names its story in
-    a body trailer or in a title with something typed after the story key."""
+    historical git merge, or rescued: landed by hand, under a trailer or a title."""
 
     OBSERVED = "observed"
     ATTESTED = "attested"
@@ -191,32 +124,7 @@ class Fingerprint:
     digest: str | None
 
 
-class IncompleteHistoryError(WorktreeError):
-    """This clone's history stops partway, so it cannot say what has landed.
-
-    In a shallow clone the boundary commit has no visible parent, which reads
-    exactly like a repository's first commit: every attested story would be
-    credited to the boundary, and every landing behind it would be missing.
-    Either answer is a wrong baseline for whoever derives from it, so the read
-    refuses, and the message carries the remedy.
-    """
-
-
 # --- landed facts ------------------------------------------------------------
-
-
-def incomplete_history(repo: str | Path) -> str | None:
-    """Why this clone cannot answer what landed, or None when it can.
-
-    True of any shallow clone, one deep enough to hold every landing included:
-    from inside it nothing says that it is deep enough.
-    """
-    if _git(Path(repo), "rev-parse", "--is-shallow-repository").strip() != "true":
-        return None
-    return (
-        f"{repo} is a shallow clone, so its landing history is incomplete and "
-        "cannot say which stories have landed; run `git fetch --unshallow` in it"
-    )
 
 
 def landed_facts(
@@ -242,7 +150,9 @@ def landed_facts(
     without fetching — the staleness is then the operator's to see rather than
     the command's to hide.
 
-    A shallow clone raises `IncompleteHistoryError` rather than answering.
+    A shallow clone raises `IncompleteHistoryError` rather than answering, and a
+    branch that does not hold the spec raises `SpecNotOnLandingBranch`. Neither
+    waits: this is also called once per landed spec per roadmap pass.
     """
     repo_path = Path(repo)
     epic_id = spec_dir
@@ -268,7 +178,14 @@ def landed_facts(
     # grammar found, and never displaces one that did. Otherwise a follow-up
     # titled like the story would move the commit its fingerprint is pinned at.
     hand_typed: dict[str, LandedFact] = {}
-    valid_story_keys = set(_story_keys(_spec_requirements_at(repo_path, head, spec_dir)))
+    spec_text = _spec_text_at(repo_path, head, spec_dir)
+    if spec_text is None:
+        raise SpecNotOnLandingBranch(
+            f"spec {spec_dir} is not on {default_branch} at {head[:12]}: either the "
+            "branch has not caught up, or the spec was never pushed to it"
+        )
+    story_keys = _story_keys(_requirements(spec_text))
+    valid_story_keys = set(story_keys)
     for commit, subject, body in _git_log_subjects(repo_path, head):
         # Precedence (107 FR-015, plan R11): a commit that matches a subject
         # grammar AND carries the rescue trailer is recorded by the SUBJECT
@@ -346,8 +263,8 @@ def landed_facts(
         observed.setdefault(story_key, fact)
 
     # Attestation fallback is per story, not per spec: gap-fill only stories that
-    # did not have a reachable attributed, historical or rescued commit. The attesting commit is the one
-    # that introduced the frontmatter `state: landed`.
+    # did not have a reachable attributed, historical or rescued commit. The
+    # attesting commit is the one that introduced the frontmatter `state: landed`.
     frontmatter = _frontmatter_at(repo_path, head, spec_dir)
     if frontmatter.get("state") == "landed":
         attesting = _attesting_commit(repo_path, head, spec_dir)
@@ -361,8 +278,7 @@ def landed_facts(
         else:
             external_completion = None
         if attesting is not None:
-            requirements = _spec_requirements_at(repo_path, head, spec_dir)
-            for story_key in _story_keys(requirements):
+            for story_key in story_keys:
                 if story_key not in observed:
                     story_external = external_completion
                     if isinstance(external_completion, list):
@@ -375,6 +291,43 @@ def landed_facts(
                     )
 
     return observed
+
+
+class IncompleteHistoryError(WorktreeError):
+    """This clone's history stops partway, so it cannot say what has landed.
+
+    In a shallow clone the boundary commit has no visible parent, which reads
+    exactly like a repository's first commit: every attested story would be
+    credited to the boundary, and every landing behind it would be missing.
+    Either answer is a wrong baseline for whoever derives from it, so the read
+    refuses, and the message carries the remedy.
+    """
+
+
+class SpecNotOnLandingBranch(WorktreeError):
+    """The landing branch, as it reads right now, does not hold this spec.
+
+    Said in those words because git's own ("exists on disk, but not in <sha>")
+    reads as a corrupt spec, and the spec is fine: either the branch was read a
+    moment too early, or nobody pushed the spec to it. It is a refusal rather
+    than an empty answer because the second case must not dispatch, and it is a
+    type because one caller can do better than report it: the roadmap reads
+    again (see `roadmap_activities._landed_facts_once_the_spec_arrives`).
+    """
+
+
+def incomplete_history(repo: str | Path) -> str | None:
+    """Why this clone cannot answer what landed, or None when it can.
+
+    True of any shallow clone, one deep enough to hold every landing included:
+    from inside it nothing says that it is deep enough.
+    """
+    if _git(Path(repo), "rev-parse", "--is-shallow-repository").strip() != "true":
+        return None
+    return (
+        f"{repo} is a shallow clone, so its landing history is incomplete and "
+        "cannot say which stories have landed; run `git fetch --unshallow` in it"
+    )
 
 
 def _resolve_default_head(repo: Path, default_branch: str, *, fetch: bool = True) -> str:
@@ -461,7 +414,7 @@ def _rescue_trailer_match(body: str):
 
 def _frontmatter_at(repo: Path, rev: str, spec_dir: str) -> dict:
     """The parsed YAML frontmatter of the spec at `rev`, or {} if absent."""
-    text = _spec_text_at(repo, rev, spec_dir, missing_ok=True)
+    text = _spec_text_at(repo, rev, spec_dir)
     if text is None:
         return {}
     lines = text.splitlines()
@@ -504,13 +457,10 @@ def _attesting_commit(repo: Path, head: str, spec_dir: str) -> str | None:
     return None
 
 
-def _spec_requirements_at(repo: Path, rev: str, spec_dir: str) -> list:
-    """`parse_spec` over the spec file at `rev`."""
-    text = _spec_text_at(repo, rev, spec_dir, missing_ok=False)
-    if text is None:
-        return []
+def _requirements(spec_text: str) -> list:
+    """`parse_spec`, answering nothing for a spec it cannot parse."""
     try:
-        return parse_spec(text)
+        return parse_spec(spec_text)
     except Exception:
         return []
 
@@ -522,6 +472,73 @@ def _story_keys(requirements: Sequence) -> list[str]:
         for requirement in requirements
         if getattr(requirement, "kind", None) is RequirementKind.STORY
     ]
+
+
+# --- a landing made by hand ---------------------------------------------------
+
+#: A title a person typed: the landing subject, and then something more. Two
+#: shapes only: ` - <text>`, which is what `rescue_title` below renders, and
+#: parentheticals, which is how operators have annotated a landing by hand. Any
+#: other words after the story key ("US1 criteria fix") are a change *about* the
+#: story, not its landing, and stay unattributed (107 FR-015).
+#:
+#: It is weaker evidence than the three grammars at the top, so it only fills a
+#: story none of them found: see `landed_facts`.
+_HAND_TYPED_LANDING_RE = re.compile(
+    r"^(?P<epic_id>[^/\s]+)/(?P<node_id>[^:\s]+):\s*(?P<story_key>US\d+)\s+"
+    r"(?:-\s+\S.*|\([^()]*\)(?:\s*\([^()]*\))*)\s*$"
+)
+
+
+def rescue_title(*, epic_id: str, story_key: str, story_title: str | None = None) -> str:
+    """The pull request title a landing made by hand must carry.
+
+    It names the story key first, so the title attributes the landing by itself:
+    the trailer rides in a commit body, and a squash merge decides what of that
+    is kept. With a story title it is parsed by `_HAND_TYPED_LANDING_RE`; without
+    one it is the queue's own subject, which `_LANDING_RE` reads.
+    """
+    subject = f"{epic_id}/{story_key.lower()}: {story_key}"
+    return f"{subject} - {story_title}" if story_title else subject
+
+
+def rescue_recipe(
+    *, epic_id: str, story_key: str, story_title: str | None = None
+) -> tuple[str, ...]:
+    """How to land one story by hand so that `landed_facts` can see it, as lines.
+
+    Either line is enough on its own. Both are given because they fail
+    differently: a title gets edited, and a commit body gets dropped.
+    """
+    trailer = rescue_trailer(
+        epic_id=epic_id, node_id=story_key.lower(), story_key=story_key
+    )
+    return (
+        f"title:   {rescue_title(epic_id=epic_id, story_key=story_key, story_title=story_title)}",
+        f"trailer: {trailer}",
+        "Put the trailer in a commit message on the branch: a squash merge can "
+        "drop the pull request's description.",
+    )
+
+
+def hand_landing_lines(*, epic_id: str, node_id: str) -> tuple[str, ...]:
+    """The recipe, said to an operator who holds a node's branch and not its spec.
+
+    `ergane spec landed` prints the recipe once a landing has been looked for and
+    missed. These lines go where the operator is *before* landing the branch: a
+    landing's escalation page, the epic's own account of a landing that died, and
+    the external-completion verb. Those know the node and not the story's title,
+    so the title is the bare subject, which is the queue's own.
+
+    Empty for a node id that is not a story's, which no landing can be read for.
+    """
+    story_key = node_id.upper()
+    if re.fullmatch(r"US\d+", story_key) is None:
+        return ()
+    return (
+        "To land this branch by hand instead, open a PR with:",
+        *(f"  {line}" for line in rescue_recipe(epic_id=epic_id, story_key=story_key)),
+    )
 
 
 # --- fingerprints ------------------------------------------------------------
@@ -542,7 +559,7 @@ def fingerprint(
     baseline (US1 FR-001).  Other git failures still raise `WorktreeError`.
     """
     repo_path = Path(repo)
-    text = _spec_text_at(repo_path, rev, spec_dir, missing_ok=True)
+    text = _spec_text_at(repo_path, rev, spec_dir)
     if text is None:
         return Fingerprint(story_key=story_key, revision=rev, digest=None)
 
@@ -696,8 +713,8 @@ def _normalize(text: str) -> str:
 # --- git helpers -------------------------------------------------------------
 
 
-def _spec_text_at(repo: Path, rev: str, spec_dir: str, *, missing_ok: bool) -> str | None:
-    """The spec file's text at `rev`, or None if missing and `missing_ok`.
+def _spec_text_at(repo: Path, rev: str, spec_dir: str) -> str | None:
+    """The spec file's text at `rev`, or None if the file is absent there.
 
     Whether a refused `git show` meant "no such file at this revision" is asked
     of git's tree listing, never read out of the sentence it printed: that
@@ -711,8 +728,6 @@ def _spec_text_at(repo: Path, rev: str, spec_dir: str, *, missing_ok: bool) -> s
     try:
         return _git(repo, "show", f"{rev}:{path}")
     except WorktreeError:
-        if missing_ok and not _git(
-            repo, "ls-tree", "--full-tree", "--name-only", "-z", rev, "--", path
-        ):
+        if not _git(repo, "ls-tree", "--full-tree", "--name-only", "-z", rev, "--", path):
             return None  # absent at this revision (US1 FR-001)
         raise

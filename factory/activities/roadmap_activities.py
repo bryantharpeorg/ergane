@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Mapping
@@ -385,17 +386,52 @@ async def derive_spec(request: DeriveInput) -> WorkGraph:
     retrying a refusal that cannot change (and the activity's retry policy
     would otherwise burn three attempts before the workflow ever saw it). The
     workflow reads the original message off the `ApplicationError` verbatim.
+
+    A spec the landing branch does not hold is raised the same way and for the
+    second reason only: by the time it gets here the branch has been read again
+    until the waits ran out, and three attempts would only wait three times.
     """
     runner = _derive_runner
     if runner is not None:
         return runner(request)
 
+    from temporalio.exceptions import ApplicationError
+
+    from factory.workgraph.landed import SpecNotOnLandingBranch
+
     try:
         return await asyncio.to_thread(_derive_from_git, request)
-    except DerivationError as exc:
-        from temporalio.exceptions import ApplicationError
+    except (DerivationError, SpecNotOnLandingBranch) as exc:
+        raise ApplicationError(str(exc), non_retryable=True, type=type(exc).__name__)
 
-        raise ApplicationError(str(exc), non_retryable=True, type="DerivationError")
+
+#: How long to wait before each further read of a landing branch that does not
+#: hold the spec yet. A spec is dispatched because it just landed, so the first
+#: read can be the one that came too early; fifteen seconds in all, well inside
+#: the activity's two minutes. `_landing_lag_wait` is the seam tests replace.
+_LANDING_LAG_DELAYS_S: tuple[float, ...] = (1, 2, 4, 8)
+_landing_lag_wait: Callable[[float], None] = time.sleep
+
+
+def _landed_facts_once_the_spec_arrives(request: DeriveInput) -> Mapping[str, Any]:
+    """`landed_facts`, read again while the landing branch does not hold the spec.
+
+    Only here, not in the reader: `drift_for_spec` asks it once per landed spec
+    per pass and an operator asks it at a prompt, and neither should wait for a
+    spec that was simply never pushed. Each read fetches, so each one can see
+    the branch move. Must run on a worker thread, as every caller of it does.
+    """
+    from factory.workgraph.landed import SpecNotOnLandingBranch, landed_facts
+
+    branch = landing_branch(Path(request.target_repo))
+    for delay in _LANDING_LAG_DELAYS_S:
+        try:
+            return landed_facts(
+                request.target_repo, request.epic_id, default_branch=branch
+            )
+        except SpecNotOnLandingBranch:
+            _landing_lag_wait(delay)
+    return landed_facts(request.target_repo, request.epic_id, default_branch=branch)
 
 
 def _derive_from_git(request: DeriveInput) -> WorkGraph:
@@ -409,17 +445,10 @@ def _derive_from_git(request: DeriveInput) -> WorkGraph:
     timeout is 120 seconds. See `_drift_from_git` for the incident this pair
     exists to prevent.
     """
-    from pathlib import Path
-
     from factory.workgraph.delta import derive_delta
     from factory.workgraph.contention import contention_messages, declared_contention
-    from factory.workgraph.landed import landed_facts
 
-    facts = landed_facts(
-        request.target_repo,
-        request.epic_id,
-        default_branch=landing_branch(Path(request.target_repo)),
-    )
+    facts = _landed_facts_once_the_spec_arrives(request)
     baseline = {
         story_key: {
             "commit": fact.commit,
