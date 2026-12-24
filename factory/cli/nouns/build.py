@@ -558,6 +558,7 @@ def render_status(
     observability_error = document.get("observability_error")
     if observability_error:
         lines.append(f"observability error  {observability_error}")
+    lines.extend(_unfinished_lines(document))
     for node_id, node in nodes.items():
         figure = live.get(node_id)
         live_token = _live_agent_token(figure)
@@ -599,6 +600,24 @@ def _not_landed_token(document: Mapping[str, Any]) -> str:
     if not ended:
         return ""
     return f"  {len(ended)} of {len(nodes)} stories did not land: {', '.join(ended)}"
+
+
+def _unfinished_lines(document: Mapping[str, Any]) -> list[str]:
+    """The stories a COMPLETED epic left undone, said above the rows that show it.
+
+    COMPLETED means the epic stopped scheduling, not that every story ended. A
+    parked story, or one that never started, is easy to miss under that word.
+    """
+    if document["epic_state"] != "COMPLETED":
+        return []
+    left = [
+        f"{node_id} ({node['state']})"
+        for node_id, node in document["nodes"].items()
+        if node["state"] in ("PENDING", "WAITING_OPERATOR")
+    ]
+    if not left:
+        return []
+    return [f"unfinished  {', '.join(left)}: this epic ended without finishing them"]
 
 
 def _dead_landing_lines(

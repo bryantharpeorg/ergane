@@ -241,6 +241,13 @@ FERRY_ANSWER_FILE = "answer"
 #: 2026-08-19: printed on stdout, not stderr, with exit status 1.
 SUBSCRIPTION_REFUSAL_MARKER = "Not logged in · Please run /login"
 
+#: What the same CLI prints when the credential it was handed has expired.
+#: Measured 2026-08-28 on two epics: exit status 1, after it had opened a session
+#: file, so the attempt does not have the shape of one that never started. Kept to
+#: the measured words: an agent whose story is about logging in may print the
+#: first half of them.
+EXPIRED_SESSION_REFUSAL_MARKER = "Failed to authenticate: OAuth session expired"
+
 #: The stdout marker that means the runner refused the launch because the
 #: session id was already in use (107 FR-014). Measured: printed on stdout with
 #: exit status 1, `Error: Session ID <36-char uuid> is already in use.` The id
@@ -2292,7 +2299,11 @@ class ClaudeCodeAdapter:
         Read by the activity layer, which owns interpreting them (FR-012): the
         adapter classifies by process outcome, and these name *why* a non-zero
         exit was a refusal. Measured strings — see each constant."""
-        return (SUBSCRIPTION_REFUSAL_MARKER, SESSION_ID_REFUSAL_MARKER)
+        return (
+            SUBSCRIPTION_REFUSAL_MARKER,
+            EXPIRED_SESSION_REFUSAL_MARKER,
+            SESSION_ID_REFUSAL_MARKER,
+        )
 
 
 # The second adapter (155-US1, D-018's promise kept) ----------------------------
@@ -2331,8 +2342,8 @@ CODEX_WIRE_API = "responses"
 #: Codex prints its refusals on **stderr** with exit 1 — the inverse of Claude
 #: Code — and this substring is the stable part across the measured shapes
 #: (no credential, invalid gateway key; an unset key yields a different line
-#: the key-mint path prevents by construction). The adapter's log is
-#: stdout+stderr interleaved, so the marker matches that combined stream.
+#: the key-mint path prevents by construction). When the event stream says
+#: nothing of the failure, the marker is looked for in the CLI's stderr file.
 CODEX_REFUSAL_MARKER = "unexpected status 401 Unauthorized"
 
 #: The argv flag that disables Codex's own sandbox and approval prompts. The
@@ -2686,9 +2697,9 @@ class CodexAdapter:
     def _refusal_markers(self) -> tuple[str, ...]:
         """Markers that mean this CLI refused rather than merely failed.
 
-        Measured on stderr with exit 1 (the inverse of Claude Code); the
-        adapter's log is stdout+stderr interleaved, so the marker is matched on
-        the combined stream. See `CODEX_REFUSAL_MARKER`."""
+        Measured on stderr with exit 1 (the inverse of Claude Code), which this
+        CLI's archive keeps in a file of its own, so the marker is matched there
+        and in the typed events. See `CODEX_REFUSAL_MARKER`."""
         return (CODEX_REFUSAL_MARKER,)
 
 

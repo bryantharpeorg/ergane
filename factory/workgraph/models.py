@@ -239,15 +239,18 @@ class InferredEdge:
     """One ordering edge the deriver added that no author wrote (069-US2 FR-008).
 
     The edge itself lives where every other edge lives — the waiting node's
-    `depends_on_merged` — because the scheduler must treat an inferred edge and a
-    declared one alike. This is the *provenance* beside it, and it exists because
+    `depends_on_merged` — because an inferred edge and a declared one order the
+    merge alike. This is the *provenance* beside it, and it exists because
     an operator who cannot tell which edges they wrote cannot debug their own
     spec (US2-S3).
 
     `shared_files` is the evidence, sorted, and `reason` the sentence an operator
     reads. Both are carried rather than recomputed, so the artifact answers the
     question without re-reading a `tasks.md` that may since have been edited.
-    Evidence, never an input: nothing schedules or dispatches from this list.
+    The scheduler reads which pairs are listed for one thing only: when the
+    earlier story ends without merging, an inferred edge releases the later one,
+    where a declared edge locks it out. The files are gone from contention, and
+    nobody said the later story needs the earlier one's code.
     """
 
     #: The node that waits — the later-declared story of the colliding pair.
@@ -656,6 +659,14 @@ PRE_AGENT_CONTEXT = (
     "environment, not the work."
 )
 
+#: The same two facts about a CLI that started and had its credential refused. It
+#: may have written something first, so this does not say it never ran.
+AUTH_REFUSED_CONTEXT = (
+    "the agent's credential was refused, so this attempt is not counted against "
+    "the story and the gates for it ran against a worktree the agent did not "
+    "finish — their results describe the environment, not the work."
+)
+
 #: The remedy when the dying line names a credential, and when it names nothing
 #: this code recognises. Both are actions on the worker host, because that is
 #: where a pre-agent failure lives; neither asks anyone to open a transcript
@@ -671,8 +682,11 @@ PRE_AGENT_GENERAL_REMEDY = (
 )
 
 
-def pre_agent_note(detail: str = "") -> str:
-    """What an operator is told about an attempt in which no agent turn ran.
+def pre_agent_note(detail: str = "", *, refused: bool = False) -> str:
+    """What an operator is told about an attempt that never worked on its story.
+
+    `refused` is an ending already classified as a refused credential, so its
+    remedy is known whatever words the CLI used for it.
 
     Pure, so the workflow can build it without an activity, and total: an empty
     `detail` is the ordinary case for a result that crossed a boundary written
@@ -681,13 +695,13 @@ def pre_agent_note(detail: str = "") -> str:
     the real cause on 2026-08-28 was 73 bytes long and no summary of it would
     have carried the word "OAuth".
     """
-    parts = [PRE_AGENT_CONTEXT]
+    parts = [AUTH_REFUSED_CONTEXT if refused else PRE_AGENT_CONTEXT]
     quoted = " ".join(detail.split())
     if quoted:
         parts.append(f'the process\'s last words: "{quoted}"')
     parts.append(
         PRE_AGENT_AUTH_REMEDY
-        if any(word in quoted.lower() for word in CREDENTIAL_WORDS)
+        if refused or any(word in quoted.lower() for word in CREDENTIAL_WORDS)
         else PRE_AGENT_GENERAL_REMEDY
     )
     return " ".join(parts)

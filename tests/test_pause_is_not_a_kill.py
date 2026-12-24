@@ -50,6 +50,7 @@ from factory.cli.nouns.build import (
     _reset_epic,
     nodes_at_work,
     nodes_awaiting_operator,
+    render_status,
     reset_refusal,
 )
 from factory.mergequeue.models import CheckFailure, LandingConfig, LandingState
@@ -60,6 +61,7 @@ from factory.workgraph import workflow as workflow_module
 from factory.workgraph.models import EpicState, NodeState
 from factory.workgraph.workflow import EpicWorkflow
 
+from tests.held_world import replay, without_patches
 from tests.test_epic_escalation_child import (  # noqa: F401 — pytest fixtures
     FakeAdapter,
     RealNotifyWorld,
@@ -88,6 +90,7 @@ from tests.test_interpreter import (
     states,
     wait_for_status,
 )
+from tests.test_landing_poller_failure_is_visible import as_json_document
 from tests.test_killed_node_leaves_a_resettable_epic import (  # noqa: F401 — fixture
     press,
     reset_effect,
@@ -99,6 +102,36 @@ from tests.test_launch_is_not_an_attempt import LaunchFailingWorld
 #: the same claim seen from the workflow and from the CLI, and two spellings is
 #: how they would drift.
 PARKED = NodeState.WAITING_OPERATOR
+
+
+async def resumed_then_killed(handle: Any, ran: Any) -> tuple[Any, Any]:
+    """Resume, read the epic once it has settled, then end it the documented way.
+
+    The signal is on the history before the status is read, so a PAUSED answer
+    here is the epic pausing again and not the pause the resume released: the
+    test waits for the workflow task that handled the signal.
+    """
+    tasks = await completed_workflow_tasks(handle)
+    await handle.signal(RESUME_SIGNAL)
+    async with asyncio.timeout(30):
+        while await completed_workflow_tasks(handle) <= tasks:
+            await asyncio.sleep(0.05)
+    held = await wait_for_status(
+        handle,
+        lambda status: status.epic_state in (EpicState.PAUSED, EpicState.COMPLETED)
+        and ran(status),
+        what="the resumed epic to settle",
+    )
+    if held.epic_state == EpicState.PAUSED:
+        await handle.signal(EpicWorkflow.kill_epic)
+    return held, await asyncio.wait_for(handle.result(), timeout=60)
+
+
+async def completed_workflow_tasks(handle: Any) -> int:
+    history = await handle.fetch_history()
+    return sum(
+        event.HasField("workflow_task_completed_event_attributes") for event in history.events
+    )
 
 
 def show(what: str, status: Any) -> None:
@@ -134,7 +167,9 @@ async def test_a_pause_press_leaves_the_dependents_alive(
     """
     script = exhausted(EscalationChoice.PAUSE_EPIC.value, env.client)
 
-    async with start_epic(env, script) as handle:
+    async with start_epic(
+        env, script, landing_config=LandingConfig(poll_interval_s=0)
+    ) as handle:
         parked = await wait_for_status(
             handle,
             paused_with("us1", PARKED),
@@ -163,15 +198,23 @@ async def test_a_pause_press_leaves_the_dependents_alive(
         assert script.sequence("us1")[-2:] == ["salvage_worktree", "remove_worktree"]
         assert [(s.node_id, s.attempt) for s in script.salvages] == [("us1", 4)]
 
-        await handle.signal(RESUME_SIGNAL)
-        status = await handle.result()
+        held, ended = await resumed_then_killed(
+            handle, lambda status: states(status)["us3"] == NodeState.MERGED
+        )
 
-    show("after `resume_epic`:", status)
-    # And the dependent is still there after the resume: PENDING, never KILLED.
-    # Its edge is locked (nothing unlocks it but a PASS on us1), which is a
-    # different fact from the edge being dead.
-    assert states(status)["us2"] == NodeState.PENDING
-    assert attempt_counts(status)["us2"] == 0
+    show("after `resume_epic`:", held)
+    # The resume ran what was free to run. The dependent is still there: PENDING,
+    # never KILLED. Its edge is locked (nothing unlocks it but a PASS on us1),
+    # which is a different fact from the edge being dead, and an epic holding a
+    # story it never tried has not completed.
+    assert held.epic_state == EpicState.PAUSED
+    assert states(held) == {
+        "us1": PARKED, "us2": NodeState.PENDING, "us3": NodeState.MERGED,
+    }
+    assert attempt_counts(held)["us2"] == 0
+    assert ended.epic_state == EpicState.KILLED
+    assert states(ended)["us2"] == NodeState.KILLED
+    await replay(script)
 
 
 async def test_a_pause_press_on_the_landing_page_spares_the_merge_gated_dependents(
@@ -224,13 +267,53 @@ async def test_a_pause_press_on_the_landing_page_spares_the_merge_gated_dependen
         assert parked.nodes["us1"].landing_state == LandingState.KILLED
         assert states(parked) == {"us1": PARKED, "us2": NodeState.PENDING}
 
-        await handle.signal(RESUME_SIGNAL)
-        status = await handle.result()
+        held, ended = await resumed_then_killed(handle, lambda status: True)
 
     # The edge is locked — `us2` waits for a MERGE that is not coming while the
-    # node is parked — but it is not dead, and the node is not killed for it.
-    assert states(status) == {"us1": PARKED, "us2": NodeState.PENDING}
-    assert attempt_counts(status)["us2"] == 0
+    # node is parked — but it is not dead, and the node is not killed for it. So
+    # the resume had nothing to run, and the epic went back to being paused.
+    assert held.epic_state == EpicState.PAUSED
+    assert states(held) == {"us1": PARKED, "us2": NodeState.PENDING}
+    assert attempt_counts(held)["us2"] == 0
+    assert ended.epic_state == EpicState.KILLED
+
+
+async def test_a_history_that_completed_around_a_parked_story_still_replays(
+    env: WorkflowEnvironment, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Recorded without the marker, the resume ended the epic; the replay must too."""
+    script = exhausted(EscalationChoice.PAUSE_EPIC.value, env.client)
+    with monkeypatch.context() as older:
+        without_patches(older, "a-parked-node-holds-the-epic-v1")
+        async with start_epic(env, script) as handle:
+            await wait_for_status(
+                handle, paused_with("us1", PARKED), what="us1 to park and the epic to pause",
+            )
+            await handle.signal(RESUME_SIGNAL)
+            status = await asyncio.wait_for(handle.result(), timeout=60)
+
+    assert status.epic_state == EpicState.COMPLETED
+    assert states(status)["us2"] == NodeState.PENDING
+    await replay(script)
+    # What an operator reads about a run that ended that way.
+    rendered = render_status(EPIC_ID, as_json_document(status), "COMPLETED")
+    assert "unfinished  us1 (WAITING_OPERATOR), us2 (PENDING)" in rendered
+
+
+def test_an_epic_that_finished_its_work_names_nothing_unfinished() -> None:
+    def rendered(epic_state: str, **nodes: str) -> str:
+        return render_status(EPIC_ID, {
+            "epic_state": epic_state,
+            "nodes": {
+                node_id: {"state": state, "attempt": 0, "branch": "b", "landing_state": None}
+                for node_id, state in nodes.items()
+            },
+        }, epic_state)
+
+    assert "unfinished" not in rendered("COMPLETED", us1="MERGED", us2="KILLED")
+    # Still going, or stopped on purpose: the epic's own line says so already.
+    assert "unfinished" not in rendered("RUNNING", us1="MERGED", us2="PENDING")
+    assert "unfinished" not in rendered("PAUSED", us1="WAITING_OPERATOR", us2="PENDING")
 
 
 # --- the third page that offers the button: a node whose agent never started ---
@@ -274,11 +357,11 @@ async def test_a_pause_press_on_a_launch_failure_page_parks_the_node(
         # The bracket closes as every park's does: committed, then swept.
         assert script.sequence("us1")[-2:] == ["salvage_worktree", "remove_worktree"]
 
-        await handle.signal(RESUME_SIGNAL)
-        status = await handle.result()
+        # us2 still waits on the parked story, so a resume pauses the epic again.
+        held, _ended = await resumed_then_killed(handle, lambda status: True)
 
-    assert status.epic_state == EpicState.COMPLETED
-    assert states(status) == {"us1": PARKED, "us2": NodeState.PENDING}
+    assert held.epic_state == EpicState.PAUSED
+    assert states(held) == {"us1": PARKED, "us2": NodeState.PENDING}
     assert len(script.escalation_requests) == 1
 
 
@@ -320,8 +403,9 @@ async def test_a_launch_failure_answered_pause_replays_on_both_sides_of_the_patc
             await wait_for_status(
                 handle, paused_with("us1", PARKED), what="the epic to pause"
             )
-            await handle.signal(RESUME_SIGNAL)
-        status = await handle.result()
+            status, _ended = await resumed_then_killed(handle, lambda status: True)
+        else:
+            status = await handle.result()
         history = await handle.fetch_history()
 
     assert states(status)["us1"] == (PARKED if patched else NodeState.KILLED)
@@ -444,8 +528,13 @@ def test_the_message_names_what_each_offered_button_does() -> None:
 
     # The two that end the node identically and the epic differently.
     assert "lock" in lines["KILL"], lines["KILL"]
+    assert "same file is released and runs" in lines["KILL"], lines["KILL"]
     assert "not killed" in lines["PAUSE_EPIC"], lines["PAUSE_EPIC"]
     assert "resume" in lines["PAUSE_EPIC"], lines["PAUSE_EPIC"]
+    # A resume runs only what does not wait on this node, and the way to build
+    # the rest is not a verb inside this epic. Both are said before the press.
+    assert "waiting on it" in lines["PAUSE_EPIC"], lines["PAUSE_EPIC"]
+    assert "ergane build kill" in lines["PAUSE_EPIC"], lines["PAUSE_EPIC"]
     assert "nothing else dispatches" in lines["KILL_EPIC"], lines["KILL_EPIC"]
 
     # The default is still stated: silence is not neutral (068 FR-008).

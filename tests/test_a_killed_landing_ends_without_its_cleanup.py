@@ -38,7 +38,7 @@ from tests.test_interpreter import (
 )
 from tests.test_landing_poller_failure_is_visible import _activity_name, node_line
 
-PATCH_ID = "killed-landing-survives-cleanup"
+PATCH_ID = "cleanup-keeps-the-terminal"
 ARCHIVED = "archived branch"
 ARCHIVE_REFUSAL = "fatal: the archive could not be written"
 ONCE_EXHAUSTED = [True] * workflow_module._RETRIES.maximum_attempts

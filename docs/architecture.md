@@ -178,39 +178,54 @@ computes the whole ready set — nodes whose every dependency has reported `PASS
 to the cap, in declaration order as the tiebreak. The cap defaults to `1`, so an
 epic that does not ask for fan-out runs exactly as the sequential loop did: one
 node at a time, the first ready one in declaration order, re-evaluated after each
-terminal state. The cap is supplied per epic at `ergane build start` (an
+terminal state. A merge, or a rejection the landing can recover from, is acted on as
+soon as it is read: a free slot is filled then, without waiting for a running node to
+finish. The cap is supplied per epic at `ergane build start` (an
 `EpicInput` field, not a `factory.yaml` key) because how many agents a host can
 carry is a fact about the host, not about the target repo. Parallel multi-epic
 scheduling remains out of scope; the one-epic-at-a-time `.ergane/` SQLite
 constraint still holds.
 
 Per node: `PENDING → KEY_ISSUED → RUNNING → VERIFYING → PASSED | FAILED`, with
-`WAITING_OPERATOR` and `KILLED` reachable from any non-terminal state. Every attempt
-is bracketed by component 1's key lifecycle (§5.1) and routed by component 2's
-ladder (§6) — retry, debugger, escalate — with the agent's own self-report never
-touching node state (the adapter yields process outcome and termination class only).
-The bracket is per-iteration of the attempt ladder: one mint, one teardown, even
-when the code between them raises. A question that parks the node is non-terminal,
-but the attempt that asked it is terminal: teardown runs before the long wait, and
-the next attempt after an answer or expiry mints a fresh key. When the gates and the
-output check are green and the node's criteria carry acceptance scenarios, the judge
-is consulted inside a key lifecycle of its own, minted for the `judge` persona
-(resolved once at epic start, since no node names it) and constrained to that
-persona's aliases — so scoring is spend attributed to the scorer. Worktree salvage
-runs on every termination path before cleanup (principle VI). Epic states are
-`RUNNING ⇄ PAUSED`, `→ KILLED`, `→ COMPLETED` (every node terminal — which does not
-imply every node passed; the run's result carries the per-node outcomes).
+`WAITING_OPERATOR` and `KILLED` reachable from any non-terminal state. Every
+attempt is bracketed by component 1's key lifecycle (§5.1) and routed by component
+2's ladder (§6) — retry, debugger, escalate. An attempt that could not work on the
+story at all, because its agent never started, its credential was refused or no
+gate could start, spends no rung of any kind; a run of those stops on a dial of
+its own (`max_pre_agent_failures`, `max_boundary_refusals`) and its page pauses
+the epic if nobody answers. The agent's own self-report never touches node state
+(the adapter yields process outcome and termination class only). The bracket is
+per-iteration of the attempt ladder: one mint, one teardown, even when the code
+between them raises. A question that parks the node is non-terminal, but the
+attempt that asked it is terminal: teardown runs before the long wait, and the
+next attempt after an answer or expiry mints a fresh key. When the gates and the
+output check are green and the node's criteria carry acceptance scenarios, the
+judge is consulted inside a key lifecycle of its own, minted for the `judge`
+persona (resolved once at epic start, since no node names it) and constrained to
+that persona's aliases — so scoring is spend attributed to the scorer. The
+worktree is committed on every termination path before cleanup (principle VI). An
+attempt's ending salvages it. A landing's ending may follow a recovery that failed or
+was stopped, so the removal commits what is left first, and removes nothing it could
+not commit. A cleanup step that fails is reported on the node's `housekeeping:` line
+and does not change how the node ended. Epic states are `RUNNING ⇄ PAUSED`, `→
+KILLED`, `→ COMPLETED` (every node terminal — which does not imply every node
+passed; the run's result carries the per-node outcomes).
 
 **Signals and query.** `pause_epic` stops new dispatch while the in-flight nodes
 finish their full ladders; `resume_epic` continues; `kill_epic` cancels every
-in-flight attempt, salvages each, tears down keys, and marks every non-terminal
-node `KILLED`. The notifier's `escalation_resolved` signal (§9) carries a human's
-answer back into the ladder — a `PAUSE_EPIC` resolution parks the node
-`WAITING_OPERATOR` and pauses the epic, also when the page was about an agent that could
-not be started. The `epic_status` query answers with the epic state plus
-per-node status keyed in declaration order, so reading it top to bottom reads the
-epic in the order it was
-authored to run.
+in-flight attempt, salvages each, tears down keys, archives the branch of every
+node that started and did not merge, and marks every non-terminal node `KILLED`.
+A node that passed under `--halt-after-pass` keeps its branch, which is what such a
+run is for, until `ergane build reset` clears it.
+Cancelling the workflow from Temporal does the same; only a terminate skips the
+sequence, because it runs no workflow code. The notifier's `escalation_resolved`
+signal (§9) carries a human's answer back into the ladder — a `PAUSE_EPIC`
+resolution parks the node `WAITING_OPERATOR` and pauses the epic, also when the page
+was about an agent that could not be started. A resume then runs what does not wait on
+the parked node. If a story is still waiting on it once that is done, the epic pauses
+again rather than completing above work it never tried. The `epic_status` query
+answers with the epic state plus per-node status keyed in declaration order, so
+reading it top to bottom reads the epic in the order it was authored to run.
 
 **The runtime root.** Everything below that this document writes under
 `.ergane/` — worktrees, per-node homes, transcripts, process handles, and the
@@ -320,10 +335,13 @@ deliberately quiet: a directory, the trio every node is handed, a pair already
 landed in merge order, and a pair the author declared anything about (including
 a `concurrent_with` waiver) are left alone. Each inferred edge carries its
 provenance in `inferred_edges` and is reported by `ergane spec validate` under
-`slice_contention`. Validation also advises, under the same name, on a story whose
-tasks name no production file while another story may run beside it: the inference
-has nothing to compare, and that silence is not a clean answer. Naming the file in
-a task settles it, and so does declaring the write in the Refinement Record.
+`slice_contention`. It only orders: if the earlier story ends without merging, the
+later one is released and runs, where a `depends_on_merged` edge the author wrote
+would have killed it undispatched. A parked story still holds it. Validation also
+advises, under the same name, on a story whose tasks name no production file while
+another story may run beside it: the inference has nothing to compare, and that
+silence is not a clean answer. Naming the file in a task settles it, and so does
+declaring the write in the Refinement Record.
 
 ### 3.2 Operator surface: `ergane spec` and `ergane build`
 

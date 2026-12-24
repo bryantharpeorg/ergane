@@ -862,12 +862,16 @@ def _classify_auth_failure(adapter: Any, result: AdapterResult) -> AdapterResult
         return replace(result, termination=typed)
 
     archive = Path(result.transcript_path)
-    log_paths = [archive / STDOUT_LOG_NAME]
-    # 275-US2: a CLI that keeps stderr separate names its own file; one that
-    # names none keeps the Codex file the scanner has always read.
-    separate_stderr = archive / getattr(adapter, "raw_stderr_name", CODEX_STDERR_NAME)
-    if separate_stderr.is_file():
-        log_paths.append(separate_stderr)
+    # A CLI that keeps stderr separate names its own file, and prints its refusal
+    # there. Its `stdout.log` is the agent's own last message, which may quote the
+    # words without having been refused (275 FR-008). One that names none has a
+    # combined log, beside the Codex file the scanner has always read.
+    separate_stderr = getattr(adapter, "raw_stderr_name", None)
+    log_paths = (
+        [archive / separate_stderr]
+        if separate_stderr is not None
+        else [archive / STDOUT_LOG_NAME, archive / CODEX_STDERR_NAME]
+    )
     log_text = ""
     for log_path in log_paths:
         try:
@@ -1289,11 +1293,12 @@ async def archive_and_clear_remote_branch(
 ) -> list[str]:
     """Archive the node's branch and remove its live name from origin.
 
-    Runs on terminal (non-parked) paths after salvage: the local branch is
-    renamed into the archive namespace, the archive is pushed to origin, and
-    the live ref is deleted only when an archive ref already holds its tip.
-    Returns report lines: an unreachable remote or a tip no archive holds is
-    reported and left alone. What raises is a worktree git will not commit in.
+    Runs on terminal (non-parked) paths: commits what the tree still holds and
+    removes the tree, renames the local branch into the archive namespace, pushes
+    the archive, and deletes the live ref only when an archive ref holds its tip.
+    An unreachable remote, a tip no archive holds and a directory that is not this
+    clone's worktree are report lines, and each is left as it is. A tree that cannot
+    be committed raises, and is not removed.
     """
     return await asyncio.to_thread(
         worktrees.archive_and_clear_remote_branch,

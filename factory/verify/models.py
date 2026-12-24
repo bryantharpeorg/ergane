@@ -1602,8 +1602,9 @@ class AttemptRecord:
     judge_outcome: JudgeOutcome | None = None
     model_alias: str = UNRESOLVED_MODEL_ALIAS
     #: 095-US2 (FR-005): whether this attempt was a pre-agent failure — the agent
-    #: process never produced a token (US1's `Termination.PRE_AGENT_FAILURE`). A
-    #: pre-agent failure is not a rung of the ladder, so `_attempts_spent` excludes
+    #: process never produced a token (US1's `Termination.PRE_AGENT_FAILURE`), or
+    #: its CLI started and had its credential refused (`AUTH_FAILURE`, 160
+    #: FR-012). A pre-agent failure is not a rung of the ladder, so `_attempts_spent` excludes
     #: it; the flag is a property of the record rather than of the config, so the
     #: exclusion applies at every call site, including one that passes no config
     #: (plan trap 4).

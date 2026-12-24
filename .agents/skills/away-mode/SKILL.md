@@ -184,7 +184,7 @@ Each of these is here because doing it unattended cost something real.
 | Do not | Because |
 | --- | --- |
 | Delete anything — remote refs, worktrees, store rows, branches | On 2026-08-14 an agent's `rm -rf .factory` destroyed three stores and both node worktrees; recovery took a restic snapshot and half a day |
-| Terminate a workflow beyond a failed node's own retry ladder | A kill skips the sweep, and the survivors outlive it |
+| Terminate a workflow beyond a failed node's own retry ladder | `temporal workflow terminate` runs no sweep, so live keys, worktrees and open pull requests outlive it |
 | Force-push anywhere outside a node's own branch | |
 | Touch live systemd units, or dispatch a story that provisions the host | 042/US3 installs a Temporal unit on the machine this factory runs on |
 | Modify factory code while an attempt is in flight | The worker imports it live |

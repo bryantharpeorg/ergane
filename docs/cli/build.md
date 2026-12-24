@@ -136,6 +136,10 @@ on the newest finished one: `judge PASS (attempt 2)`, or `judge not run
 (attempt 1)` when that attempt never reached the judge. The attempt is named
 because it is the previous one while a retry is running.
 
+A completed epic that left a story parked or never started names it on an
+`unfinished` line above the table. `COMPLETED` alone says only that the epic
+stopped scheduling.
+
 Per-node status includes the current `persona` and `model_alias` when available.
 Use the epic's frozen workflow input and recorded dispatch for its runner and
 credential-route provenance; do not infer either from your operator client's
@@ -269,12 +273,27 @@ and why silence is a legitimate answer.
 | --- | --- |
 | `pause <epic-id>` | stop dispatching new nodes; nodes in flight finish |
 | `resume <epic-id>` | resume dispatch |
-| `kill <epic-id>` | terminate the epic; `--yes` skips the confirmation |
+| `kill <epic-id>` | stop the epic and put its work away; `--yes` skips the confirmation |
 | `reset <epic-id>` | archive what a terminated epic left behind, so it can be relaunched |
 
-**A kill skips the sweep.** Node branches, worktrees and sidecar state outlive
-the workflow, and a later relaunch will collide with them unless they are cleared
-by hand. `build salvage` is how you find what survived.
+**A kill archives the branches of unfinished stories.** Each story that started and
+did not merge has its tree committed and its branch moved to
+`archive/factory/<epic>/<node>/`, here and on origin, so the epic can be started
+again. What could not be moved, for example because origin was unreachable, is named
+on the story's `housekeeping:` line with the reason, and `reset` finishes it once
+that is dealt with. `temporal workflow terminate` runs none of this: after one, use
+`build salvage` to see what survived and `reset` to clear it.
+
+Two kinds of story are left as they are, and no `housekeeping:` line names them.
+One that passed under `--halt-after-pass` keeps its branch, because that branch is
+what the run was for. One whose status says `codex owner retained` keeps its tree
+and its branch, because the factory could not prove that its agent gave the
+credential back; settle that first. Run `reset` before you start either epic again.
+
+**A resume does not restart a parked node.** A node parked by a `PAUSE_EPIC`
+answer stays `WAITING_OPERATOR`, and so do the stories waiting on it. `resume`
+runs everything else, and then the epic pauses again if any story still waits on
+the parked one. To rebuild it, run `kill`, then `start --delta`.
 
 `reset` is keyed by the epic id like every other verb that acts on a started
 epic, and resolves the graph from `<specs-root>/<epic-id>/workgraph.json` rather

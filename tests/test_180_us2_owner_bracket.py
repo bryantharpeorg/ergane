@@ -208,12 +208,8 @@ async def run_bracket_case(
         else:
             await asyncio.wait_for(script.activity_blocked.wait(), timeout=10.0)
             await handle.cancel()
-            for _ in range(100):
-                active = owner / "active-lease.json"
-                if not active.exists() and release_results:
-                    break
-                await asyncio.sleep(0.05)
-            status = None
+            script.release_activity.set()
+            status = await asyncio.wait_for(handle.result(), timeout=30.0)
             history = await handle.fetch_history()
 
     return {
@@ -348,7 +344,7 @@ async def test_unproved_fence_retains_lease_for_recovery(
     "blocking_activity",
     ["resolve_standards", "issue_attempt_key", "run_agent_attempt"],
 )
-async def test_cancellation_retains_owner_for_idempotent_redelivery(
+async def test_cancellation_releases_the_owner_once_and_redelivery_is_harmless(
     owner_env: WorkflowEnvironment,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -363,8 +359,9 @@ async def test_cancellation_retains_owner_for_idempotent_redelivery(
     )
 
     [admission] = observed["admission_results"]
-    assert observed["release_results"] == []
-    assert (observed["owner"] / "active-lease.json").exists()
+    assert observed["status"].epic_state.value == "KILLED"
+    assert len(observed["release_results"]) == 1
+    assert not (observed["owner"] / "active-lease.json").exists()
     await Replayer(
         workflows=[EpicWorkflow],
         workflow_runner=UnsandboxedWorkflowRunner(),

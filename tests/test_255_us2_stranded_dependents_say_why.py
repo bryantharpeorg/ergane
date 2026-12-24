@@ -12,14 +12,17 @@ from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Replayer, UnsandboxedWorkflowRunner
 
 from factory.mergequeue.models import Landing, LandingConfig, LandingState, PrSnapshot, QueueOutcome
+from factory.workgraph import workflow as workflow_module
 from factory.workgraph.models import EpicState, NodeRecord, NodeState, ResolvedNode, WorkGraph
-from factory.workgraph.workflow import EpicWorkflow
+from factory.workgraph.workflow import EpicStatus, EpicWorkflow
 
+from tests.held_world import HeldWorld, patch_markers, replay, without_patches
 from tests.test_interpreter import (
     dequeued_snapshot,
     checks_failed_snapshot,
     env,  # noqa: F401 — shared Temporal fixture
     exhausted,
+    failing,
     make_graph,
     make_node,
     passing,
@@ -29,7 +32,7 @@ from tests.test_interpreter import (
     wait_for_status,
 )
 from tests.test_landing_poller_failure_is_visible import PollingWorld, node_line
-from tests.test_pause_is_not_a_kill import paused_with
+from tests.test_pause_is_not_a_kill import paused_with, resumed_then_killed
 
 
 class StalledWorld(PollingWorld):
@@ -227,16 +230,110 @@ async def test_parked_landing_leaves_its_dependent_pending_without_a_reason(
             ), timeout=60,
         )
         assert parked.nodes["us1"].landing_state == LandingState.KILLED
-        await handle.signal("resume_epic")
-        status = await asyncio.wait_for(handle.result(), timeout=60)
+        status, _ended = await resumed_then_killed(handle, lambda status: True)
 
     print("parked landing after resume:", status.epic_state.value)
     for node_id in status.nodes:
         print(node_line(status, node_id))
-    assert status.epic_state == EpicState.COMPLETED
+    assert status.epic_state == EpicState.PAUSED
     assert status.nodes["us1"].state == NodeState.WAITING_OPERATOR
     assert status.nodes["us2"].state == NodeState.PENDING
     assert status.nodes["us2"].attempt == 0
     assert status.nodes["us2"].terminal_reason is None
     assert script.sequence("us2") == []
     assert "reason:" not in node_line(status, "us2")
+
+
+async def _a_dead_landing_with_a_story_still_queued_behind_the_verdict(
+    env: WorkflowEnvironment,
+) -> tuple[HeldWorld, EpicStatus]:
+    """us1 verified and its landing died; us2 waits only for a slot; us3 ends KILLED.
+
+    One slot, and `us3` holds it until `us1`'s landing is dead. Its kill then runs
+    the lock-out while `us2` is still PENDING, which is the only moment the two
+    readings of `us1` could disagree.
+    """
+    world = HeldWorld(
+        {"us1": [passing()], "us3": [failing(n) for n in (1, 2, 3, 4)], "us2": [passing()]},
+        client=env.client, press="KILL",
+        held={("run_agent_attempt", "us3")},
+    )
+    world.script_landing("us1", dequeued_snapshot())
+    graph = make_graph([
+        make_node("us1", "US1"),
+        make_node("us3", "US3"),
+        make_node("us2", "US2", depends_on=["us1"]),
+    ])
+    async with start_epic(
+        env, world, graph=graph, landing_config=LandingConfig(poll_interval_s=0),
+    ) as handle:
+        try:
+            dead = await wait_for_status(
+                handle,
+                lambda status: "us1" in status.nodes
+                and status.nodes["us1"].landing_state == LandingState.KILLED,
+                what="us1's landing to die while us3 holds the slot",
+            )
+        finally:
+            world.release()
+        assert dead.nodes["us1"].verified
+        assert dead.nodes["us2"].state == NodeState.PENDING
+        return world, await asyncio.wait_for(handle.result(), timeout=60)
+
+
+async def test_a_verdict_outlives_the_landing_that_followed_it(
+    env: WorkflowEnvironment,
+) -> None:
+    """A `depends_on` edge opens on the verdict, so a dead landing cannot close it."""
+    world, status = await _a_dead_landing_with_a_story_still_queued_behind_the_verdict(env)
+
+    assert status.nodes["us1"].state == NodeState.KILLED
+    assert status.nodes["us3"].state == NodeState.KILLED
+    assert status.nodes["us2"].state == NodeState.MERGED
+    assert status.nodes["us2"].terminal_reason is None
+    await replay(world)
+
+
+async def test_a_history_that_closed_the_edge_still_replays(
+    env: WorkflowEnvironment, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with monkeypatch.context() as older:
+        without_patches(older, "verified-edge-outlives-its-landing")
+        world, status = await _a_dead_landing_with_a_story_still_queued_behind_the_verdict(env)
+    assert status.nodes["us2"].state == NodeState.KILLED
+    assert "verified-edge-outlives-its-landing" not in patch_markers(
+        await world.handle.fetch_history()
+    )
+    await replay(world)
+
+
+def test_a_dead_landing_still_closes_the_edge_that_waits_for_its_merge(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The two controls: nothing but a verdict opens the edge that waits for one."""
+    monkeypatch.setattr(workflow_module.workflow, "patched", lambda name: True)
+    interpreter = EpicWorkflow()
+    interpreter._nodes = {
+        "verified": NodeRecord("verified", "branch", state=NodeState.KILLED, verified=True),
+        "unverified": NodeRecord("unverified", "branch", state=NodeState.KILLED),
+        "on_verdict": NodeRecord("on_verdict", "branch"),
+        "on_no_verdict": NodeRecord("on_no_verdict", "branch"),
+        "on_merge": NodeRecord("on_merge", "branch"),
+    }
+
+    interpreter._lock_out_dependents([
+        ResolvedNode(node, "scripted-alias", ["scripted-alias"], "worktree", 60)
+        for node in (
+            make_node("on_verdict", "US1", depends_on=["verified"]),
+            make_node("on_no_verdict", "US2", depends_on=["unverified"]),
+            make_node("on_merge", "US3", depends_on_merged=["verified"]),
+        )
+    ])
+
+    assert interpreter._nodes["on_verdict"].state == NodeState.PENDING
+    assert interpreter._nodes["on_no_verdict"].terminal_reason == (
+        "not dispatched: unverified did not verify"
+    )
+    assert interpreter._nodes["on_merge"].terminal_reason == (
+        "not dispatched: verified did not merge"
+    )

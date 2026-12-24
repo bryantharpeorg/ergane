@@ -25,7 +25,11 @@ obvious from the caps alone:
   press left the escalation offering a button that could only kill the node.
 - **The debugger cycle is a rung, not an attempt.** It runs once the ordinary
   budget is gone and is limited by `debugger_cycles` alone, so an escalation that
-  grants more attempts never calls it back for a second turn.
+  grants more attempts never calls it back for a second turn. An ending that spent
+  no ordinary attempt spends no debugger or promotion cycle either: with
+  `charged_rungs_only` a rung whose agent never ran, or whose gates never started,
+  is still there to be taken. The caller says which reading applies, because a
+  workflow history recorded under the other one has to replay to the same answer.
 - **Escalation resolutions arrive as an argument, not as history.** A button
   press is not an attempt; it is a fact about attempts *allowed*. It rides in a
   keyword-only sequence defaulting to empty so that `next_action(history, config)`
@@ -161,6 +165,8 @@ def grant_produces_work(
     history: Sequence[AttemptRecord],
     config: VerificationConfig,
     escalations: Sequence[EscalationChoice | str] = (),
+    *,
+    charged_rungs_only: bool = False,
 ) -> bool:
     """Whether one more granted attempt would put this node back to work (FR-002).
 
@@ -176,6 +182,7 @@ def grant_produces_work(
             history,
             config,
             escalations=[*escalations, EscalationChoice.RETRY],
+            charged_rungs_only=charged_rungs_only,
         )
         in _PRODUCES_WORK
     )
@@ -212,13 +219,15 @@ def next_action(
     config: VerificationConfig,
     *,
     escalations: Sequence[EscalationChoice | str] = (),
+    charged_rungs_only: bool = False,
 ) -> NextAction:
     """Decide what the node does next, given everything that has happened to it.
 
     `history` is every attempt recorded for this node, oldest first, the debugger
     cycle included. `escalations` is the resolution of each escalation already
     answered, in order — absent for every decision made before an operator was
-    paged.
+    paged. `charged_rungs_only` counts a debugger or promotion cycle only when the
+    record was charged; the default counts every one, as it always did.
 
     Enum-valued fields are compared by value rather than identity throughout: an
     `AttemptRecord` that crossed a Temporal payload boundary carries the enum's
@@ -260,10 +269,10 @@ def next_action(
     if attempts_left and not _judge_vetoes_a_retry(history, config, grants):
         return NextAction.RETRY
 
-    if _promotion_available(history, config):
+    if _promotion_available(history, config, charged_rungs_only):
         return NextAction.PROMOTE
 
-    if _debugger_cycles_spent(history) < config.debugger_cycles:
+    if _debugger_cycles_spent(history, charged_rungs_only) < config.debugger_cycles:
         return NextAction.DEBUGGER
 
     return NextAction.ESCALATE
@@ -301,6 +310,7 @@ def exhausted_bound(
     config: VerificationConfig,
     *,
     escalations: Sequence[EscalationChoice | str] = (),
+    charged_rungs_only: bool = False,
 ) -> ExhaustedBound | None:
     """Which bound produced this node's `ESCALATE`, or `None` if it has not (FR-008).
 
@@ -314,8 +324,9 @@ def exhausted_bound(
     they name the rung the node **stopped on** — which is the one an operator's
     next move turns on:
 
-    - **The pre-agent bound** short-circuits first and means no rung ran at all:
-      a dead credential, and more attempts buy nothing until it is fixed.
+    - **The pre-agent bound** short-circuits first and means the latest attempts
+      took no rung at all: a dead credential, and more attempts buy nothing until
+      it is fixed.
     - **The boundary bound** is the same kind of ending for a gate boundary that
       refused every gate before any command started (142-US2): no rung ran, and
       the remedy is the host's sandbox, not a credential.
@@ -334,7 +345,10 @@ def exhausted_bound(
     `max_attempts` truthfully, and the spec asks for the three bounds an
     operator's dials actually move.
     """
-    if next_action(history, config, escalations=escalations) != NextAction.ESCALATE:
+    decided = next_action(
+        history, config, escalations=escalations, charged_rungs_only=charged_rungs_only
+    )
+    if decided != NextAction.ESCALATE:
         return None
 
     grants = len(escalations)
@@ -346,9 +360,9 @@ def exhausted_bound(
             value=config.max_pre_agent_failures,
             note=(
                 f"{pre_agent_failures_spent(history)} consecutive attempts ended "
-                "before the agent produced a token, so no rung of the ladder ever "
-                f"ran{granted}. Re-authenticate on the worker host; another "
-                "attempt buys nothing until that is done"
+                "before the agent produced a token, or with its credential refused, "
+                f"so none of them spent a rung of the ladder{granted}. Re-authenticate "
+                "on the worker host; another attempt buys nothing until that is done"
             ),
         )
 
@@ -365,7 +379,10 @@ def exhausted_bound(
             ),
         )
 
-    if config.debugger_cycles and _debugger_cycles_spent(history) >= config.debugger_cycles:
+    if (
+        config.debugger_cycles
+        and _debugger_cycles_spent(history, charged_rungs_only) >= config.debugger_cycles
+    ):
         return ExhaustedBound(
             dial="debugger_cycles",
             value=config.debugger_cycles,
@@ -449,9 +466,7 @@ def _attempts_spent(
     return sum(
         1
         for record in history
-        if record.persona not in excluded
-        and not record.pre_agent
-        and not record.uncharged_reason
+        if record.persona not in excluded and _charged(record)
     )
 
 
@@ -526,13 +541,26 @@ def boundary_bound_spent(
     return boundary_refusals_spent(history) >= config.max_boundary_refusals + grants
 
 
-def _debugger_cycles_spent(history: Sequence[AttemptRecord]) -> int:
+def _charged(record: AttemptRecord) -> bool:
+    """Whether this attempt spent the rung it ran on."""
+    return not record.pre_agent and not record.uncharged_reason
+
+
+def _debugger_cycles_spent(
+    history: Sequence[AttemptRecord], charged_only: bool = False
+) -> int:
     """How many debugger cycles have already run."""
-    return sum(1 for record in history if record.persona == DEBUGGER_PERSONA)
+    return sum(
+        1
+        for record in history
+        if record.persona == DEBUGGER_PERSONA and (_charged(record) or not charged_only)
+    )
 
 
 def _promotion_cycles_spent(
-    history: Sequence[AttemptRecord], config: VerificationConfig
+    history: Sequence[AttemptRecord],
+    config: VerificationConfig,
+    charged_only: bool = False,
 ) -> int:
     """How many promotion cycles have already run.
 
@@ -541,11 +569,17 @@ def _promotion_cycles_spent(
     fall back to the synthetic placeholder, which never appears in real history.
     """
     target = config.promotion_persona or PROMOTION_PERSONA
-    return sum(1 for record in history if record.persona == target)
+    return sum(
+        1
+        for record in history
+        if record.persona == target and (_charged(record) or not charged_only)
+    )
 
 
 def _promotion_available(
-    history: Sequence[AttemptRecord], config: VerificationConfig
+    history: Sequence[AttemptRecord],
+    config: VerificationConfig,
+    charged_only: bool = False,
 ) -> bool:
     """Whether the promotion rung is configured and still has budget.
 
@@ -563,10 +597,13 @@ def _promotion_available(
         return False
     # Never promote when the latest failure is already the stronger persona:
     # that would be a plain retry, not a promotion.
-    latest = history[-1] if history else None
+    latest = next(
+        (record for record in reversed(history) if _charged(record) or not charged_only),
+        None,
+    )
     if latest is not None and latest.persona == config.promotion_persona:
         return False
-    if _promotion_cycles_spent(history, config) >= config.promotion_cycles:
+    if _promotion_cycles_spent(history, config, charged_only) >= config.promotion_cycles:
         return False
     return True
 

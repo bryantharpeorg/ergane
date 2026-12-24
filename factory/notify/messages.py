@@ -142,13 +142,16 @@ _CHOICE_EFFECTS = {
     ),
     EscalationChoice.KILL: (
         "node: ends KILLED, its branch preserved. "
-        "epic: keeps dispatching, but every node waiting on this one is "
-        "locked out and ends KILLED with it, undispatched."
+        "epic: keeps dispatching, but every node that needs this one's work is "
+        "locked out and ends KILLED with it, undispatched. One that waits only "
+        "because both change the same file is released and runs."
     ),
     EscalationChoice.PAUSE_EPIC: (
-        "node: ends parked, not killed — nothing waiting on it is locked out. "
-        "epic: stops dispatching until you resume it; the undispatched nodes "
-        "keep their place and run then."
+        "node: ends parked, not killed, and every node waiting on it stays "
+        "undispatched with it. "
+        "epic: stops dispatching until you resume it; the nodes that do not wait "
+        "on this one run then. Resuming does not restart this one: to rebuild it, "
+        "`ergane build kill`, then start the epic again with --delta."
     ),
     EscalationChoice.KILL_EPIC: (
         "node: ends KILLED, its branch preserved. "

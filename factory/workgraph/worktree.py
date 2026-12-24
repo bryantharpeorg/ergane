@@ -688,7 +688,22 @@ def salvage(
     if _head_subject(path) == message and not _is_dirty(path):
         return _head(path)
 
-    _stage_everything(path)
+    _commit_all(path, message)
+    return _head(path)
+
+
+def _commit_all(path: Path, message: str) -> None:
+    """Commit everything a node's directory holds, to that directory's own branch.
+
+    Git looks for a repository in each parent of the directory it is run in, and
+    the runtime root normally sits inside the checkout the worker runs from. A
+    worktree removal that failed half-way can leave the directory without its
+    `.git`, and these two commands would then commit that checkout's edits and
+    untracked files instead. The ceiling stops the search at the directory, so
+    git refuses there, also when a removal is still running beside this one.
+    """
+    here = {"GIT_CEILING_DIRECTORIES": str(path.resolve().parent)}
+    _stage_everything(path, env_extra=here)
     _git(
         path,
         # The factory's automated commits never wait on a passphrase, whatever
@@ -700,9 +715,8 @@ def salvage(
         "--allow-empty",
         "-m",
         message,
-        env_extra=_SALVAGE_IDENTITY,
+        env_extra=_SALVAGE_IDENTITY | here,
     )
-    return _head(path)
 
 
 def push_branch(
@@ -1982,12 +1996,11 @@ def reset(
 ) -> list[str]:
     """Archive a terminated node's survivors and return a human action report.
 
-    The supported path after `temporal workflow terminate` (which bypasses the
-    workflow's kill sequence — see `interpreter/cancel-bypasses-kill-sequence`,
-    deliberately not fixed here).  Commits any dirty worktree state, removes the
-    directory, archives the node branch, clears that branch off `remote`, and
-    deletes the sidecar.  Idempotent: a second call finds nothing to do and
-    returns `["nothing to do"]`.
+    The supported path after `temporal workflow terminate`, which runs no
+    workflow code and so bypasses the kill sequence.  Commits any dirty worktree
+    state, removes the directory, archives the node branch, clears that branch off
+    `remote`, and deletes the sidecar.  Idempotent: a second call finds nothing to
+    do and returns `["nothing to do"]`.
 
     Only the branch's name goes: every commit reachable from the old node branch
     remains reachable from an archive ref.
@@ -2299,20 +2312,8 @@ def _commit_leftovers(epic_id: str, node_id: str, path: Path) -> None:
 
     Only for a tree the caller has asked git about: see `_sweep_worktree`.
     """
-    if not _is_dirty(path):
-        return
-    _stage_everything(path)
-    _git(
-        path,
-        "-c",
-        "commit.gpgsign=false",
-        "commit",
-        "--quiet",
-        "--allow-empty",
-        "-m",
-        archive_message(epic_id, node_id, _head(path)),
-        env_extra=_SALVAGE_IDENTITY,
-    )
+    if _is_dirty(path):
+        _commit_all(path, archive_message(epic_id, node_id, _head(path)))
 
 
 def _unused_archive_name(
