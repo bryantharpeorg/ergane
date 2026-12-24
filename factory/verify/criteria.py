@@ -89,6 +89,11 @@ _ITEM_RE = re.compile(r"^(\d+)\.\s+(.*)$")
 #: The four keywords that begin a step. Bold that is not one of them is emphasis.
 _STEP_RE = re.compile(r"\*\*(?:Given|When|Then|And)\*\*")
 
+#: A line that opens with a step, behind a list marker the grammar may not read.
+_STEP_LINE_RE = re.compile(
+    r"^\s*(?:(?P<number>\d+[.)])\s+|[-*+]\s+)?\*\*(?P<keyword>Given|When|Then|And)\*\*"
+)
+
 #: A template label line (`**Why this priority**:`) — where a narrative stops.
 _LABEL_RE = re.compile(r"^\*\*[^*]+\*\*:")
 
@@ -366,26 +371,21 @@ def _item_end(lines: Sequence[str], start: int, end: int) -> int:
 
 @dataclass(frozen=True)
 class HiddenScenarios:
-    """One story whose list ended while scenarios were still to come."""
+    """One place where a story's text and the scenarios read from it part company."""
 
     story: str
-    #: 1-indexed line of the first scenario nobody will read.
+    #: 1-indexed line of the first text the judge would miss or misread.
     line: int
-    written: int
-    parsed: int
+    problem: str
 
 
 def hidden_scenarios(text: str) -> list[HiddenScenarios]:
-    """Stories that write more scenarios than `parse_spec` reads from them.
+    """Stories whose scenario text `parse_spec` drops, or reads as one scenario.
 
     Reported here rather than raised by `parse_spec`: that is also how landed
     specs, status and the roadmap are read, and none of those may start failing
     on a document they have already accepted. Validation is where an author can
     still act on it.
-
-    A numbered line after the list counts when it states a step, or when it
-    carries the list's numbering on. A second list of something else, under its
-    own label and starting again at 1, is not a scenario anyone lost.
     """
     lines = text.splitlines()
     in_code = mask_fences(lines)
@@ -401,33 +401,90 @@ def hidden_scenarios(text: str) -> list[HiddenScenarios]:
         marker = _find_scenarios_marker(lines, in_code, index, end)
         items = [] if marker is None else _collect_items(lines, in_code, marker + 1, end)
         if items:
-            last_start, last_end = items[-1]
-            later = {
-                number: item
-                for number in range(last_end, end)
-                if not in_code[number] and (item := _ITEM_RE.match(lines[number]))
-            }
-            last = _ITEM_RE.match(lines[last_start])
-            carries_on = bool(
-                later and last
-                and int(next(iter(later.values())).group(1)) == int(last.group(1)) + 1
-            )
-            missed = [
-                number for number in later
-                if carries_on
-                or _STEP_RE.search("\n".join(lines[number : _item_end(lines, number, end)]))
-            ]
-            if missed:
-                hidden.append(
-                    HiddenScenarios(
-                        story=f"US{story.group(1)}",
-                        line=missed[0] + 1,
-                        written=len(items) + len(missed),
-                        parsed=len(items),
-                    )
+            hidden.extend(
+                HiddenScenarios(story=f"US{story.group(1)}", line=line + 1, problem=problem)
+                for line, problem in (
+                    *_merged_scenarios(lines, in_code, items),
+                    *_text_after_the_list(lines, in_code, items, end),
                 )
+            )
         index = end
     return hidden
+
+
+def _merged_scenarios(
+    lines: Sequence[str], in_code: Sequence[bool], items: Sequence[tuple[int, int]]
+) -> list[tuple[int, str]]:
+    """The first numbered scenario indented into an item that already states one.
+
+    A bulleted or numbered *step* is not that: `1. **Given**` under a title opens
+    the item's only scenario, and `2. **When**` goes on with it.
+    """
+    for start, stop in items:
+        stated = False
+        for number in range(start, stop):
+            if in_code[number]:
+                continue
+            opened = _STEP_LINE_RE.match(lines[number])
+            if stated and opened and opened["number"] and opened["keyword"] == "Given":
+                return [
+                    (
+                        number,
+                        "opens a scenario indented into the one above it, so the two "
+                        "reach the judge as one. Start it at the left margin",
+                    )
+                ]
+            stated = stated or "**Given**" in lines[number]
+    return []
+
+
+def _text_after_the_list(
+    lines: Sequence[str],
+    in_code: Sequence[bool],
+    items: Sequence[tuple[int, int]],
+    end: int,
+) -> list[tuple[int, str]]:
+    """The first scenario, or step of one, written below the end of the list.
+
+    A numbered line counts when it states a step, or when it carries the list's
+    numbering on; any other line, when it opens with a step. A second list of
+    something else, under its own label and starting again at 1, is not a scenario
+    anyone lost, and neither is prose with a keyword in the middle of it.
+    """
+    last_start, number = items[-1]
+    last = _ITEM_RE.match(lines[last_start])
+    assert last is not None  # _collect_items only yields matching lines
+    carries_on: bool | None = None
+    scenarios: list[int] = []
+    steps: list[int] = []
+    while number < end:
+        item = None if in_code[number] else _ITEM_RE.match(lines[number])
+        if item:
+            stop = _item_end(lines, number, end)
+            if carries_on is None:
+                carries_on = int(item.group(1)) == int(last.group(1)) + 1
+            if carries_on or _STEP_RE.search("\n".join(lines[number:stop])):
+                scenarios.append(number)
+            number = stop
+            continue
+        opened = None if in_code[number] else _STEP_LINE_RE.match(lines[number])
+        if opened:
+            (scenarios if opened["keyword"] == "Given" else steps).append(number)
+        number += 1
+    if not scenarios and not steps:
+        return []
+    problem = "is written after the scenario list has ended, so the judge is never shown it"
+    if scenarios:
+        problem += (
+            f": the story writes {len(items) + len(scenarios)} scenarios and only "
+            f"{len(items)} would reach the judge"
+        )
+    problem += (
+        ". A scenario opens with its number and a full stop at the left margin, and "
+        "everything else in it is indented under that; anything else at the margin "
+        "ends the list"
+    )
+    return [(min([*scenarios, *steps]), problem)]
 
 
 def _parse_scenario(

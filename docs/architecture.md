@@ -108,10 +108,11 @@ template):
 Headers match `/^(#{1,6})\s+(.+)$/` with code fences masked. Validation errors name the
 exact offender: a user story with zero acceptance scenarios, an FR without MUST/SHALL, a
 scenario item with no bold keyword steps, duplicate requirement keys, or a requested
-requirement key absent from the spec. A scenario written after its list has ended is
-refused by `ergane spec validate`, because the parser never reaches it. Spec Kit has no CLI/JSON emitter — the markdown
-parser is the sole mechanical path — and Ergane's own `specs/` corpus doubles as
-real-world fixture material (D-024).
+requirement key absent from the spec. `ergane spec validate` also refuses what the
+parser would drop or merge without a word: a scenario or a step written after its list has
+ended, and a numbered scenario indented into the one above it. Spec Kit has no CLI/JSON
+emitter — the markdown parser is the sole mechanical path — and Ergane's own `specs/`
+corpus doubles as real-world fixture material (D-024).
 
 ## 3. Orchestration: the WorkGraph interpreter (spec: `specs/005-workgraph-interpreter/`)
 
