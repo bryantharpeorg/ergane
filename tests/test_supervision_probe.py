@@ -20,6 +20,7 @@ Written before the module existed, and failing at collection:
 from __future__ import annotations
 
 import ast
+import dataclasses
 from pathlib import Path
 from typing import Any, Callable, Iterator, Sequence
 
@@ -34,6 +35,7 @@ from factory.notify.adapter import (
     unregister_adapter,
 )
 from factory.supervision.alert import AlertOutcome, StackAlert
+from factory.supervision.deploy import SweepReport
 from factory.supervision.probe import (
     DEGRADED,
     HEALTHY,
@@ -42,6 +44,9 @@ from factory.supervision.probe import (
     ProbeConfig,
     ProbeState,
     ProcessRow,
+    Verdict,
+    assess,
+    main,
     orphaned_test_servers,
     parse_process_table,
     read_state,
@@ -53,6 +58,8 @@ from factory.supervision.units import (
     LEGACY_WORKER_UNIT,
     TEMPORAL_UNIT,
     CommandResult,
+    supervision_home,
+    worker_instance,
 )
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -81,8 +88,15 @@ PS_OUTPUT = """\
 class FakeSystemctl:
     """`show` and `is-active` for units this test decided the state of."""
 
-    def __init__(self, *, active: Sequence[str] = (), down_for_us: int = 0) -> None:
+    def __init__(
+        self,
+        *,
+        active: Sequence[str] = (),
+        failed: Sequence[str] = (),
+        down_for_us: int = 0,
+    ) -> None:
         self.active = set(active)
+        self.failed = set(failed)
         self.down_for_us = down_for_us
         self.calls: list[tuple[str, ...]] = []
 
@@ -94,7 +108,7 @@ class FakeSystemctl:
         if "show" in args:
             name = args[3]
             live = name in self.active
-            state = "active" if live else "inactive"
+            state = "active" if live else "failed" if name in self.failed else "inactive"
             return CommandResult(0, f"{state}\n{0 if live else self.down_for_us}")
         return CommandResult(0, "")
 
@@ -134,6 +148,7 @@ class RecordingAdapter:
 def host(
     *,
     active: Sequence[str] = (LEGACY_WORKER_UNIT, BRIDGE_UNIT, TEMPORAL_UNIT),
+    failed: Sequence[str] = (),
     processes: str = "",
     mem_available_kb: int = 64 * 1024 * 1024,
     uptime_s: float = 10_000.0,
@@ -143,7 +158,7 @@ def host(
 ) -> Host:
     """A machine that reads exactly the way this test says it does."""
     return Host(
-        systemctl=FakeSystemctl(active=active, down_for_us=down_for_us),
+        systemctl=FakeSystemctl(active=active, failed=failed, down_for_us=down_for_us),
         process_table=lambda: processes,
         meminfo=lambda: f"MemTotal: 134217728 kB\nMemAvailable: {mem_available_kb} kB\n",
         uptime_s=lambda: uptime_s,
@@ -756,3 +771,179 @@ def test_the_probe_prints_its_verdict_on_stdout(
 # `real_host()`, read the live process table and reap what it matched, on the
 # machine whose 8,131 orphaned test servers are why this module exists. Every
 # test here hands the probe a fake `Host`; the orphans are PS_OUTPUT's string.
+
+
+# ============================================================================
+# The worker a deploy put on the floor is the worker the timer watches
+# ============================================================================
+
+
+@pytest.fixture
+def machine(monkeypatch: pytest.MonkeyPatch, messenger: RecordingAdapter) -> Callable[..., None]:
+    """The timer's own entry point, on a machine with these units up."""
+
+    def install(*active: str, failed: Sequence[str] = ()) -> None:
+        monkeypatch.setattr(
+            "factory.supervision.probe.real_host",
+            lambda: host(active=active, failed=failed),
+        )
+
+    return install
+
+
+def _deploy(*builds: str, current: str | None = None) -> None:
+    """The deployments directory, as `ergane worker deploy` leaves it."""
+    deployments = supervision_home() / "deployments"
+    for build in builds:
+        (deployments / build / "tree").mkdir(parents=True)
+    if current is not None:
+        (deployments / "current").symlink_to(current)
+
+
+def test_the_timer_watches_the_deployed_version_not_the_retired_unit(
+    machine: Callable[..., None], capsys: pytest.CaptureFixture[str]
+) -> None:
+    _deploy("abc1234", "0ld5678", current="abc1234")
+    machine(worker_instance("abc1234"), BRIDGE_UNIT, TEMPORAL_UNIT)
+
+    assert main() == 0
+    assert capsys.readouterr().out.startswith(f"{HEALTHY}:")
+
+
+def test_an_older_version_that_failed_is_noted_and_does_not_page(
+    machine: Callable[..., None],
+    messenger: RecordingAdapter,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Epics pinned to it are stuck, and the current version being up hides that."""
+    _deploy("abc1234", "0ld5678", current="abc1234")
+    machine(
+        worker_instance("abc1234"),
+        BRIDGE_UNIT,
+        TEMPORAL_UNIT,
+        failed=(worker_instance("0ld5678"),),
+    )
+
+    assert main() == 0
+    out = capsys.readouterr().out
+    assert out.startswith(f"{HEALTHY}:")
+    assert f"{worker_instance('0ld5678')} failed" in out
+    assert messenger.sent == []
+
+
+def test_an_older_version_that_was_only_stopped_is_not_noted(
+    machine: Callable[..., None], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The reaper stops a drained version before it removes the rest of it."""
+    _deploy("abc1234", "0ld5678", current="abc1234")
+    machine(worker_instance("abc1234"), BRIDGE_UNIT, TEMPORAL_UNIT)
+
+    assert main() == 0
+    assert "0ld5678" not in capsys.readouterr().out
+
+
+def test_a_deployed_worker_that_is_down_is_degraded_and_named(
+    machine: Callable[..., None],
+    messenger: RecordingAdapter,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _deploy("abc1234", current="abc1234")
+    machine(BRIDGE_UNIT, TEMPORAL_UNIT)
+
+    assert main() == 1
+    out = capsys.readouterr().out
+    assert f"{worker_instance('abc1234')} not active" in out
+    assert LEGACY_WORKER_UNIT not in out
+    assert len(messenger.sent) == 1
+
+
+def test_deployments_with_no_current_link_are_all_watched(
+    machine: Callable[..., None], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A host whose last deploy predates the link still runs versions."""
+    _deploy("abc1234", "def5678")
+    machine(worker_instance("abc1234"), BRIDGE_UNIT, TEMPORAL_UNIT)
+
+    assert main() == 1
+    out = capsys.readouterr().out
+    assert f"{worker_instance('def5678')} not active" in out
+    assert worker_instance("abc1234") not in out
+
+
+def test_a_host_that_never_deployed_still_watches_the_unit_it_has(
+    machine: Callable[..., None], capsys: pytest.CaptureFixture[str]
+) -> None:
+    machine(BRIDGE_UNIT, TEMPORAL_UNIT)
+
+    assert main() == 1
+    assert f"{LEGACY_WORKER_UNIT} not active" in capsys.readouterr().out
+
+
+def test_after_a_rollback_by_hand_the_serving_version_is_the_one_watched() -> None:
+    """The server went back to the older build, and the link still names the newer."""
+    config = ProbeConfig(
+        units=(worker_instance("newer"), BRIDGE_UNIT),
+        superseded=(worker_instance("older"), worker_instance("oldest")),
+    )
+
+    def verdict(*active: str, serving: str | None, failed: Sequence[str] = ()) -> Verdict:
+        machine = host(active=(*active, BRIDGE_UNIT), failed=failed)
+        return assess(
+            config, dataclasses.replace(machine, sweep=lambda: SweepReport(serving=serving))
+        )
+
+    outage = verdict(
+        worker_instance("newer"), serving="older", failed=(worker_instance("older"),)
+    )
+    assert outage.status == DEGRADED
+    assert outage.problems == (f"{worker_instance('older')} not active",)
+
+    stopped = verdict(
+        worker_instance("older"), serving="older", failed=(worker_instance("newer"),)
+    )
+    assert stopped.status == HEALTHY
+    assert f"{worker_instance('newer')} failed" in stopped.detail
+
+    # Another host's worker says nothing about this one's.
+    elsewhere = verdict(worker_instance("older"), serving="on-another-host")
+    assert elsewhere.problems == (f"{worker_instance('newer')} not active",)
+
+
+@pytest.mark.parametrize(
+    "mode, has_unit, code",
+    [("external", False, 0), ("external", True, 1), ("managed", False, 1)],
+)
+def test_a_temporal_that_runs_elsewhere_has_no_unit_to_be_down(
+    machine: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    mode: str,
+    has_unit: bool,
+    code: int,
+) -> None:
+    units = tmp_path / "home" / ".config/systemd/user"
+    units.mkdir(parents=True)
+    if has_unit:
+        (units / TEMPORAL_UNIT).touch()
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setattr("factory.supervision.units.declared_temporal_mode", lambda: mode)
+    _deploy("abc1234", current="abc1234")
+    machine(worker_instance("abc1234"), BRIDGE_UNIT)
+
+    assert main() == code
+    assert (f"{TEMPORAL_UNIT} not active" in capsys.readouterr().out) is bool(code)
+
+
+def test_a_layout_that_will_not_resolve_does_not_stop_the_probe(
+    machine: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The timer has to work on a host where something else is broken."""
+
+    def broken() -> None:
+        raise RuntimeError("no layout here")
+
+    monkeypatch.setattr("factory.supervision.units.resolve_layout", broken)
+    machine(LEGACY_WORKER_UNIT, BRIDGE_UNIT, TEMPORAL_UNIT)
+
+    assert main() == 0

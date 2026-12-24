@@ -281,13 +281,22 @@ A later tag carries more. Commits after 0.9.0 already add these:
   CLI (286).
 - A factory node's diff that touches `operator/bounds.yaml` is refused, in
   every repository Ergane builds (286).
+- The findings store moves to schema 3 the first time a command opens it for
+  writing. Each event then keeps its own refs, and `ergane findings list --repo`
+  reads them. 0.9.0 still opens and writes that store.
+- The stack probe watches the worker version that gets new work, so a host with
+  only versioned workers reads as healthy when they are. It asks about a Temporal
+  unit only where the host has one.
+- A reaped worker version's usage ledger, verdicts and transcripts are moved to
+  `reaped-evidence/` under the supervision home before its checkout is removed.
+  See [`ergane worker`](cli/worker.md).
 
 ## Known gaps
 
 - There is no update command yet. Each upgrade is this page, by hand.
 - An installation from git reports its revision as `unknown`.
-- The stack probe still watches only `ergane-worker.service`. A host with only
-  versioned workers reads as degraded while they are healthy.
+- In 0.9.0 the stack probe still watches only `ergane-worker.service`. A host
+  with only versioned workers reads as degraded while they are healthy.
 - These steps were rehearsed in a container with no Temporal, systemd, GitHub
   access or gateway. The rehearsal installed 0.7.0, wrote its config, a joined
   repository, skills and all four stores, upgraded, read everything back and
