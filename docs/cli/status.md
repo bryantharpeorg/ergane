@@ -55,7 +55,9 @@ usually one that was paused while its last story landed some other way.
 **queue** — the ready specs and, for each, whether it is dispatchable or what
 blocks it. Read the parenthetical: it names the branch and the exact commit
 readiness was computed against, and it says **read without fetching**. If you
-have not fetched, the queue is answering about the tree you have.
+have not fetched, the queue is answering about the tree you have. When the
+checkout is behind that commit, it adds `this checkout is N commit(s) behind it`:
+the landings are current and the states beside them are not, until you pull.
 
 **drafts** — everything at `draft`, which is the refinement backlog.
 

@@ -113,7 +113,7 @@ from factory.workgraph.landed import (
     landed_facts,
 )
 from factory.workgraph.workflow import _TERMINAL_STATES
-from factory.workgraph.worktree import landing_branch
+from factory.workgraph.worktree import _commits_behind, landing_branch
 
 #: The prefix `build`'s id seam applies; the epics section strips it back off to
 #: recover the spec directory, which is what the evidence store is keyed by.
@@ -459,12 +459,26 @@ def _readiness_basis(
             observed=True,
             detail=(
                 f"attestation, plus landings on {branch} ({head[:12]}) in {repo}, "
-                "read without fetching"
+                f"read without fetching{_distance_behind(repo, head)}"
             ),
         ),
         _observed_landed_resolver(roadmap, specs_root, repo, branch),
         _drifted_landed_resolver(roadmap, specs_root, repo, branch),
     )
+
+
+def _distance_behind(repo: Path, head: str) -> str:
+    """How much of `head` the files here do not have, or nothing to say.
+
+    The states come from this checkout and the landings from the branch, so the
+    distance between them is the size of the error the sentence admits to.
+    """
+    try:
+        behind = _commits_behind(repo, "HEAD", head)
+    except Exception:
+        # The header is an aside; the readiness beside it was read without this.
+        return ""
+    return f"; this checkout is {behind} commit(s) behind it" if behind else ""
 
 
 def _repo_holding(specs_root: Path) -> Path | None:

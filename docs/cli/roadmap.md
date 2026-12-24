@@ -143,6 +143,19 @@ committed can therefore be seen as ready and still have nothing to dispatch.
 When a spec parks for no visible reason, check whether its edits are committed
 and pushed.
 
+**The corpus follows the landing branch, if nothing is in the way.** Before each
+read the roadmap fetches the landing branch and fast-forwards the checkout it
+reads from, so a spec marked `ready` or `landed` there counts at the next tick
+without a pull. It does this only when all of these hold:
+
+- the specs root is inside the roadmap's own target repo checkout;
+- the manifest declares a `landing_branch`, and that branch is checked out;
+- no tracked file has uncommitted changes, and no commit is missing from the
+  remote.
+
+Otherwise it reads the files as they stand and logs why. To keep an edit of
+yours in force, leave it uncommitted or work on another branch.
+
 ## See also
 
 - [`ergane status`](status.md) — the roadmap's disposition alongside everything else

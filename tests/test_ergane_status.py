@@ -1364,6 +1364,35 @@ def test_the_queue_header_names_the_readiness_basis(
     assert "without fetching" in header
 
 
+def test_the_queue_header_says_how_far_behind_the_checkout_is(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    tmp_path: Path,
+) -> None:
+    """The landings are read from the branch and the states from the files.
+
+    A checkout nobody pulled answers with old states under a current commit, so
+    the header has to say that the two are not the same tree.
+    """
+    repo = _repo_with_corpus(tmp_path, land=True)
+    clone = tmp_path / "clone"
+    _git(tmp_path, "clone", "--quiet", str(repo), str(clone))
+    bare_floor(fake_temporal)
+
+    def header() -> str:
+        lines = invoke("status", str(clone / "specs")).stdout.splitlines()
+        return next(line for line in lines if line.startswith("queue"))
+
+    assert header().endswith("read without fetching)")
+
+    for number in (13, 14):
+        _git(repo, "commit", "--quiet", "--allow-empty", "-m", f"later (#{number})")
+    _git(clone, "fetch", "--quiet", "origin")
+
+    assert header().endswith(
+        "read without fetching; this checkout is 2 commit(s) behind it)"
+    )
+
+
 def test_attestation_only_is_named_as_such_when_no_repo_can_be_read(
     fake_temporal: Callable[..., FakeTemporalClient],
     specs_root: Path,

@@ -323,6 +323,80 @@ def _refresh_to_default(target_repo: str) -> CloneResult:
     return result
 
 
+#: How long the corpus read waits for the remote. The whole read has two minutes,
+#: and a run cannot start without it, so a slow remote has to lose.
+_CORPUS_FETCH_TIMEOUT_S = 30
+
+
+def follow_landing_branch(specs_root: str, target_repo: str) -> None:
+    """Bring the roadmap's own clone up to the landing branch before it is read.
+
+    `clone_target` does this too, but only for a spec that is already being
+    dispatched. The states that decide what to dispatch are read from the same
+    checkout, so on an idle roadmap nothing that landed was ever seen.
+
+    This moves strictly less than that refresh does. It is a fast-forward, made
+    only when the specs root is in `target_repo`'s own checkout, the manifest
+    declared the branch, that branch is checked out, and nothing on it is
+    missing from the remote. Anything else, a git error included, is logged and
+    the checkout is read as it stands: an operator's edit still counts, and no
+    git trouble may cost the run its corpus.
+    """
+    root = Path(specs_root)
+    if not target_repo or not root.resolve().is_relative_to(Path(target_repo).resolve()):
+        return
+    try:
+        reason = _fast_forward(root, Path(target_repo))
+    except Exception as error:
+        reason = str(error)
+    if reason:
+        logger.info("roadmap corpus: %s is read as it stands: %s", root, reason)
+
+
+def _fast_forward(root: Path, repo: Path) -> str:
+    """Fast-forward `repo` to its landing branch, or say why it was left alone."""
+    from factory.workgraph.worktree import (
+        LANDING_BASE_MANIFEST,
+        _commits_behind,
+        _default_branch,
+        _git,
+        resolve_landing_base,
+    )
+
+    # A linked worktree or a submodule sits under the clone and is not the clone.
+    checkouts = {_git(where, "rev-parse", "--show-toplevel") for where in (root, repo)}
+    if len(checkouts) != 1:
+        return f"it is not in the checkout at {repo}"
+    base = resolve_landing_base(repo)
+    if base.source != LANDING_BASE_MANIFEST:
+        return f"no landing branch is declared ({base.detail})"
+    checked_out = _default_branch(repo)
+    if checked_out != base.branch:
+        return f"{checked_out} is checked out, not {base.branch}"
+
+    # One branch and no tags: a tag the remote moved fails a whole fetch.
+    _git(
+        repo,
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        "origin",
+        f"refs/heads/{base.branch}",
+        timeout_s=_CORPUS_FETCH_TIMEOUT_S,
+    )
+    remote = f"origin/{base.branch}"
+    behind = _commits_behind(repo, "HEAD", remote)
+    if not behind:
+        return ""
+    if _work_at_risk(repo, base.branch):
+        return f"it is {behind} commit(s) behind {remote} and holds work that is not there"
+    _git(repo, "merge", "--quiet", "--ff-only", remote)
+    logger.info(
+        "roadmap corpus: moved %s forward %d commit(s) to %s", repo, behind, remote
+    )
+    return ""
+
+
 #: The clone seam — production refreshes a real clone; tests hand back a
 #: scripted result so the activity never spawns git.
 _clone_runner: Callable[[str], CloneResult] = _refresh_to_default

@@ -2096,6 +2096,7 @@ def _git(
     *args: str,
     env_extra: dict[str, str] | None = None,
     refusal: Callable[[str], str] | None = None,
+    timeout_s: float = GIT_TIMEOUT_S,
 ) -> str:
     """Run one git command in `cwd`, returning stdout; raise `WorktreeError` on failure.
 
@@ -2124,7 +2125,7 @@ def _git(
             capture_output=True,
             text=True,
             env=env,
-            timeout=GIT_TIMEOUT_S,
+            timeout=timeout_s,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         raise WorktreeError(f"git {' '.join(args)} failed in {cwd}: {exc}") from exc

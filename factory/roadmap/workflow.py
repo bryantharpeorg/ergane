@@ -106,6 +106,7 @@ with workflow.unsafe.imports_passed_through():
         count_open_epics,
         derive_spec,
         drift_for_spec,
+        follow_landing_branch,
         landed_for_spec,
         onboard_target,
         preflight_spec,
@@ -571,9 +572,15 @@ _GIT = {"start_to_close_timeout": timedelta(minutes=10), "retry_policy": _RETRIE
 
 @dataclass(frozen=True)
 class ReadCorpusInput:
-    """The specs root to read the corpus from (FR-006 corpus read)."""
+    """The specs root to read the corpus from (FR-006 corpus read).
+
+    `target_repo` is the roadmap's own clone. When the specs root is inside it,
+    the read may first bring that clone up to the landing branch
+    (`follow_landing_branch`). Empty from a run older than the field.
+    """
 
     specs_root: str
+    target_repo: str = ""
 
 
 @dataclass(frozen=True)
@@ -593,6 +600,12 @@ async def read_corpus_activity(request: ReadCorpusInput) -> Roadmap:
     parked spec: there is no spec to park, and the operator's move is to fix
     the grammar.
     """
+    return await asyncio.to_thread(_read_corpus, request)
+
+
+def _read_corpus(request: ReadCorpusInput) -> Roadmap:
+    """The blocking half: git, which may wait on a remote, and then the files."""
+    follow_landing_branch(request.specs_root, request.target_repo)
     return read_roadmap(request.specs_root)
 
 
@@ -997,7 +1010,9 @@ class RoadmapWorkflow:
             self._refill_requested = False
             self._roadmap = await workflow.execute_activity(
                 read_corpus_activity,
-                ReadCorpusInput(specs_root=request.specs_root),
+                ReadCorpusInput(
+                    specs_root=request.specs_root, target_repo=request.target_repo
+                ),
                 **_FAST,
             )
             self._previous_status = None
