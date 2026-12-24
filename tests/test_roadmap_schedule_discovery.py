@@ -217,6 +217,15 @@ class _FakeWorkflowHandle:
         return self._client.workflows[self.id].status
 
     async def signal(self, name: str, *args: Any, **kwargs: Any) -> None:
+        workflow = self._client.workflows.get(self.id)
+        if (
+            workflow is not None
+            and workflow.close_status is not WorkflowExecutionStatus.RUNNING
+        ):
+            # What the server answers for a signal to a closed run.
+            raise RPCError(
+                "workflow execution already completed", RPCStatusCode.NOT_FOUND, b""
+            )
         self._client.signals.append((self.id, name))
 
 
@@ -663,6 +672,68 @@ def test_bare_workflow_promote_signals_the_workflow(
 # ============================================================================
 # T005 / US2-S5 — the refusal names every rung, in the order tried
 # ============================================================================
+
+
+@pytest.mark.parametrize(
+    ("floor", "run_id"), [(scheduled_floor, NEWEST_RUN), (bare_floor, BARE_ID)]
+)
+def test_rescan_signals_the_open_run_and_says_nothing(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    floor: Callable[..., FakeTemporalClient],
+    run_id: str,
+) -> None:
+    client = floor(fake_temporal)
+
+    result = invoke("roadmap", "rescan", SPECS_ROOT)
+
+    assert result.code == 0, result.stderr
+    assert client.signals == [(run_id, "rescan")]
+    assert result.stdout == result.stderr == ""
+
+
+@pytest.mark.parametrize("paused", [False, True])
+def test_rescan_with_no_open_run_says_the_schedule_will_read_the_corpus(
+    fake_temporal: Callable[..., FakeTemporalClient], paused: bool
+) -> None:
+    """Between two ticks there is no run to wake, and none is needed."""
+    client = scheduled_floor(fake_temporal)
+    client.workflows[NEWEST_RUN].close_status = WorkflowExecutionStatus.COMPLETED
+    client.schedules[0].paused = paused
+
+    result = invoke("roadmap", "rescan", SPECS_ROOT)
+
+    assert result.code == 0, result.stderr
+    assert result.stderr == ""
+    assert SCHEDULE_ID in result.stdout
+    assert ("ergane roadmap resume" in result.stdout) is paused
+    assert client.signals == []
+
+
+def test_rescan_before_the_first_tick_gives_the_same_answer(
+    fake_temporal: Callable[..., FakeTemporalClient],
+) -> None:
+    fake_temporal(
+        schedules=[FakeSchedule(id=SCHEDULE_ID, action_workflow_id=BARE_ID)]
+    )
+
+    result = invoke("roadmap", "rescan", SPECS_ROOT)
+
+    assert result.code == 0, result.stderr
+    assert SCHEDULE_ID in result.stdout
+
+
+def test_rescan_of_a_finished_bare_roadmap_names_the_verb_that_starts_one(
+    fake_temporal: Callable[..., FakeTemporalClient],
+) -> None:
+    client = bare_floor(fake_temporal)
+    client.workflows[BARE_ID].close_status = WorkflowExecutionStatus.COMPLETED
+
+    result = invoke("roadmap", "rescan", SPECS_ROOT)
+
+    assert result.code != 0
+    assert result.stdout == ""
+    assert "ergane roadmap start" in result.stderr
+    assert "unexpected error" not in result.stderr
 
 
 def test_nothing_found_names_the_bare_id_the_schedule_and_the_run_prefix(

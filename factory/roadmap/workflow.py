@@ -137,6 +137,11 @@ with workflow.unsafe.imports_passed_through():
     )
 
 
+#: The patch marker for filling a slot beside a running child. Decided once per
+#: run — `workflow.patched` remembers its answer — so a run started on older code
+#: keeps that code's order to its end.
+_REFILL_PATCH = "roadmap-free-slot-is-refilled"
+
 #: Sentinel node id for a roadmap-level escalation.  A roadmap run is not a node,
 #: but the escalations table is keyed by (epic_id, node_id); this sentinel keeps
 #: roadmap failures in the same table and queryable as `node_id = 'roadmap'`.
@@ -671,6 +676,10 @@ class RoadmapWorkflow:
         self._paused = False
         self._promotions: dict[str, None] = {}
         self._rescan_requested = False
+        #: Something an operator said may have made a spec dispatchable, so a
+        #: free slot beside a running child is worth another pass. Separate from
+        #: `_rescan_requested`, which the idle wait consumes at quiescence.
+        self._refill_requested = False
         #: The last complete status, restored from the carry-over at CAN and
         #: spent by the first fresh corpus read. It is never a scheduling input.
         self._previous_status: RoadmapStatus | None = None
@@ -700,18 +709,22 @@ class RoadmapWorkflow:
         if self._initializing:
             self._early_signals.append(self.resume_roadmap)
         self._paused = False
+        self._refill_requested = True
 
     @workflow.signal
     def rescan(self) -> None:
-        """Wake an idle roadmap and re-read the corpus in the next pass (FR-007).
+        """Re-read the corpus now, if there is anywhere to put what it finds (FR-007).
 
-        A no-op when the roadmap is not idle: a `rescan` that arrives while a
-        child is in flight is recorded as a flag and consumed at the next
-        quiescence, where the loop re-reads before deciding whether to idle.
+        An idle roadmap wakes and reads. One with a child in flight reads too,
+        as long as a slot is free beside that child: this is how an operator who
+        has just made a spec ready says so, instead of waiting for the epic to
+        end. With every slot taken there is nothing to fill, and the pass that
+        follows the next completion reads the corpus anyway.
         """
         if self._initializing:
             self._early_signals.append(self.rescan)
         self._rescan_requested = True
+        self._refill_requested = True
 
     @workflow.signal
     def promote_spec(self, spec_dir: str) -> None:
@@ -729,6 +742,7 @@ class RoadmapWorkflow:
                 lambda: self._promotions.__setitem__(spec_dir, None)
             )
         self._promotions[spec_dir] = None
+        self._refill_requested = True
 
     @workflow.signal
     def unpark_spec(self, spec_dir: str) -> None:
@@ -756,6 +770,7 @@ class RoadmapWorkflow:
         if self._initializing:
             self._early_signals.append(lambda: self._parked.pop(spec_dir, None))
         self._parked.pop(spec_dir, None)
+        self._refill_requested = True
 
     @workflow.query
     def roadmap_status(self) -> RoadmapStatus:
@@ -958,6 +973,9 @@ class RoadmapWorkflow:
         completed_this_run = False
 
         while True:
+            # Everything said before this read is answered by it. A signal that
+            # lands after this line asks for one more pass.
+            self._refill_requested = False
             self._roadmap = await workflow.execute_activity(
                 read_corpus_activity,
                 ReadCorpusInput(specs_root=request.specs_root),
@@ -1015,19 +1033,39 @@ class RoadmapWorkflow:
                     count_open_epics, CountOpenInput(), **_FAST
                 )
                 free = request.max_concurrent_epics - len(open_result.open_ids)
-                # Dispatch in declaration order up to the free slots. A spec
-                # that parks inside `_dispatch` consumes no slot, so the loop
-                # below re-reads capacity and reaches the next dispatchable spec
-                # in the same run — one bad spec never stalls the line (FR-006).
-                for entry in dispatchable[: max(0, free)]:
-                    await self._dispatch(entry, request)
+                if workflow.patched(_REFILL_PATCH):
+                    # Dispatch in declaration order until the free slots are
+                    # used. Only a started child uses one: a spec that parks
+                    # leaves its slot to the next in line, in this same pass,
+                    # so one bad spec never stalls the line (FR-006).
+                    slots = max(0, free)
+                    for entry in dispatchable:
+                        if slots == 0 or self._paused:
+                            break
+                        await self._dispatch(entry, request)
+                        if entry.spec_dir in self._children:
+                            slots -= 1
+                else:
+                    for entry in dispatchable[: max(0, free)]:
+                        await self._dispatch(entry, request)
 
             if self._children:
                 # Wait for any child to complete — the event that wakes the
                 # scheduler (FR-004). Reap finished children, record their landed
                 # status, and loop to recompute readiness against the new facts.
+                # An operator's signal wakes it too while a slot is free: the
+                # limit is a rolling one, and the child still running may have
+                # hours to go. A child exists only because this run dispatched
+                # it, so the marker was already decided above and is reread here.
+                refills = workflow.patched(_REFILL_PATCH)
                 await workflow.wait_condition(
                     lambda: any(handle.done() for handle in self._children.values())
+                    or (
+                        refills
+                        and self._refill_requested
+                        and not self._paused
+                        and len(self._children) < request.max_concurrent_epics
+                    )
                 )
                 for spec_dir, handle in list(self._children.items()):
                     if not handle.done():

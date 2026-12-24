@@ -12,6 +12,7 @@ ergane roadmap pause   <specs-root>
 ergane roadmap resume  <specs-root>
 ergane roadmap promote <specs-root> --spec DIR
 ergane roadmap unpark  <specs-root> --spec DIR
+ergane roadmap rescan  <specs-root>
 ```
 
 Every verb takes the specs root as its positional argument, because that is what
@@ -42,6 +43,10 @@ rescanning at that interval and stays up.
 
 The two concurrency dials multiply. `--max-concurrent-epics 2` with
 `--max-concurrent-nodes 2` is four agents, not two.
+
+`--max-concurrent-epics` is a rolling limit. When one epic ends, its slot goes to
+the next dispatchable spec while the others keep running, and a spec that parks
+uses no slot at all.
 
 ---
 
@@ -93,6 +98,21 @@ A **park** is the roadmap declining to dispatch something it otherwise could,
 and it always has a reason — the commonest is that the spec is not visible in
 the tree the roadmap derives its delta from. `ergane status specs` reports the
 parked count; `roadmap status` names them.
+
+---
+
+## `ergane roadmap rescan <specs-root>`
+
+Read the corpus again now, and fill any free slot with what it finds.
+
+A roadmap with an epic running reads the corpus when that epic ends. A spec you
+make ready in the meantime waits for it, even with a slot free, until you say
+`rescan`. `promote`, `unpark` and `resume` need no `rescan` after them: each asks
+for the same pass itself. With every slot taken there is nothing to fill and the
+signal costs nothing.
+
+With no run open there is nothing to wake. A scheduled roadmap reads the corpus
+at the start of its next run, and the verb says so and exits 0.
 
 ---
 

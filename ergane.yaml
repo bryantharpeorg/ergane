@@ -181,6 +181,12 @@ ladder:
 # drain to a quiet floor, because at 2 the between-epics window may never open by
 # itself.
 #
+# `max_concurrent_epics` IS A ROLLING LIMIT, not a batch width. When one of two
+# epics ends, its slot goes to the next dispatchable spec while the other keeps
+# running. The roadmap reads this corpus when an epic ends, so a spec made ready
+# while one is still building waits for that, even with a slot free, unless the
+# operator says `ergane roadmap rescan specs`.
+#
 # NEITHER DIAL REACHES A RUNNING EPIC. Both are compiled into a child's `EpicInput`
 # at its own dispatch (`factory/cli/roadmap.py` says so where the operator is
 # standing when they ask), so this takes effect on the next spec the roadmap picks

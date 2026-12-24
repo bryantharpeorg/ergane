@@ -1859,6 +1859,9 @@ EXPECTED_GUARDS: dict[str, dict[str, set[tuple[str, ...]]]] = {
         "roadmap_resume_command": set(),
         "roadmap_promote_command": set(),
         "roadmap_unpark_command": set(),
+        # A signal to a closed run is answered with NOT_FOUND, which on a
+        # scheduled roadmap is the ordinary state between two ticks.
+        "roadmap_rescan_command": {("RPCError",)},
         "roadmap_status_command": {("RPCError",), ("QUERY_REFUSED",), ("Exception",)},
     },
     # 083-US3: `ergane uninstall` resolves what owns dispatch before it pauses
@@ -2164,6 +2167,7 @@ def test_no_temporal_call_site_catches_the_transport_failure_alone(
         ("factory/cli/nouns/build.py", "_worker_advertisement"),
         ("factory/cli/roadmap.py", "_connect"),
         ("factory/cli/roadmap.py", "_locate"),
+        ("factory/cli/roadmap.py", "roadmap_rescan_command"),
         ("factory/cli/roadmap.py", "roadmap_status_command"),
         ("factory/cli/status.py", "_disposition"),
         ("factory/cli/status.py", "_running_epics"),
