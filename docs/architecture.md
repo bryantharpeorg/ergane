@@ -801,8 +801,12 @@ auto-merge request or has a failed check. That read answers three questions:
 - **Where is the base branch now?** `baseRef.target.oid` is its head. A
   `CHECKS_FAILED` on a branch that has moved since the node was built is
   `BASE_MOVED` and takes the free rebase (069); on one that has not, the node is
-  charged. A genuine defect that coincides with a sibling landing therefore gets
-  the free rebase first. `max_free_rebases` bounds how often.
+  charged. A genuine defect that coincides with a sibling landing is therefore
+  answered in three steps. It gets the free rebase first. If its checks then fail
+  on a base that has not moved, D-086 archives the branch and reruns the whole
+  node from its first rung, once, and that rerun is not shown the CI log. Only a
+  later rejection is a charged recovery with the log in its prompt.
+  `max_free_rebases` bounds the free rebases and the rerun together.
 
 A read that fails is a failed poll, not an answer: it opens the
 forge-unavailable window and charges nobody.
