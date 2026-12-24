@@ -80,8 +80,16 @@ def _advice(spec_dir: Path) -> list[str]:
 
 @pytest.mark.parametrize(
     "prose",
-    ["change the validator", "write `tests/test_symbols.py`", "see `specs/001-silent/plan.md`"],
-    ids=["no-file", "only-a-test", "only-a-spec"],
+    [
+        "change the validator",
+        "write `tests/test_symbols.py`",
+        "see `specs/001-silent/plan.md`",
+        "write `web/src/page.test.tsx` and `web/src/page.spec.ts`",
+        "write `web/__tests__/page.ts` and `web/e2e/page.ts`",
+        "write `pkg/store_test.go`",
+        "add a fixture to `app/conftest.py`",
+    ],
+    ids=["no-file", "only-a-test", "only-a-spec", "suffix", "directory", "go", "conftest"],
 )
 def test_a_story_that_names_no_production_file_is_named_with_its_siblings(
     tmp_path: Path, prose: str
@@ -113,11 +121,14 @@ def test_an_overlap_the_layer_can_see_is_still_said_first(tmp_path: Path) -> Non
     "slices,graph",
     [
         ([f"edit `{FILE}`", "edit `factory/other.py`"], {}),
+        # Named like a test, and not one.
+        ([f"edit `{FILE}`", "edit `app/latest.go`"], {}),
+        ([f"edit `{FILE}`", "edit `api/openapi.spec.yaml`"], {}),
         ([f"edit `{FILE}`", "change it"], {2: "  depends_on_merged: [US1]\n"}),
         ([f"edit `{FILE}`", "change it"], {2: "  concurrent_with: [US1]\n"}),
         (["change it"], {}),
     ],
-    ids=["names-a-file", "ordered", "waived", "alone"],
+    ids=["names-a-file", "latest", "openapi-spec", "ordered", "waived", "alone"],
 )
 def test_a_story_with_nothing_to_warn_about_is_silent(
     tmp_path: Path, slices: list[str], graph: dict[int, str]

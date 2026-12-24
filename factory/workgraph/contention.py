@@ -397,10 +397,18 @@ class DeclaredWrites:
     shared: frozenset[tuple[str, str]] = frozenset()
 
 
+#: Directories that hold specs or tests, and the names a test file goes by outside
+#: one. `.spec.` counts only for a script: `openapi.spec.yaml` is not a test.
+_TEST_DIRECTORIES = frozenset({"specs", "tests", "test", "__tests__", "e2e"})
+_TEST_NAME_RE = re.compile(
+    r"test_.*|conftest\.py|.*_test\.\w+|.*\.(?:test|spec)\.[cm]?[jt]sx?"
+)
+
+
 def _is_production_file(path: str) -> bool:
     """A file two stories can collide in that is neither a spec nor a test."""
     *directories, name = path.split("/")
-    return not name.startswith("test_") and not {"specs", "tests", "test"} & set(directories)
+    return not _TEST_NAME_RE.fullmatch(name) and _TEST_DIRECTORIES.isdisjoint(directories)
 
 
 def silent_slice_messages(
