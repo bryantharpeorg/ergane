@@ -91,7 +91,8 @@ the proxy writes request rows in batches some ten seconds apart, and requires
 stable, usable token detail and agreement between request-log and key cost. It
 stops as soon as a priced key's rows add up to its spend. A free model's zero
 cost agrees with any number of rows, so its usage is confirmed only by the last
-read. Matching costs alone cannot establish completeness: free models still
+read, or, when that one fails, by the last that worked if the proxy's next batch
+was already due by then. Matching costs alone cannot establish completeness: free models still
 need token-bearing request records. Persistent inconsistencies remain partial;
 confirmed measurements survive a retry after key revocation. Live build status
 continues to report proxy cost only, explicitly labelled as an estimate.

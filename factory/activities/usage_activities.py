@@ -112,6 +112,10 @@ FINAL_READ_DELAYS = (1.0, 2.0, 4.0, 8.0, 4.0)
 #: writes no row at all, which is worse than a row that says "unknown".
 FINAL_READ_WINDOW_S = 60.0
 
+#: One batch of the proxy's spend writer, with a margin. Rows read later than
+#: this after the first read include every request the key had finished.
+SPEND_BATCH_S = 12.0
+
 #: The dimensions every rollup groups by (FR-006) — the ones whose absence a
 #: reader of the ledger cannot detect, because the row simply is not in the
 #: answer. The remaining columns may legitimately be unknown; these may not.
@@ -694,14 +698,15 @@ async def _read_final_usage(
     A successful HTTP response is not evidence of a complete request log. The
     proxy writes asynchronously and historically discarded duplicate provider IDs.
     Rows that add up to the key's own spend prove the log caught up. On a free
-    model both sides are zero whatever is missing, so only the last read, taken
-    after the proxy's next batch, may confirm one.
+    model both sides are zero whatever is missing, so only a read taken after
+    the proxy's next batch may confirm one: the last, or the last that worked.
     """
     if client is None:
         return None
     spend: float | None = None
     best = aggregate_rows([])
     previous: AggregatedUsage | None = None
+    settled: _ConfirmedUsage | None = None
     started = time.monotonic()
     for remaining, delay in zip(range(len(FINAL_READ_DELAYS), -1, -1), (0.0, *FINAL_READ_DELAYS)):
         if time.monotonic() - started + delay >= FINAL_READ_WINDOW_S:
@@ -713,10 +718,10 @@ async def _read_final_usage(
         except LiteLLMError as error:
             if error.status in (401, 403, 404):
                 break
+        late = not remaining or time.monotonic() - started >= SPEND_BATCH_S
         try:
             rows = await client.fetch_spend_log_rows(lease.key, issued_at=lease.issued_at)
         except LiteLLMError:
-            previous = None
             continue
         current = aggregate_rows(rows)
         best = max(best, current, key=_measurement_quality)
@@ -724,17 +729,30 @@ async def _read_final_usage(
             isinstance(row.get(field), int) and not isinstance(row.get(field), bool) and row[field] >= 0
             for row in rows for field in ("prompt_tokens", "completion_tokens")
         )
-        consistent = spend is not None and math.isclose(current.spend_usd, spend, rel_tol=1e-6, abs_tol=1e-8)
+        consistent = _spend_agrees(current, spend)
         priced = bool(spend) or bool(current.spend_usd)
-        if usable and consistent and current == previous and (priced or not remaining):
-            return _ConfirmedUsage(
+        settled = None
+        if usable and consistent and current == previous:
+            reading = _ConfirmedUsage(
                 spend, current, observations=_observations(rows, lease)
             )
+            if priced:
+                return reading
+            settled = reading if late else None
         previous = current
+    # A read that failed after this one says nothing about its rows, but the key's
+    # spend is read on its own and may have moved since.
+    consistent = settled is not None and _spend_agrees(settled.aggregate, spend)
+    if consistent:
+        return settled
     if spend is None and best.request_count is None:
         return None
     status = "partial" if best.prompt_tokens is not None or best.completion_tokens is not None else "unknown"
     return _ConfirmedUsage(spend, best, status=status)
+
+
+def _spend_agrees(rows: AggregatedUsage, spend: float | None) -> bool:
+    return spend is not None and math.isclose(rows.spend_usd, spend, rel_tol=1e-6, abs_tol=1e-8)
 
 
 def _measurement_quality(value: AggregatedUsage) -> tuple[int, int, int]:

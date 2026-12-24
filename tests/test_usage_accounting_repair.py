@@ -131,6 +131,56 @@ async def test_a_free_key_is_not_confirmed_before_its_later_rows_can_arrive(leas
     assert reading.aggregate.request_count == 2
 
 
+class FailingLateProxy(LateProxy):
+    """A `LateProxy` whose request log stops answering some seconds after teardown began."""
+
+    def __init__(self, clock, *arrivals, fails_from, **fields):
+        super().__init__(clock, *arrivals, **fields)
+        self.fails_from = fails_from
+
+    async def fetch_spend_log_rows(self, key, *, issued_at):
+        if self.clock.now >= self.fails_from:
+            raise LiteLLMError('no answer')
+        return await super().fetch_spend_log_rows(key, issued_at=issued_at)
+
+    async def get_spend(self, key):
+        return self.spend
+
+
+@pytest.mark.asyncio
+async def test_one_failed_read_at_the_end_does_not_undo_what_the_reads_before_it_settled(lease, clock):
+    reading = await activities._read_final_usage(FailingLateProxy(clock, 0, fails_from=sum(FINAL_READ_DELAYS)), lease)
+    assert (reading.status, reading.aggregate.request_count, len(reading.observations)) == ('complete', 1, 1)
+
+
+@pytest.mark.asyncio
+async def test_a_free_key_last_read_before_the_next_batch_stays_unconfirmed(lease, clock):
+    reading = await activities._read_final_usage(FailingLateProxy(clock, 0, 10, fails_from=9), lease)
+    assert (reading.status, reading.aggregate.request_count, reading.observations) == ('partial', 1, ())
+
+
+@pytest.mark.asyncio
+async def test_a_spend_that_moved_after_the_last_good_read_is_not_confirmed(lease, clock):
+    class Priced(FailingLateProxy):
+        async def get_spend(self, key):
+            return 0.5 if self.clock.now >= self.fails_from else 0.0
+
+    reading = await activities._read_final_usage(Priced(clock, 0, fails_from=sum(FINAL_READ_DELAYS)), lease)
+    assert (reading.status, reading.spend_usd) == ('partial', 0.5)
+
+
+@pytest.mark.asyncio
+async def test_a_slow_proxy_that_runs_out_of_time_is_confirmed_by_the_reads_it_did_answer(lease, clock):
+    class Slow(LateProxy):
+        async def get_spend(self, key):
+            await clock.sleep(20)
+            return 0.0
+
+    reading = await activities._read_final_usage(Slow(clock, 0), lease)
+    assert (reading.status, reading.aggregate.request_count) == ('complete', 1)
+    assert clock.now < 90
+
+
 @pytest.mark.asyncio
 async def test_a_priced_key_whose_rows_match_its_spend_is_confirmed_at_once(lease, clock):
     reading = await activities._read_final_usage(LateProxy(clock, 0, spend=0.5), lease)
