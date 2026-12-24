@@ -9,9 +9,9 @@ real script on a tiny repository whose gate writes down the environment it got.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from pathlib import Path
-
 
 from factory.verify.gates import SCRUBBED_ENV_ALLOWLIST
 
@@ -93,8 +93,18 @@ def test_live_tiers_are_an_explicit_and_loud_choice(tmp_path: Path) -> None:
     assert "live-value" not in gated.output
 
 
-def test_the_gate_gets_what_the_factorys_own_gate_gets(tmp_path: Path) -> None:
-    """The script repeats the allowlist, so this is what keeps the two the same."""
+def test_the_script_names_what_the_factorys_own_gate_gets_and_uvs_folders() -> None:
+    """The script repeats the allowlist, so this is what keeps the two the same.
+
+    Both ways: a credential added to the script's list would reach the gate, and
+    no run of the script could show it to a test that did not know its name.
+    """
+    script = GATE_COMMIT.read_text(encoding="utf-8").replace("\\\n", " ")
+    [names] = re.findall(r"^ *for name in (.*); do$", script, re.MULTILINE)
+    assert sorted(names.split()) == sorted([*SCRUBBED_ENV_ALLOWLIST, *UV])
+
+
+def test_every_name_the_script_lists_reaches_the_gate(tmp_path: Path) -> None:
     fixed = {"PATH", "HOME", "TMPDIR"}
     given = {name: "C" for name in (*SCRUBBED_ENV_ALLOWLIST, *UV) if name not in fixed}
     gated = Gated(tmp_path, **given)
