@@ -335,6 +335,7 @@ with workflow.unsafe.imports_passed_through():
         pre_agent_note,
     )
     from factory.workgraph.contract import frozen_contract_files
+    from factory.workgraph.landed import hand_landing_lines
     from factory.workgraph.prompt import (
         AttemptEvidence,
         LandingEvidence,
@@ -1956,7 +1957,9 @@ class EpicWorkflow:
         # to the verdict rather than only to which findings get collected.
         if self._halt_after_pass:
             failed = [f for f in failed if not _is_landing_only_check(f.check)]
-            if not failed:
+            # `blocking`, as the profile's own verdict reads them: a warning left
+            # over from the landing findings refuses nothing by itself.
+            if not any(f.blocking for f in failed):
                 workflow.logger.info(
                     "target repo %s has no forge the factory can read; dispatching "
                     "anyway because --halt-after-pass means this epic never lands",
@@ -6725,6 +6728,12 @@ class EpicWorkflow:
         history_summary = render_landing_history(record.landing)
         if note:
             history_summary = f"{history_summary}\n\n{note}"
+        # The branch survives every answer to this page, and landing it by hand is
+        # what an operator does with it. Said last: a long history is clipped from
+        # the front, and only the check evidence comes after this.
+        recipe = hand_landing_lines(epic_id=graph.epic_id, node_id=record.node_id)
+        if recipe:
+            history_summary = "\n".join([history_summary, "", *recipe])
         outcome = await self._page_the_operator(
             record,
             EscalationRequest(

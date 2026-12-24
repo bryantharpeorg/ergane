@@ -3238,3 +3238,108 @@ drafts already claim D-102 (spec 290) and D-102 to D-123 (the brownfield
 specs), so this entry takes D-124 and leaves those numbers to them. The
 number was re-checked against the landed log at `8953a413` when this spec
 was flipped.
+
+## D-125 · Four decision numbers name two entries each; this says which one a citation means (decided)
+
+Decided 2026-12-23, during the bug bash of that date, under the operator's
+general instruction to fix open bugs. The operator has not ruled on this entry
+individually. It is bookkeeping: it supersedes nothing, and no older entry is
+edited or renumbered.
+
+1. **What each repeated number means where it is already cited.**
+   - D-036 is both "Landing attribution: declare the branch and read history
+     honestly" and "A scheduler that dies says so: roadmap failure reporting is
+     evidence-first and throttled". No code, test or standard cites the number.
+   - D-037 is both "The `ergane` CLI supersedes the four legacy console scripts
+     and their divergent exit-code tables" and "The judge sees the diff and
+     nothing else: acceptance criteria must be provable from it". Every citation
+     in the tests, the docs and the constitution means the second.
+   - D-045 is both "The sanctioned exception to "no human-written production
+     code": explicit, visible, and counted" and "Test-time isolation from the
+     live evidence store is enforced, not conventional". Every citation in the
+     code, the tests and the docs means the second.
+   - D-046 is both "Loop composition is declared data; environment-constraints
+     wording amended" and "The forge is an adapter, and GitHub is the reference
+     implementation". The constitution's 2.4.0 history note means the first. The
+     code and the tests mean the second.
+2. **A new citation of one of these four numbers adds the entry's title.** So
+   does an entry that supersedes one of them.
+3. **New entries go at the end of the file.** The descending block at the top,
+   from D-049 down to D-036, is history and stays where it is. The numbers at the
+   end are not in order either, so the last entry does not show the highest one.
+4. **A new entry takes the number above the highest one in the file**, skipping
+   any that an open draft already claims. `tests/test_decision_log.py` fails when
+   a number is used twice. The merge queue tests the merged tree, so it also
+   catches two pull requests that took the same number.
+
+**Why**: "Take the next free number" could not be done by reading the end of the
+file, and four numbers were taken twice before anything checked. A number that
+names two entries can be neither superseded nor cited without guessing.
+
+## D-126 · A compiled work graph is a local build output and is not committed (decided)
+
+Decided 2026-12-23, during the bug bash of that date, under the operator's
+general instruction to fix open bugs. The operator has not ruled on this entry
+individually. It narrows one sentence of D-025 and leaves the rest of that entry
+standing.
+
+- `specs/<spec>/workgraph.json` is ignored by git in this repository. The 100
+  copies that were committed are removed; git history keeps them, and
+  `ergane spec derive <spec-dir>` writes a current one.
+- D-025 said the compiled artifact stays "inspectable and diffable next to the
+  spec it came from". It still sits there on the machine that derived it. What
+  is reviewed and compared in git is the spec's `## Work Graph` section.
+- `workgraph-remainder.json` files, which record how some early epics were
+  dispatched by hand, and the graphs under `tests/fixtures/` stay committed.
+
+**Why**: 100 of about 260 specs had a committed copy, and none had been added or
+refreshed since September. At least twelve no longer matched their spec, and
+none named a target repository path that belongs to this host. `ergane build
+reset <epic-id>` acts on the path that file names when it is there, and compiles
+the spec itself when it is not.
+
+## D-127 · A readiness check sends no message unless asked, and `ergane init` spends no token (decided)
+
+**Date**: 2026-12-23
+
+**Source**: Made during the 2026-12-23 bug bash, under the operator's general
+instruction to fix the open bugs. The operator has not ruled on this decision
+individually.
+
+**Decision**: The escalation check in the control-plane battery asks Telegram
+two questions that send no message: which bot the token belongs to (`getMe`),
+and whether that bot can see the configured chat (`getChat`). It passes when
+both answer. It delivers a test message only when
+`ergane install --verify --send-test-message` asks for one, and then the check
+also fails if that message does not arrive. No other caller of the battery can
+ask: `ergane init`, its `--wire` and `--check`, the write paths of
+`ergane install`, and the engine upgrade never page anyone.
+
+This replaces spec 033's third verification scenario, "a test message is
+delivered through it and the finding names the transport and what was
+delivered", for every run without the flag. The spec's text stays as it landed.
+The deferral it records, that delivery and expiry are proven by 041's lifecycle
+and not here, is unchanged and is still printed.
+
+`ergane init`, `--wire` and `--check` also leave the LLM check un-run. It mints a
+key and completes a token on every alias, so it stays with
+`ergane install --verify` and with the write paths of `ergane install`. The
+`control_plane` line in the readiness report names the check it left out and the
+command that runs it, does not count it as passed, and still fails when nothing
+ran at all. The escalation check stays in, because it now sends nothing.
+
+**What it gives up**: seeing a chat does not prove the bot may post in it. The
+finding claims only that the bot can see the chat, says no message was sent,
+and names the flag that settles the rest. A repository can also read as ready
+while a model alias is broken; `ergane install --verify` is the check that finds
+that out.
+
+**Why**: One operator repairing one install received eight messages in thirteen
+minutes from checks meant to be run again and again. That trains an operator to
+mute the only channel on which the factory asks for a decision. Draft spec 138
+proposed keeping one delivery per install, remembered in a file beside the
+config. An explicit flag removes the same harm with no record to write, key or
+lose.
+
+**Number**: The landed log ends at D-124 at `5d6ccb5a`. Each lane of the bug bash
+was given its own number so that none collide, and this one was given D-127.

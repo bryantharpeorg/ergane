@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+import subprocess
 from pathlib import Path
 
 import factory.doctor.cli as _doctor_cli
@@ -41,10 +42,19 @@ from factory.config import (
 )
 from factory.doctor.store import connect_readonly, get_finding
 from factory.doctor.triage import _declaration
-from factory.roadmap.models import RoadmapError, _split_frontmatter, read_roadmap
-from factory.verify.criteria import parse_spec
+from factory.roadmap.models import RoadmapError, SpecState, _split_frontmatter, read_roadmap
+from factory.verify.criteria import mask_fences, parse_spec
 from factory.verify.models import RequirementKind
 from factory.workgraph.cli import SPEC_NAME
+from factory.workgraph.landed import (
+    COMPONENT_NAMES,
+    SpecNotOnLandingBranch,
+    _declaration_text,
+    changed_components,
+    fingerprint,
+    fingerprint_for,
+    landed_facts,
+)
 from factory.workgraph.models import (
     WorkGraph,
     WorkGraphError,
@@ -52,12 +62,23 @@ from factory.workgraph.models import (
     validate_workgraph,
 )
 from factory.workgraph.prompt import TASKS_DOCUMENT
-from factory.workgraph.worktree import resolve_factory_root
+from factory.workgraph.worktree import (
+    WorktreeError,
+    landing_branch,
+    resolve_factory_root,
+)
 
 from factory.spec import SpecFinding as _ValidateFinding
+from factory.spec.anchors import _DISPATCHABLE_STATES, _spec_state
 
 #: The id grammar the criteria parser mints for acceptance scenarios.
 _SCENARIO_ID_RE = re.compile(r"US\d+-S\d+")
+
+#: A body status line that opens with a bare state word. `Drafted the night …` is
+#: a sentence about the spec, not a claim about its state, and does not match.
+_STATUS_LINE_RE = re.compile(
+    rf"^\*\*Status\*\*:\s*\**({'|'.join(SpecState)})\b", re.IGNORECASE
+)
 
 #: A registry that answers for every persona the graph names, so
 # `validate_workgraph` checks only structural rules, not persona resolution.
@@ -134,6 +155,43 @@ def _check_frontmatter(spec_dir: Path, epic_id: str, findings: list[_ValidateFin
                 findings.append(_ValidateFinding("frontmatter", str(finding)))
     except OSError as error:
         findings.append(_ValidateFinding("frontmatter", f"cannot read specs root {specs_root}: {error}"))
+
+    try:
+        spec_text = (spec_dir / SPEC_NAME).read_text(encoding="utf-8")
+    except OSError:
+        # `read_roadmap` already named what it could not read.
+        return
+    _check_status_line(spec_text, findings)
+
+
+def _check_status_line(spec_text: str, findings: list[_ValidateFinding]) -> None:
+    """Advise when the body's `**Status**:` line contradicts the declared state.
+
+    The roadmap reads only the frontmatter, so the line decides nothing and is
+    never a refusal. It is still the first state a person reading the page meets,
+    and one that disagrees sends them the wrong way.
+    """
+    block, body = _split_frontmatter(spec_text)
+    state, _fixes = _declaration(block)
+    if state not in set(SpecState):
+        # Nothing declared, or a value the grammar already refuses.
+        return
+    lines = body.splitlines()
+    for line, fenced in zip(lines, mask_fences(lines)):
+        claimed = None if fenced else _STATUS_LINE_RE.match(line)
+        if claimed is None:
+            continue
+        if claimed.group(1).lower() != state:
+            findings.append(
+                _ValidateFinding(
+                    "frontmatter",
+                    f"the body says `{claimed.group(0)}` but the frontmatter says "
+                    f"`state: {state}`; the roadmap reads only the frontmatter, so "
+                    "delete the body line or make it agree",
+                    severity="advisory",
+                )
+            )
+        return
 
 
 def _check_fixes(
@@ -322,3 +380,92 @@ def _check_scenario_coverage(
                 severity="advisory",
             )
         )
+
+
+def _check_landed_drift(
+    spec_dir: Path,
+    spec_text: str,
+    target_repo: str,
+    findings: list[_ValidateFinding],
+    skipped: list[dict[str, str]],
+    checked: list[str],
+) -> None:
+    """Name each landed story this text would reopen, while it is still an edit.
+
+    A story whose fingerprint differs from the one at its landing commit is
+    dispatched again, on a base that already contains its work. No diff can then
+    show its requirements being met, so the attempts run out while the real work
+    sits landed. An advisory and not a refusal: reopening is sometimes meant.
+
+    Reads the clone as it stands, without fetching. A story whose landing commit
+    holds no spec has nothing to be compared with. With no landed story there was
+    nothing to check, and `checked` does not claim it.
+
+    Only for a spec that can still be dispatched. A `landed` one is not until its
+    state is changed, the roadmap shows it as `amended` meanwhile, and finding an
+    attested landing walks the whole history: seconds a spec, to say it twice.
+
+    `spec_text` must compile, or every landed story of a text with one stray
+    bracket would be named as taken out of it. The landed text may be anything,
+    and whatever is wrong with it is a reason not to have checked: the refusals
+    the other layers found are waiting to be printed.
+    """
+    # A spec that declares no state is a draft, as the roadmap reads it.
+    if (_spec_state(spec_text) or "draft") not in _DISPATCHABLE_STATES:
+        return
+
+    def skip(reason: str) -> None:
+        skipped.append({"layer": "landed_drift", "reason": reason})
+
+    # The name, not the path: a checkout's spec is validated against the clone
+    # the worker builds in, and both keep it at `specs/<epic>/spec.md`.
+    folder, epic_id = spec_dir.resolve().parts[-2:]
+    if folder != "specs":
+        skip(f"landings are read for the specs in specs/, and this one is in {folder}/")
+        return
+    try:
+        facts = landed_facts(
+            target_repo,
+            epic_id,
+            default_branch=landing_branch(target_repo),
+            fetch=False,
+        )
+        pinned = {
+            story_key: fingerprint(target_repo, fact.commit, epic_id, story_key)
+            for story_key, fact in sorted(facts.items())
+        }
+        current = {story_key: fingerprint_for(spec_text, story_key) for story_key in pinned}
+    except SpecNotOnLandingBranch:
+        return
+    except (WorktreeError, OSError, subprocess.SubprocessError, ValueError) as error:
+        # `ValueError` is a landed text that does not parse, a history that does
+        # not decode, or a date no calendar has. The first line only: git's own
+        # follows it, and a report's reason is one line.
+        reason = str(error).partition("\n")[0]
+        skip(f"what has landed could not be read: {reason}")
+        return
+    if not facts:
+        return
+
+    for story_key, baseline in pinned.items():
+        if baseline.digest is None or baseline.digest == current[story_key].digest:
+            continue
+        landed = f"{story_key} landed at {facts[story_key].commit[:12]}"
+        if _declaration_text(spec_text, story_key) is None:
+            message = (
+                f"{landed} and this spec no longer declares it, so the next "
+                "dispatch is refused: landed story numbers are immutable. Restore "
+                "the landed text"
+            )
+        else:
+            changed = " and ".join(
+                COMPONENT_NAMES[name]
+                for name in changed_components(current[story_key], baseline)
+            )
+            message = (
+                f"{landed} and its {changed} changed since, so the next dispatch "
+                "reopens it on a base that already contains its work. Put new work "
+                "under a new story number, or restore the landed text"
+            )
+        findings.append(_ValidateFinding("landed_drift", message, severity="advisory"))
+    checked.append("landed_drift")

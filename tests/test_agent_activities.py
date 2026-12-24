@@ -71,7 +71,6 @@ import asyncio
 import inspect
 import json
 import os
-import subprocess
 import time
 import uuid
 from dataclasses import replace
@@ -135,7 +134,7 @@ from factory.workgraph.worktree import (
     branch_name,
 )
 from tests.stub_agent import TRANSCRIPT_START, install_as, last_invocation, session_transcript_path, write_control
-from tests.target_repo import git, git_env
+from tests.target_repo import git, ref_exists
 
 EPIC = "003-merge-queue"
 NODE = "us1"
@@ -462,16 +461,6 @@ def subject(path: Path, ref: str = "HEAD") -> str:
 
 def commit_count(path: Path, ref: str = "HEAD") -> int:
     return int(git(path, "rev-list", "--count", ref).strip())
-
-
-def ref_exists(repo: Path, ref: str) -> bool:
-    completed = subprocess.run(
-        ["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", ref],
-        capture_output=True,
-        text=True,
-        env=git_env(),
-    )
-    return completed.returncode == 0
 
 
 def dirty(worktree: Path) -> None:

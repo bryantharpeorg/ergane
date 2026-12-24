@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any, Callable, NamedTuple
 
 import pytest
+from temporalio.client import WorkflowQueryFailedError
 from temporalio.service import RPCError, RPCStatusCode
 
 import factory.cli.nouns as nouns
@@ -46,6 +47,7 @@ from factory.env import (
 )
 from factory.notify.messages import EVIDENCE_TAIL_LINES
 from factory.verify.models import (
+    UNCHARGED_ANSWERED_QUESTION,
     GateResult,
     GateStatus,
     JudgeOutcome,
@@ -105,6 +107,7 @@ class _FakeWorkflowHandle:
             raise RPCError("workflow not found", RPCStatusCode.NOT_FOUND, b"")
         return SimpleNamespace(
             id=self.id,
+            run_id=self._client.run_id,
             status=SimpleNamespace(name="RUNNING"),
             raw_description=SimpleNamespace(pending_activities=[]),
         )
@@ -120,8 +123,13 @@ class _FakeWorkflowHandle:
 
 
 class _FakeWhyClient:
-    def __init__(self, *, workflows: dict[str, Any] | None = None) -> None:
+    """`run_id` is the dispatch the epic is on: `store_result`'s own by default."""
+
+    def __init__(
+        self, *, workflows: dict[str, Any] | None = None, run_id: str = "run-abc"
+    ) -> None:
         self.workflows = dict(workflows or {})
+        self.run_id = run_id
 
     def get_workflow_handle(self, workflow_id: str, **kwargs: Any) -> Any:
         return _FakeWorkflowHandle(self, workflow_id)
@@ -595,6 +603,57 @@ def test_a_passed_node_says_it_has_no_failure_to_explain(
     assert "CONFLICT" not in out
 
 
+# --- a landing that ended unmerged says how to land the branch by hand --------
+
+
+def _landing_document(landing_state: str) -> dict[str, Any]:
+    return status_document(
+        terminal_reason=None,
+        nodes={
+            DEAD_NODE: {
+                "state": landing_state,
+                "attempt": 1,
+                "branch": f"factory/{EPIC_ID}/{DEAD_NODE}",
+                "verified": True,
+                "landing_state": landing_state,
+                "landing_history": [
+                    {"at": "2026-09-06T10:05:00Z", "outcome": "CHECKS_FAILED"}
+                ],
+                "recovery_cycles": 1,
+                "terminal_reason": None,
+                "rejection_cause": None,
+                "housekeeping_report": None,
+            }
+        },
+    )
+
+
+@pytest.mark.parametrize("verb", ["why", "status"])
+@pytest.mark.parametrize(("landing_state", "told"), [("KILLED", True), ("MERGED", False)])
+def test_a_killed_landing_tells_the_operator_what_a_hand_landing_must_carry(
+    seeded_store: Path,
+    factory_root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    verb: str,
+    landing_state: str,
+    told: bool,
+) -> None:
+    """The recipe has to be where the operator is before they land the branch.
+
+    `spec landed` printed it only after a landing had already been missed.
+    """
+    patch_client(
+        monkeypatch,
+        _FakeWhyClient(workflows={f"epic-{EPIC_ID}": _landing_document(landing_state)}),
+    )
+
+    run = invoke("build", verb, EPIC_ID)
+
+    assert run.code == 0, run.stderr
+    assert (f"title:   {EPIC_ID}/us1: US1\n" in run.stdout) is told
+    assert (f"trailer: Rescue: {EPIC_ID}/us1: US1\n" in run.stdout) is told
+
+
 # --- the seam the verb dials, and what it refuses -----------------------------
 
 
@@ -642,8 +701,6 @@ def test_a_refused_query_degrades_to_the_store_half(
     """A query the workflow will not answer is a degraded reading, not a
     failed command: the store half of the chain is still real, and the ending
     is said to be unavailable rather than silently missing."""
-    from temporalio.client import WorkflowQueryFailedError
-
     patch_client(
         monkeypatch,
         _FakeWhyClient(
@@ -658,3 +715,183 @@ def test_a_refused_query_degrades_to_the_store_half(
     assert "E   assert 1 == 2" in out, "the store half survives the refusal"
     assert "ending: unavailable" in out
     assert "epic_status" in out
+
+
+# --- a node that failed and is still going ------------------------------------
+#
+# The verb answered "no failure to explain" for every node that had not ended,
+# so while attempt 2 ran the only account of attempt 1's failure an operator
+# could reach was the running agent's own transcript.
+
+FEEDBACK = "US3-S1: no highlight class appears anywhere in the diff."
+
+
+def judged_failure(attempt: int = 1, dispatch: str = "run-abc") -> Any:
+    return store_result(
+        node_id=DEAD_NODE,
+        attempt=attempt,
+        gates=[],
+        judge=JudgeVerdict(
+            outcome=JudgeOutcome.RETRY,
+            findings=[],
+            feedback=FEEDBACK,
+            judge_attempt=1,
+            truncated_input=False,
+            model_alias="judge-alias",
+        ),
+        dispatch=dispatch,
+    )
+
+
+def why_live(
+    seeded_store: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *rows: Any,
+    run_id: str = "run-abc",
+    **node: Any,
+) -> list[str]:
+    """`build why` on one node that `epic_status` reports as `node` does, in `run_id`."""
+    conn = sqlite3.connect(seeded_store)
+    for row in rows:
+        upsert_result(conn, row)
+    conn.close()
+    document = status_document(
+        terminal_reason=None,
+        nodes={DEAD_NODE: {"landing_state": None, "landing_history": [], **node}},
+    )
+    patch_client(
+        monkeypatch,
+        _FakeWhyClient(workflows={f"epic-{EPIC_ID}": document}, run_id=run_id),
+    )
+    run = invoke("build", "why", EPIC_ID, DEAD_NODE)
+    assert run.code == 0, run.stderr
+    return run.stdout.splitlines()
+
+
+@pytest.mark.parametrize("state", ["RUNNING", "VERIFYING", "WAITING_OPERATOR"])
+def test_a_live_node_explains_the_attempt_that_failed(
+    state: str,
+    seeded_store: Path,
+    factory_root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lines = why_live(
+        seeded_store, monkeypatch, judged_failure(), state=state, attempt=2
+    )
+
+    assert any(FEEDBACK in line for line in lines), lines
+    assert not any("no failure to explain" in line for line in lines)
+    # Where it stands comes first, and nothing calls a past failure an ending.
+    assert lines[2] == f"  now: {state} attempt 2"
+    assert not any("ending:" in line for line in lines)
+    assert not any("earlier dispatch" in line for line in lines)
+
+
+@pytest.mark.parametrize("state", ["MERGED", "PASSED"])
+def test_a_node_that_passed_on_its_retry_has_no_failure_to_explain(
+    state: str,
+    seeded_store: Path,
+    factory_root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The control. PASSED is where an epic started with --halt-after-pass rests."""
+    lines = why_live(
+        seeded_store, monkeypatch, judged_failure(), state=state, attempt=2
+    )
+
+    assert lines[1:] == [f"{DEAD_NODE}: no failure to explain"]
+
+
+def test_a_running_node_with_no_failure_has_none_to_explain(
+    seeded_store: Path, factory_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    passing = GateResult(
+        name="test",
+        command="uv run pytest -q",
+        status=GateStatus.PASS,
+        exit_code=0,
+        duration_s=1.0,
+        output_tail="",
+    )
+    lines = why_live(
+        seeded_store,
+        monkeypatch,
+        store_result(node_id=DEAD_NODE, attempt=1, gates=[passing]),
+        state="RUNNING",
+        attempt=1,
+    )
+
+    assert lines[1:] == [f"{DEAD_NODE}: no failure to explain"]
+
+
+def test_an_earlier_dispatchs_failures_are_not_the_running_ones(
+    seeded_store: Path, factory_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Attempt numbers restart with each dispatch, so two attempt 1s need telling apart."""
+    current = store_result(node_id=DEAD_NODE, attempt=1, dispatch="run-new")
+    lines = why_live(
+        seeded_store,
+        monkeypatch,
+        replace(judged_failure(), finished_at="2026-09-01T10:03:00Z"),
+        replace(current, finished_at="2026-09-09T10:03:00Z"),
+        run_id="run-new",
+        state="RUNNING",
+        attempt=2,
+    )
+
+    earlier = lines.index("  earlier dispatch run-abc")
+    attempts = [n for n, line in enumerate(lines) if line.startswith("  attempt 1:")]
+    assert attempts[0] < earlier < attempts[1]
+    assert next(n for n, line in enumerate(lines) if FEEDBACK in line) > earlier
+
+
+#: What `epic_status` records for an attempt that ended on a question and never
+#: reached a gate: answered, and expired. The second reads exactly as a failed
+#: verification does, so the record cannot say which dispatch the rows are from.
+ANSWERED_QUESTION = {
+    "attempt": 1, "verdict": "FAIL", "uncharged_reason": UNCHARGED_ANSWERED_QUESTION
+}
+EXPIRED_QUESTION = {"attempt": 1, "verdict": "FAIL", "uncharged_reason": None}
+
+
+@pytest.mark.parametrize(
+    ("attempt", "history"),
+    [(1, []), (2, [ANSWERED_QUESTION]), (2, [EXPIRED_QUESTION])],
+    ids=["first-attempt", "after-an-answer", "after-an-expiry"],
+)
+def test_a_dispatch_with_no_rows_yet_is_not_shown_the_last_ones_failure_as_its_own(
+    attempt: int,
+    history: list[dict[str, Any]],
+    seeded_store: Path,
+    factory_root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The rows alone are one dispatch, and "now: RUNNING attempt 2" above
+    "attempt 1: FAIL" would read as one build whose first attempt the judge failed."""
+    lines = why_live(
+        seeded_store,
+        monkeypatch,
+        judged_failure(),
+        run_id="run-new",
+        state="RUNNING",
+        attempt=attempt,
+        history=history,
+    )
+
+    assert lines[2:4] == [
+        f"  now: RUNNING attempt {attempt}",
+        "  earlier dispatch run-abc",
+    ]
+    assert any(FEEDBACK in line for line in lines)
+
+
+def test_an_epic_that_refuses_the_query_still_says_which_dispatch_failed(
+    seeded_store: Path, factory_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    refused = {f"epic-{EPIC_ID}": WorkflowQueryFailedError("refused")}
+    patch_client(monkeypatch, _FakeWhyClient(workflows=refused, run_id="run-new"))
+
+    run = invoke("build", "why", EPIC_ID, DEAD_NODE)
+
+    assert run.code == 0, run.stderr
+    assert "  earlier dispatch run-abc" in run.stdout.splitlines()

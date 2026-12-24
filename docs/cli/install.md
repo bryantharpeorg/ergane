@@ -8,7 +8,7 @@ the existing file as defaults, so it is safe to run again to change one answer.
 
 ```
 ergane install [--engine WHERE] [--target-repo PATH] [--lock-timeout SECONDS]
-ergane install --verify
+ergane install --verify [--send-test-message]
 ergane install --requirements
 ergane install --scan [--address ADDR]
 ergane install --from-file FILE
@@ -18,6 +18,7 @@ ergane install --non-interactive
 | flag | default | meaning |
 | --- | --- | --- |
 | `--verify` | | skip the interview: probe the declared subsystems and report one finding per check |
+| `--send-test-message` | off | with `--verify`: also deliver one test message through the escalation channel; refused without `--verify` |
 | `--engine` | asked | where the engine runs: `container`, `systemd` or `none` |
 | `--requirements` | | print the model aliases and key-management endpoints the gateway must serve |
 | `--scan` | | read-only discovery: list reachable LLM endpoints and their capabilities |
@@ -35,9 +36,29 @@ ergane install --non-interactive
 check. This is the command for "is my control plane actually up", and it is the
 one to run after changing anything upstream of Ergane.
 
+- The `llm` check completes one token on every alias the persona registry can
+  dispatch, and compares what the gateway says each alias maps to with the list
+  the model server itself publishes. A server that serves only one model, and not
+  the mapped one, fails: such a server often answers any name, so a mistyped
+  mapping would otherwise run the wrong model without a word. Where the two
+  cannot be compared, or one name is only part of the other, the alias still
+  passes, and the finding says the serving model is not confirmed and why. The
+  model server is asked without a credential.
+- The `memory` check reads the backend's data API with the key that
+  `memory.api_key_env` names. A backend that is up but refuses that key fails.
+- The `escalation` check asks Telegram which bot the token belongs to and
+  whether that bot can see the configured chat. It sends nothing, so running
+  `--verify` again while you fix something does not page you. Whether the bot may
+  *post* in the chat is the one thing this does not show: add
+  `--send-test-message` once, after setting the channel up, to see a message
+  arrive.
+
 **`--requirements`** — prints what the gateway must serve: the model aliases and
 the key-management endpoints. Read this *before* configuring a gateway rather
-than after, and hand it to whoever operates the gateway.
+than after, and hand it to whoever operates the gateway. While the persona
+registry still holds its placeholders it prints the endpoints and what each
+persona's model must support, then exits non-zero naming the registry file to
+create or edit.
 
 **`--scan`** — read-only discovery. Lists reachable LLM endpoints and what they
 can do. `--address` points it somewhere other than the loopback candidates.
@@ -60,6 +81,14 @@ of those configure only and never reach an engine step.
 [env.md](env.md) — which is why a correctly-written config can still lose to a
 stray export, and why [`ergane env --sources`](env.md) reports the route not
 taken.
+
+## Which Temporal server
+
+The interview asks for a Temporal mode. `external` uses a server you already run
+and needs its address and an existing namespace; `managed` has
+`ergane worker install` run a local one under your systemd user session. Ergane
+does not work without one of them: see
+[a Temporal server](../getting-started.md#a-temporal-server).
 
 ## Agent runner and credential route
 

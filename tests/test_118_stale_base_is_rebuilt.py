@@ -75,7 +75,7 @@ from factory.workgraph.worktree import (
     ensure,
 )
 from factory.workgraph.workflow import EpicInput, EpicWorkflow
-from tests.target_repo import build_target_repo, git, git_env
+from tests.target_repo import build_target_repo, git, git_env, ref_exists
 
 EPIC = "118-a-verified-tree-is-the-tree-that-will-merge"
 NODE = "us1"
@@ -143,16 +143,6 @@ def is_ancestor(repo: Path, ancestor: str, descendant: str) -> bool:
     """`merge-base --is-ancestor` — exit 1 is an answer, not a failure."""
     completed = subprocess.run(
         ["git", "-C", str(repo), "merge-base", "--is-ancestor", ancestor, descendant],
-        capture_output=True,
-        text=True,
-        env=git_env(),
-    )
-    return completed.returncode == 0
-
-
-def ref_exists(repo: Path, ref: str) -> bool:
-    completed = subprocess.run(
-        ["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", ref],
         capture_output=True,
         text=True,
         env=git_env(),

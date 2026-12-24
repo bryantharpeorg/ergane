@@ -18,17 +18,19 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Callable, Iterable
 
 import pytest
 
 import factory.cli.init as init_module
+import factory.controlplane.verify as verify_module
 import factory.workgraph.cli as workgraph_cli
 from factory import registry
 from factory.cli.errors import EXIT_OK, EXIT_USER
 from factory.controlplane.config import resolve_config_path
 from factory.env import ERGANE_CONFIG_PATH_ENV, FACTORY_CONFIG_PATH_ENV
-from factory.mergequeue.gh import GhClient
+from factory.mergequeue.gh import FORGE_CAPABLE, ForgeCapability, GhClient
 from factory.mergequeue.github_forge import GithubForge
 from factory.mergequeue.models import Finding, Severity, TargetRepoProfile
 from factory.roadmap import schedule as schedule_module
@@ -115,7 +117,11 @@ def conforming_gh(
     required_checks: Iterable[str] = ("test",),
     squash_title: str | None = "PR_TITLE",
 ) -> FakeGh:
-    """A scripted `gh` describing a repo that satisfies the 003 checks."""
+    """A scripted `gh` describing a repo that satisfies the 003 checks.
+
+    Every answer is a standing one: these are facts about a repository, true
+    however many doors read it, and several tests here read it through two.
+    """
     fake = FakeGh()
     fake.expect_json(
         "repo",
@@ -125,11 +131,13 @@ def conforming_gh(
             "visibility": visibility,
             "defaultBranchRef": {"name": branch},
         },
+        times=None,
     )
     fake.expect_json(
         "api",
         f"repos/{owner_repo}",
         payload={"squash_merge_commit_title": squash_title},
+        times=None,
     )
     checks = [{"context": name} for name in required_checks]
     fake.expect_json(
@@ -139,6 +147,7 @@ def conforming_gh(
             {"type": "merge_queue", "parameters": {}},
             {"type": "required_status_checks", "parameters": {"required_status_checks": checks}},
         ],
+        times=None,
     )
     return fake
 
@@ -483,6 +492,103 @@ def test_a_repo_gh_cannot_read_still_renders_every_init_finding(tmp_path: Path, 
     assert checks["registry_entry"] is True
     assert checks["landing_branch"] is True
     assert checks["control_plane"] is True
+
+
+# --- A check meant to be run again and again acts on nothing (D-127) ---
+
+class _DetonatingGateway:
+    """An LLM client double on which every call is a call too many."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def __getattr__(self, name: str) -> Callable[..., object]:
+        async def _record(*_args: object, **_kwargs: object) -> object:
+            self.calls.append(name)
+            raise AssertionError(f"`ergane init` called the gateway's {name}")
+
+        return _record
+
+
+class _QuietBot:
+    """A Telegram double that answers the two reads and records every method."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    async def get_me(self) -> SimpleNamespace:
+        self.calls.append("get_me")
+        return SimpleNamespace(username="ergane_bot")
+
+    async def get_chat(self, chat_id: str) -> SimpleNamespace:
+        self.calls.append("get_chat")
+        return SimpleNamespace(id=chat_id)
+
+    async def send_message(self, **_kwargs: object) -> SimpleNamespace:
+        self.calls.append("send_message")
+        return SimpleNamespace(message_id=1)
+
+
+def test_init_check_spends_no_token_pages_nobody_and_says_what_it_left_out(
+    tmp_path: Path, wired: Wire, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real default probe, with every host seam behind it bound.
+
+    It minted a key, completed a token per alias and delivered a Telegram message
+    on each run of a command an operator runs whenever they wonder whether a
+    repository is ready.
+    """
+    repo = make_repo(tmp_path)
+    registry.register("widgets", repo)
+    wired()
+    monkeypatch.setattr(
+        init_module, "_controlplane_probe", init_module._default_controlplane_probe
+    )
+
+    async def _namespace(_config: object, namespace: str) -> str:
+        return namespace
+
+    gateway, bot = _DetonatingGateway(), _QuietBot()
+    monkeypatch.setenv("LITELLM_MASTER_KEY", "sk-not-used")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123456:AAAA")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "-1")
+    monkeypatch.setattr(verify_module, "_llm_client_factory", lambda _config: gateway)
+    monkeypatch.setattr(
+        verify_module, "_telegram_bot_factory", lambda _config, **_kwargs: bot
+    )
+    monkeypatch.setattr(verify_module, "_describe_temporal_namespace", _namespace)
+    monkeypatch.setattr(
+        verify_module,
+        "_host_seam_factory",
+        lambda: {name: {"present": True, "usable": True} for name in ("bwrap", "git", "gh")},
+    )
+    monkeypatch.setattr(
+        verify_module,
+        "_forge_capability_seam_factory",
+        lambda: ForgeCapability(
+            condition=FORGE_CAPABLE,
+            binary="/usr/bin/gh",
+            version="simulated",
+            command=("pr", "view"),
+            fields=("state",),
+            undeclared=(),
+            detail="simulated",
+        ),
+    )
+
+    result = _invoke(["init", "--check", str(repo)])
+
+    assert result.code == EXIT_OK, result.stdout + result.stderr
+    assert gateway.calls == []
+    assert bot.calls == ["get_me", "get_chat"]
+    (line,) = [
+        text.strip() for text in result.stdout.splitlines() if "control_plane:" in text
+    ]
+    assert line.startswith("[PASS]")
+    # Seven proved, and the eighth named with the command that proves it.
+    assert "7 probes passed" in line
+    assert "llm: not probed here" in line
+    assert "`ergane install --verify`" in line
 
 
 # --- T029 / FR-010: one judgment, two doors ---

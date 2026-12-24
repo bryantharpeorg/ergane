@@ -1,4 +1,4 @@
-"""046 US1: `ergane status` answers the morning question in one screen.
+r"""046 US1: `ergane status` answers the morning question in one screen.
 
 Five sections, one invocation, nothing written: the roadmap's disposition (US2's
 discovery ladder, reused rather than re-derived), every running epic with its
@@ -783,6 +783,71 @@ def test_a_schedule_driven_floor_names_the_schedule_its_state_and_its_run(
     assert client.schedule_lists == 1
 
 
+@pytest.mark.parametrize(
+    ("status_name", "expected"),
+    [
+        ("FAILED", "last run: closed FAILED"),
+        ("TERMINATED", "last run: closed TERMINATED"),
+        ("RUNNING", None),
+        ("COMPLETED", None),
+    ],
+)
+def test_the_roadmap_section_says_when_the_run_it_quotes_is_dead(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    specs_root: Path,
+    evidence_store: Path,
+    status_name: str,
+    expected: str | None,
+) -> None:
+    """A failed run answers its query as readily as a live one does."""
+    fake_temporal(
+        workflows={
+            "roadmap-specs": FakeWorkflow(roadmap_document(), status_name=status_name)
+        }
+    )
+
+    result = invoke("status", str(specs_root))
+    document = json.loads(invoke("status", str(specs_root), "--json").stdout)
+
+    lines = [line.strip() for line in section(result.stdout, "roadmap").splitlines()]
+    assert "dispatch: running" in lines
+    if expected is None:
+        assert "last run" not in result.stdout
+        assert document["roadmap"]["last_run_closed"] is None
+    else:
+        assert lines[lines.index("dispatch: running") - 1] == expected
+        assert document["roadmap"]["last_run_closed"] == status_name
+
+
+def test_the_roadmap_section_names_the_epics_holding_every_slot(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    specs_root: Path,
+    evidence_store: Path,
+) -> None:
+    document = {**roadmap_document(), "running": [], "held_by": ["epic-042-old"]}
+    fake_temporal(workflows={"roadmap-specs": FakeWorkflow(document)})
+
+    human = invoke("status", str(specs_root))
+    payload = json.loads(invoke("status", str(specs_root), "--json").stdout)
+
+    assert "  no free slot: held by epic-042-old\n" in section(human.stdout, "roadmap")
+    assert payload["roadmap"]["held_by"] == ["epic-042-old"]
+
+
+def test_the_roadmap_section_says_nothing_of_slots_when_none_is_wanted(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    specs_root: Path,
+    evidence_store: Path,
+) -> None:
+    """`roadmap_document` has no such key, as a run from an older worker has not."""
+    bare_floor(fake_temporal)
+
+    result = invoke("status", str(specs_root))
+
+    assert result.code == 0, result.stderr
+    assert "no free slot" not in result.stdout
+
+
 def test_an_empty_floor_says_what_it_looked_for(
     fake_temporal: Callable[..., FakeTemporalClient],
     specs_root: Path,
@@ -866,15 +931,53 @@ def test_pace_says_so_when_no_attempt_has_been_recorded(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An epic with no rows yet is reported as such, not omitted or crashed."""
-    monkeypatch.setenv(ERGANE_VERIFICATION_DB_PATH_ENV, str(tmp_path / "absent.db"))
-    monkeypatch.setenv(FACTORY_VERIFICATION_DB_PATH_ENV, str(tmp_path / "absent.db"))
+    """An epic with no rows yet is reported as such, not omitted or crashed.
+
+    The line names the store it read: an empty store in the wrong directory and
+    an epic that has finished no attempt are otherwise the same sentence.
+    """
+    empty = tmp_path / "empty.db"
+    verify_connect(empty).close()
+    monkeypatch.setenv(ERGANE_VERIFICATION_DB_PATH_ENV, str(empty))
+    monkeypatch.setenv(FACTORY_VERIFICATION_DB_PATH_ENV, str(empty))
     bare_floor(fake_temporal)
 
     result = invoke("status", str(specs_root))
 
     assert result.code == 0, result.stderr
-    assert "no attempt recorded" in section(result.stdout, "pace")
+    pace = section(result.stdout, "pace")
+    assert f"no attempt recorded for this epic yet (read {empty})" in pace
+
+
+def test_pace_does_not_call_an_absent_store_an_epic_with_no_attempts(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    specs_root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Nothing was read, so nothing is claimed: the note names the path instead."""
+    monkeypatch.delenv(ERGANE_VERIFICATION_DB_PATH_ENV, raising=False)
+    monkeypatch.delenv(FACTORY_VERIFICATION_DB_PATH_ENV, raising=False)
+    elsewhere = tmp_path / "some-worktree"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    bare_floor(fake_temporal)
+
+    human = invoke("status", str(specs_root))
+    machine = invoke("status", str(specs_root), "--json").json
+
+    absent = elsewhere / ".factory" / "verification.db"
+    assert human.code == 0, human.stderr
+    note = next(line for line in human.stdout.splitlines() if str(absent) in line)
+    assert note.startswith("note: ")
+    pace = section(human.stdout, "pace")
+    assert "no attempt recorded" not in pace
+    assert "attempts not read" in pace
+    assert "1 of 3 stories remaining" in pace, "the half Temporal answers survives"
+    assert machine["pace"][0]["attempts"] == []
+    assert machine["pace"][0]["attempts_read"] is False
+    assert any(str(absent) in text for text in machine["notes"])
+    assert not absent.parent.exists()
 
 
 # ============================================================================
@@ -1187,6 +1290,73 @@ def test_a_dependency_whose_stories_landed_is_not_a_blocker(
     assert "blocked by" not in queue
 
 
+#: The epic of the report: three stories merged, one given up on, and the epic
+#: paused over it — while that story's work landed some other way.
+SETTLED_NODES = {"us1": ("MERGED", 1), "us2": ("FAILED", 4)}
+
+
+@pytest.mark.parametrize(
+    ("nodes", "state", "amended", "expected"),
+    [
+        (SETTLED_NODES, "ready", False, True),
+        (SETTLED_NODES, "landed", False, True),
+        # A story is still being worked, so ending the epic would lose it.
+        ({**SETTLED_NODES, "us3": ("RUNNING", 1)}, "landed", False, False),
+        # The epic is rebuilding a spec that was changed after it landed.
+        (SETTLED_NODES, "ready", True, False),
+        (SETTLED_NODES, "landed", True, False),
+    ],
+)
+def test_an_epic_that_outlived_its_spec_is_named_as_holding_a_slot(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    tmp_path: Path,
+    evidence_store: Path,
+    nodes: dict[str, tuple[str, int]],
+    state: str,
+    amended: bool,
+    expected: bool,
+) -> None:
+    repo = _repo_with_corpus(tmp_path, land=True)
+    text = spec_text("Dependency", state=state)
+    if amended:
+        text = text.replace("the thing is true", "a different thing is true")
+    plant(repo / "specs", RUNNING_SPEC, text)
+    fake_temporal(
+        workflows={
+            f"epic-{RUNNING_SPEC}": FakeWorkflow(
+                epic_document(nodes, epic_state="PAUSED")
+            )
+        }
+    )
+
+    human = section(invoke("status", str(repo / "specs")).stdout, "epics")
+    payload = json.loads(invoke("status", str(repo / "specs"), "--json").stdout)
+
+    assert (f"ergane build kill {RUNNING_SPEC}" in human) is expected
+    assert payload["epics"][0]["only_holds_a_slot"] is expected
+
+
+def test_an_epic_whose_spec_has_not_landed_is_never_called_finished(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    tmp_path: Path,
+    evidence_store: Path,
+) -> None:
+    """Every node is done and the spec is not: that is work to look at, not to end."""
+    repo = _repo_with_corpus(tmp_path, land=False)
+    fake_temporal(
+        workflows={
+            f"epic-{RUNNING_SPEC}": FakeWorkflow(
+                epic_document(SETTLED_NODES, epic_state="PAUSED")
+            )
+        }
+    )
+
+    result = invoke("status", str(repo / "specs"))
+
+    assert result.code == 0, result.stderr
+    assert "ergane build kill" not in result.stdout
+
+
 def test_control_the_same_dependency_with_no_landings_still_blocks(
     fake_temporal: Callable[..., FakeTemporalClient],
     tmp_path: Path,
@@ -1230,6 +1400,35 @@ def test_the_queue_header_names_the_readiness_basis(
     assert "readiness:" in header
     assert "main" in header
     assert "without fetching" in header
+
+
+def test_the_queue_header_says_how_far_behind_the_checkout_is(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    tmp_path: Path,
+) -> None:
+    """The landings are read from the branch and the states from the files.
+
+    A checkout nobody pulled answers with old states under a current commit, so
+    the header has to say that the two are not the same tree.
+    """
+    repo = _repo_with_corpus(tmp_path, land=True)
+    clone = tmp_path / "clone"
+    _git(tmp_path, "clone", "--quiet", str(repo), str(clone))
+    bare_floor(fake_temporal)
+
+    def header() -> str:
+        lines = invoke("status", str(clone / "specs")).stdout.splitlines()
+        return next(line for line in lines if line.startswith("queue"))
+
+    assert header().endswith("read without fetching)")
+
+    for number in (13, 14):
+        _git(repo, "commit", "--quiet", "--allow-empty", "-m", f"later (#{number})")
+    _git(clone, "fetch", "--quiet", "origin")
+
+    assert header().endswith(
+        "read without fetching; this checkout is 2 commit(s) behind it)"
+    )
 
 
 def test_attestation_only_is_named_as_such_when_no_repo_can_be_read(
@@ -1510,6 +1709,33 @@ def test_a_valid_repository_with_an_unreadable_head_degrades_visibly(
     )
 
 
+def test_a_shallow_clone_degrades_the_basis_and_says_why(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A history that stops partway cannot say what landed, so the header may
+    not claim landings were read from it."""
+    source = _repo_with_corpus(tmp_path, land=True)
+    repo = tmp_path / "shallow"
+    _git(source, "clone", "--quiet", "--depth", "1", f"file://{source}", str(repo))
+    monkeypatch.chdir(repo)
+    bare_floor(fake_temporal)
+
+    result = invoke("status", "specs")
+    header = next(
+        line for line in result.stdout.splitlines() if line.startswith("queue")
+    )
+
+    assert result.code == 0, result.stderr
+    assert "attestation only" in header
+    assert "git fetch --unshallow" in header
+    assert "landings on" not in header
+    assert f"blocked by: {RUNNING_SPEC} [attestation only]" in section(
+        result.stdout, "queue"
+    )
+
+
 # ============================================================================
 # 052 T001 / US1-S1 — a query the workflow refuses degrades one reading
 # ============================================================================
@@ -1773,6 +1999,9 @@ EXPECTED_GUARDS: dict[str, dict[str, set[tuple[str, ...]]]] = {
     "factory/cli/status.py": {
         "collect_floor": {("OperatorError",), ("TRANSPORT_FAILED",), ("QUERY_REFUSED",)},
         "_disposition": {("TRANSPORT_FAILED",), ("QUERY_REFUSED",)},
+        # Asked only once the run has answered its query; one line of the report
+        # depends on it, so whatever it raises costs that line and nothing else.
+        "closed_run_status": {("Exception",)},
         "_running_epics": {("TRANSPORT_FAILED",), ("QUERY_REFUSED",)},
     },
     "factory/cli/nouns/__init__.py": {
@@ -1794,6 +2023,9 @@ EXPECTED_GUARDS: dict[str, dict[str, set[tuple[str, ...]]]] = {
         "_answer": {("RPCError",)},
         # 068-US2: reset's precondition queries the epic, so it guards both.
         "_reset_epic": {("RPCError",), ("QUERY_REFUSED",)},
+        # And a finished epic is asked where it was built, which is only a check
+        # on a guess: every way it cannot answer leaves the guess standing.
+        "_finished_epic_document": {("TRANSPORT_FAILED",), ("QUERY_REFUSED",)},
         "_resolve": {("RPCError",)},
         # 156-US1: the worker-advertisement read before dispatch. One query,
         # guarded by the pair `_query_status` uses (its spelled constants,
@@ -1820,6 +2052,9 @@ EXPECTED_GUARDS: dict[str, dict[str, set[tuple[str, ...]]]] = {
         "roadmap_resume_command": set(),
         "roadmap_promote_command": set(),
         "roadmap_unpark_command": set(),
+        # A signal to a closed run is answered with NOT_FOUND, which on a
+        # scheduled roadmap is the ordinary state between two ticks.
+        "roadmap_rescan_command": {("RPCError",)},
         "roadmap_status_command": {("RPCError",), ("QUERY_REFUSED",), ("Exception",)},
     },
     # 083-US3: `ergane uninstall` resolves what owns dispatch before it pauses
@@ -2113,6 +2348,7 @@ def test_no_temporal_call_site_catches_the_transport_failure_alone(
     assert sorted(guards_transport) == [
         ("factory/cli/nouns/__init__.py", "_open_client"),
         ("factory/cli/nouns/build.py", "_answer"),
+        ("factory/cli/nouns/build.py", "_finished_epic_document"),
         ("factory/cli/nouns/build.py", "_live_spend"),
         ("factory/cli/nouns/build.py", "_query_status"),
         ("factory/cli/nouns/build.py", "_query_why"),
@@ -2125,6 +2361,7 @@ def test_no_temporal_call_site_catches_the_transport_failure_alone(
         ("factory/cli/nouns/build.py", "_worker_advertisement"),
         ("factory/cli/roadmap.py", "_connect"),
         ("factory/cli/roadmap.py", "_locate"),
+        ("factory/cli/roadmap.py", "roadmap_rescan_command"),
         ("factory/cli/roadmap.py", "roadmap_status_command"),
         ("factory/cli/status.py", "_disposition"),
         ("factory/cli/status.py", "_running_epics"),

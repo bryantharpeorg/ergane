@@ -172,3 +172,34 @@ async def test_the_master_key_never_reaches_a_preflight_error(
         rendering = f"{str(error)} {str(error.args)}"
         assert "sk-wrong-master" not in rendering
         error = error.__cause__ or error.__context__
+
+
+async def test_chat_completion_waits_on_its_own_timeout_and_keeps_the_cause() -> None:
+    """A local model may take minutes to load; an admin call that slow is a fault.
+
+    A timeout must also stay recognisable behind the wrapped error, because the
+    readiness probe reports one differently from a refusal.
+    """
+    waits: dict[str, float] = {}
+
+    def _answer(request: httpx.Request) -> httpx.Response:
+        waits[request.url.path] = request.extensions["timeout"]["read"]
+        if request.url.path == "/chat/completions":
+            raise httpx.ReadTimeout("")
+        return httpx.Response(200, json={"data": []})
+
+    client = LiteLLMClient(
+        base_url="http://gateway.test",
+        master_key="sk-master",
+        transport=httpx.MockTransport(_answer),
+        timeout=3.0,
+        completion_timeout=90.0,
+    )
+    async with client:
+        await client.list_model_ids()
+        with pytest.raises(LiteLLMError) as failure:
+            await client.chat_completion({"model": "gateway-alias", "messages": []})
+
+    assert waits == {"/v1/models": 3.0, "/chat/completions": 90.0}
+    assert isinstance(failure.value.__cause__, httpx.TimeoutException)
+    assert str(failure.value) == "POST /chat/completions timed out after 90s"

@@ -23,9 +23,9 @@ import asyncio
 import hashlib
 import json
 import os
-import subprocess
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, AsyncIterator, Awaitable, Callable, NamedTuple
 
 import pytest
@@ -122,7 +122,7 @@ from factory.workgraph.worktree import (
     record_salvage_ref,
     salvage,
 )
-from tests.target_repo import build_target_repo, git, git_env
+from tests.target_repo import build_target_repo, git, ref_exists
 from factory.verify.question import QuestionMarker
 from factory.workgraph.workflow import JUDGE_PERSONA, TASK_QUEUE, EpicInput, EpicWorkflow
 from tests.conftest import FAKE_MASTER_KEY, FakeLiteLLM
@@ -929,6 +929,45 @@ def test_kill_without_yes_refuses_and_sends_nothing(
     assert result.stdout == ""
 
 
+class _SignalledClient:
+    """The least a signal verb needs of a client: a handle that accepts one."""
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, str, list[Any]]] = []
+
+    def get_workflow_handle(self, workflow_id: str) -> Any:
+        async def signal(name: str, *, args: list[Any]) -> None:
+            self.sent.append((workflow_id, name, args))
+
+        return SimpleNamespace(signal=signal)
+
+
+@pytest.mark.parametrize("epic_argument", [EPIC_ID, WORKFLOW_ID])
+def test_complete_node_externally_says_how_to_land_the_branch_by_hand(
+    run: Callable[..., Run], monkeypatch: pytest.MonkeyPatch, epic_argument: str
+) -> None:
+    """The signal only reaches a node whose ladder is running out. An operator who
+    lands the branch themselves needs the subject the landed reader looks for."""
+    client = _SignalledClient()
+
+    async def connect() -> _SignalledClient:
+        return client
+
+    monkeypatch.setattr(nouns, "_open_client", connect)
+
+    result = run(
+        "build", "complete-node-externally", epic_argument, "us1", "fix/by-hand",
+        "--provenance", "operator:manual",
+    )
+
+    assert result.code == 0, result.stderr
+    assert client.sent == [
+        (WORKFLOW_ID, "complete_node_externally", ["us1", "fix/by-hand", "operator:manual"])
+    ]
+    assert f"title:   {EPIC_ID}/us1: US1\n" in result.stdout
+    assert f"trailer: Rescue: {EPIC_ID}/us1: US1\n" in result.stdout
+
+
 # --- T018/T019: answer / resolve ---------------------------------------------
 
 
@@ -1069,6 +1108,8 @@ def test_answer_refuses_a_missing_question(
     verification_db: Path,
 ) -> None:
     """FR-013: an unknown question id is an operator error."""
+    verify_connect(verification_db).close()
+
     result = run("build", "answer", EPIC_ID, "q999", "text")
 
     assert result.code == 1
@@ -1336,16 +1377,6 @@ def _archive_tips(repo: Path, prefix: str) -> list[str]:
     """Return the short-sha suffixes of all archive refs under `prefix`."""
     refs = git(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads").splitlines()
     return [ref[len(prefix) :] for ref in refs if ref.startswith(prefix)]
-
-
-def ref_exists(repo: Path, ref: str) -> bool:
-    completed = subprocess.run(
-        ["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", ref],
-        capture_output=True,
-        text=True,
-        env=git_env(),
-    )
-    return completed.returncode == 0
 
 
 async def test_reset_guard_cases(
@@ -1781,7 +1812,9 @@ def test_the_epic_prefix_is_applied_only_at_the_seam() -> None:
     source = Path(build_module.__file__).read_text(encoding="utf-8")
     tree = ast.parse(source)
 
-    seam = {"workflow_id", "workflow_id_candidates"}
+    # `store_epic_ids` is the seam read backwards: the stores key a row on the
+    # bare name, so the prefix has to come off somewhere, and here is where.
+    seam = {"workflow_id", "workflow_id_candidates", "store_epic_ids"}
     spans = [
         (node.lineno, node.end_lineno or node.lineno)
         for node in ast.walk(tree)
@@ -1811,9 +1844,12 @@ def test_the_epic_prefix_is_applied_only_at_the_seam() -> None:
         any(low <= line <= high for low, high in spans) for line in reads
     ), f"the prefix is read outside {sorted(seam)} at lines {reads}"
 
-    # And the seam itself: idempotent, so both forms land on one id.
+    # And the seam itself: idempotent, so both forms land on one id — and on one
+    # spec directory, going back the other way.
     assert build_module.workflow_id(EPIC_ID) == WORKFLOW_ID
     assert build_module.workflow_id(WORKFLOW_ID) == WORKFLOW_ID
+    assert build_module.store_epic_ids(EPIC_ID)[0] == EPIC_ID
+    assert build_module.store_epic_ids(WORKFLOW_ID)[0] == EPIC_ID
 
 
 # --- 047-US3: `ergane build salvage` — what a terminated node left behind ------
@@ -2226,7 +2262,13 @@ def test_the_verb_leaves_the_repository_byte_for_byte_alone(
 
 #: The functions that make up the salvage verb.  Named here so the no-Temporal
 #: test fails loudly if they are renamed rather than silently checking nothing.
-SALVAGE_VERB_FUNCTIONS = {"salvage_command", "_salvage_block"}
+SALVAGE_VERB_FUNCTIONS = {
+    "salvage_command",
+    "_salvage_block",
+    "resolve_reset_graph",
+    "_read_compiled",
+    "_compile_in_memory",
+}
 
 #: Anything in `build.py` that can reach a Temporal client.
 TEMPORAL_NAMES = {"_connect", "asyncio", "Client", "_open_client"}

@@ -65,7 +65,7 @@ import asyncio
 import json
 import sqlite3
 import subprocess
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
@@ -74,15 +74,14 @@ from temporalio.client import WorkflowQueryFailedError, WorkflowQueryRejectedErr
 from temporalio.service import RPCError
 
 from factory.activities.roadmap_activities import _OPEN_EPIC_STATUS
-from factory.activities.verify_activities import DEFAULT_VERIFICATION_DB_PATH
 from factory.cli.errors import EXIT_OK, EXIT_TRANSPORT, OperatorError
+from factory.cli.verification_store import (
+    store_missing,
+    store_reading,
+    verification_store_path,
+)
 from factory.registry import resolve_state_home
 from factory.supervision.engine_identity import cli_version, engine_skew, read_identity
-from factory.env import (
-    ERGANE_VERIFICATION_DB_PATH_ENV,
-    FACTORY_VERIFICATION_DB_PATH_ENV,
-    resolve_env_path,
-)
 from factory.roadmap.discovery import (
     RoadmapOwner,
     RoadmapScheduleState,
@@ -94,6 +93,7 @@ from factory.roadmap.models import (
     SPEC_NAME,
     LandedKind,
     LandedStatus,
+    Readiness,
     Roadmap,
     RoadmapError,
     SpecState,
@@ -109,10 +109,11 @@ from factory.workgraph.landed import (
     _resolve_default_head as _landing_head,
     LandedFact,
     fingerprint,
+    incomplete_history,
     landed_facts,
 )
 from factory.workgraph.workflow import _TERMINAL_STATES
-from factory.workgraph.worktree import landing_branch
+from factory.workgraph.worktree import _commits_behind, landing_branch
 
 #: The prefix `build`'s id seam applies; the epics section strips it back off to
 #: recover the spec directory, which is what the evidence store is keyed by.
@@ -182,6 +183,10 @@ class RoadmapDisposition:
     looked_for: list[str]
     dispatch_paused: bool | None = None
     running: list[str] = field(default_factory=list)
+    #: The open epics that left no slot free for a waiting spec, as the run
+    #: named them. Empty when nothing was waiting, and for a run whose answer
+    #: predates the field.
+    held_by: list[str] = field(default_factory=list)
     #: Each refused spec, in the order the roadmap reported it. The fields are
     #: the roadmap's own; the count is a rendering concern, not the payload.
     parked: list[ParkedFinding] | None = None
@@ -190,6 +195,11 @@ class RoadmapDisposition:
     #: reading and a refused one look the same in the fields above, and only one
     #: of them is worth an operator's attention.
     dispatch_unavailable: str | None = None
+    #: How the run that answered ended — `FAILED`, `TERMINATED`, `TIMED_OUT` or
+    #: `CANCELED` — or `None` while it is open or simply finished. A closed run
+    #: still answers its query, with the last thing it knew, so without this the
+    #: fields above describe a dead scheduler as a healthy one.
+    last_run_closed: str | None = None
     #: What the schedule is actually *doing* — `paused`, `running`, `starved` or
     #: `unknown` — decided on the location and copied here whole. The renderer
     #: below is handed a finished verdict rather than the `schedule_paused`
@@ -218,6 +228,9 @@ class EpicView:
     #: closed is dropped instead; this field is only ever set for one that is
     #: open, listed, and unwilling to describe itself.
     refusal: str | None = None
+    #: Its spec has landed and no story in it is still being worked, so what is
+    #: left of this epic is the slot it occupies (see `_only_holds_a_slot`).
+    only_holds_a_slot: bool = False
 
 
 @dataclass(frozen=True)
@@ -232,12 +245,17 @@ class AttemptPace:
 
 @dataclass(frozen=True)
 class EpicPace:
-    """One epic's measured attempts and how many of its stories are still open."""
+    """One epic's measured attempts and how many of its stories are still open.
+
+    `attempts_read` is what tells an epic that has finished no attempt from a
+    store nobody could read: both leave `attempts` empty.
+    """
 
     epic_id: str
     attempts: list[AttemptPace]
     stories_total: int
     stories_remaining: int
+    attempts_read: bool = True
 
 
 @dataclass(frozen=True)
@@ -321,7 +339,13 @@ async def collect_floor(specs_root: Path) -> FloorStatus:
     else:
         try:
             disposition = await _disposition(client, specs_root)
-            epics = await _running_epics(client)
+            epics = [
+                replace(
+                    epic,
+                    only_holds_a_slot=_only_holds_a_slot(epic, readiness, specs_root),
+                )
+                for epic in await _running_epics(client)
+            ]
         except TRANSPORT_FAILED as error:
             notes.append(
                 f"Temporal answered, but not the reads this needs ({error}); "
@@ -344,13 +368,19 @@ async def collect_floor(specs_root: Path) -> FloorStatus:
                 "have provided is missing from this report"
             )
 
+    pace = _pace(epics)
+    if any(not epic.attempts_read for epic in pace):
+        store = verification_store_path()
+        cause = f"cannot open {store}" if store.exists() else store_missing(store)
+        notes.append(f"{cause}; no attempt could be read for the pace section")
+
     return FloorStatus(
         specs_root=str(specs_root),
         roadmap=disposition,
         epics=epics,
         queue=queue,
         drafts=drafts,
-        pace=_pace(epics),
+        pace=pace,
         readiness_basis=basis,
         notes=notes,
         degraded=degraded,
@@ -425,6 +455,7 @@ def _readiness_basis(
         )
     try:
         head = _landing_head(repo, branch, fetch=False)
+        incomplete = incomplete_history(repo)
     except Exception as error:  # WorktreeError, or a repo with no commits yet
         return (
             ReadinessBasis(
@@ -434,18 +465,40 @@ def _readiness_basis(
             None,
             None,
         )
+    if incomplete is not None:
+        # `landed_facts` would refuse this clone, and both resolvers read a
+        # refusal as "nothing landed" — so the header must not say it looked.
+        return (
+            ReadinessBasis(observed=False, detail=f"attestation only — {incomplete}"),
+            None,
+            None,
+        )
 
     return (
         ReadinessBasis(
             observed=True,
             detail=(
                 f"attestation, plus landings on {branch} ({head[:12]}) in {repo}, "
-                "read without fetching"
+                f"read without fetching{_distance_behind(repo, head)}"
             ),
         ),
         _observed_landed_resolver(roadmap, specs_root, repo, branch),
         _drifted_landed_resolver(roadmap, specs_root, repo, branch),
     )
+
+
+def _distance_behind(repo: Path, head: str) -> str:
+    """How much of `head` the files here do not have, or nothing to say.
+
+    The states come from this checkout and the landings from the branch, so the
+    distance between them is the size of the error the sentence admits to.
+    """
+    try:
+        behind = _commits_behind(repo, "HEAD", head)
+    except Exception:
+        # The header is an aside; the readiness beside it was read without this.
+        return ""
+    return f"; this checkout is {behind} commit(s) behind it" if behind else ""
 
 
 def _repo_holding(specs_root: Path) -> Path | None:
@@ -541,31 +594,71 @@ def _drifted_landed_resolver(
                 )
             except Exception:
                 facts_by_spec[spec_dir] = {}
-
-        declared = _declared_story_keys(specs_root / spec_dir / SPEC_NAME)
-        if not declared:
-            return False
-
-        for story_key in declared:
-            fact = facts_by_spec[spec_dir].get(story_key)
-            if fact is None:
-                continue
-            try:
-                pinned = fingerprint(repo, fact.commit, spec_dir, story_key)
-            except Exception:
-                continue
-            try:
-                spec_text = (specs_root / spec_dir / SPEC_NAME).read_text(
-                    encoding="utf-8"
-                )
-            except OSError:
-                continue
-            current = fingerprint_for(spec_text, story_key)
-            if pinned.digest is not None and current.digest != pinned.digest:
-                return True
-        return False
+        return _changed_since_landing(
+            repo, specs_root, spec_dir, facts_by_spec[spec_dir]
+        )
 
     return resolve
+
+
+def _changed_since_landing(
+    repo: Path, specs_root: Path, spec_dir: str, facts: Mapping[str, LandedFact]
+) -> bool:
+    """Whether any landed story of this spec reads differently than it landed."""
+    declared = _declared_story_keys(specs_root / spec_dir / SPEC_NAME)
+    if not declared:
+        return False
+
+    for story_key in declared:
+        fact = facts.get(story_key)
+        if fact is None:
+            continue
+        try:
+            pinned = fingerprint(repo, fact.commit, spec_dir, story_key)
+        except Exception:
+            continue
+        try:
+            spec_text = (specs_root / spec_dir / SPEC_NAME).read_text(
+                encoding="utf-8"
+            )
+        except OSError:
+            continue
+        current = fingerprint_for(spec_text, story_key)
+        if pinned.digest is not None and current.digest != pinned.digest:
+            return True
+    return False
+
+
+def _only_holds_a_slot(epic: EpicView, readiness: Readiness, specs_root: Path) -> bool:
+    """Whether this open epic has nothing left to do but occupy a slot.
+
+    The answer sits beside `ergane build kill`, so all of it has to hold: no
+    story is still being worked, the spec has landed — by its own attestation or
+    by its landing commits — and it has not changed since, because an epic that
+    is rebuilding an amended spec has every story landed too. The node check
+    comes first; it settles nearly every epic without a git read.
+    """
+    if not epic.nodes or any(
+        str(node.get("state")) not in _TERMINAL_NODE_STATES
+        for node in epic.nodes.values()
+    ):
+        return False
+    spec = next(
+        (spec for spec in readiness.specs if spec.spec_dir == epic.epic_id), None
+    )
+    if spec is None or not (spec.state is SpecState.LANDED or spec.observed_landed):
+        return False
+    repo = _repo_holding(specs_root)
+    if repo is None:
+        return False
+    try:
+        facts = landed_facts(
+            repo, epic.epic_id, default_branch=landing_branch(repo), fetch=False
+        )
+    except Exception:
+        # Nothing says whether it changed, and what this suggests is not undone.
+        return False
+    return not _changed_since_landing(repo, specs_root, epic.epic_id, facts)
 
 
 def _observed_landing(
@@ -610,6 +703,24 @@ def _declared_story_keys(spec_path: Path) -> tuple[str, ...]:
 # --- the Temporal half --------------------------------------------------------
 
 
+#: The endings after which nothing is scheduling: the run stopped, and not
+#: because its work was done. `COMPLETED` is a scheduled run between two ticks.
+_ENDED_BADLY = frozenset({"FAILED", "TERMINATED", "TIMED_OUT", "CANCELED"})
+
+
+async def closed_run_status(handle: Any) -> str | None:
+    """How a roadmap run ended, when it ended badly; `None` for any other answer.
+
+    Asked after the run has answered its query, so a description that cannot be
+    read costs this one line and never the reading beside it.
+    """
+    try:
+        name = getattr((await handle.describe()).status, "name", None)
+    except Exception:
+        return None
+    return name if name in _ENDED_BADLY else None
+
+
 async def _disposition(client: Any, specs_root: Path) -> RoadmapDisposition:
     """Where the roadmap is, what owns it, and what it says it is doing.
 
@@ -620,11 +731,11 @@ async def _disposition(client: Any, specs_root: Path) -> RoadmapDisposition:
     location = await resolve_roadmap(client, str(specs_root))
     document: Mapping[str, Any] | None = None
     refusal: str | None = None
+    last_run_closed: str | None = None
     if location.workflow_id is not None:
+        handle = client.get_workflow_handle(location.workflow_id)
         try:
-            document = await client.get_workflow_handle(location.workflow_id).query(
-                "roadmap_status"
-            )
+            document = await handle.query("roadmap_status")
         except TRANSPORT_FAILED:
             # The run exists but will not answer: the disposition is still real,
             # and it is more useful than nothing.
@@ -640,6 +751,8 @@ async def _disposition(client: Any, specs_root: Path) -> RoadmapDisposition:
             # the discovery ladder, not from the query, and it is still true.
             document = None
             refusal = str(error) or type(error).__name__
+        if document is not None:
+            last_run_closed = await closed_run_status(handle)
 
     # One clock for the verdict and for the evidence it names, so the two halves
     # of a starved sentence cannot be measured a moment apart.
@@ -653,6 +766,7 @@ async def _disposition(client: Any, specs_root: Path) -> RoadmapDisposition:
         looked_for=list(location.looked_for),
         dispatch_paused=None if document is None else bool(document.get("paused")),
         running=[] if document is None else list(document.get("running") or []),
+        held_by=[] if document is None else list(document.get("held_by") or []),
         parked=None
         if document is None
         else [
@@ -664,6 +778,7 @@ async def _disposition(client: Any, specs_root: Path) -> RoadmapDisposition:
             for entry in document.get("parked") or []
         ],
         dispatch_unavailable=refusal,
+        last_run_closed=last_run_closed,
         schedule_state=str(location.schedule_state_at(now)),
         seconds_since_last_start=location.seconds_since_last_start(now),
         skipped_overlap_count=location.skipped_overlap_count,
@@ -744,7 +859,7 @@ def _pace(epics: Sequence[EpicView]) -> list[EpicPace]:
     measurable = [epic for epic in epics if epic.refusal is None]
     if not measurable:
         return []
-    conn = open_store_readonly(_verification_store_path())
+    conn = open_store_readonly(verification_store_path())
     try:
         return [_epic_pace(conn, epic) for epic in measurable]
     finally:
@@ -771,6 +886,7 @@ def _epic_pace(conn: sqlite3.Connection | None, epic: EpicView) -> EpicPace:
             for node in epic.nodes.values()
             if str(node.get("state")) not in _TERMINAL_NODE_STATES
         ),
+        attempts_read=conn is not None,
     )
 
 
@@ -796,14 +912,6 @@ def open_store_readonly(path: str | Path) -> sqlite3.Connection | None:
         return connect_readonly(location)
     except sqlite3.Error:
         return None
-
-
-def _verification_store_path() -> Path:
-    return resolve_env_path(
-        ERGANE_VERIFICATION_DB_PATH_ENV,
-        FACTORY_VERIFICATION_DB_PATH_ENV,
-        DEFAULT_VERIFICATION_DB_PATH,
-    )
 
 
 def _seconds_between(started_at: str, finished_at: str) -> int | None:
@@ -861,6 +969,14 @@ def _section(header: str, body: Iterable[str]) -> list[str]:
     return [header, *(f"  {line}" for line in body), ""]
 
 
+def held_slots_lines(held_by: Sequence[str]) -> list[str]:
+    """Why nothing was dispatched, when the reason is that no slot was free.
+
+    One sentence for both verbs, and no line at all when no spec was waiting.
+    """
+    return [f"no free slot: held by {', '.join(held_by)}"] if held_by else []
+
+
 def _roadmap_lines(floor: FloorStatus) -> list[str]:
     if floor.roadmap is None:
         return ["unavailable (see note)"]
@@ -886,8 +1002,11 @@ def _roadmap_lines(floor: FloorStatus) -> list[str]:
     if disposition.next_action_at is not None:
         lines.append(f"next tick: {disposition.next_action_at}")
     if disposition.dispatch_paused is not None:
+        if disposition.last_run_closed is not None:
+            lines.append(f"last run: closed {disposition.last_run_closed}")
         lines.append(f"dispatch: {'paused' if disposition.dispatch_paused else 'running'}")
         lines.append(f"running: {', '.join(disposition.running) or '-'}")
+        lines.extend(held_slots_lines(disposition.held_by))
         lines.append(f"parked: {len(disposition.parked or [])}")
         for finding in disposition.parked or []:
             lines.append(f"  {finding.spec_dir} — check: {finding.check}")
@@ -918,6 +1037,12 @@ def _epic_lines(floor: FloorStatus) -> list[str]:
         lines.extend(
             render_status(epic.epic_id, document, epic.execution_status).splitlines()
         )
+        if epic.only_holds_a_slot:
+            lines.append(
+                f"  its spec has landed and no story here is still being worked: if it "
+                f"does not end by itself, `ergane build kill {epic.epic_id}` frees its "
+                "slot; mark the spec `landed` first, or specs that depend on it may wait"
+            )
     return lines
 
 
@@ -957,8 +1082,13 @@ def _pace_lines(floor: FloorStatus) -> list[str]:
     lines: list[str] = []
     for epic in floor.pace:
         lines.append(epic.epic_id)
-        if not epic.attempts:
-            lines.append("  no attempt recorded for this epic yet")
+        if not epic.attempts_read:
+            lines.append("  attempts not read (see note)")
+        elif not epic.attempts:
+            lines.append(
+                "  no attempt recorded for this epic yet "
+                f"({store_reading(verification_store_path())})"
+            )
         for attempt in epic.attempts:
             lines.append(
                 f"  {attempt.node_id}  attempt {attempt.attempt}  "

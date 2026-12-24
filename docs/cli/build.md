@@ -4,20 +4,22 @@
 
 Verbs over one object: the epic. Everything is keyed by the **epic id**,
 which is the spec directory's name — `072-a-stale-anchor-fails-validate-not-the-attempt`,
-not a UUID and not a workflow run id.
+not a UUID and not a workflow run id. The workflow id Temporal prints, the same
+name behind `epic-`, is accepted everywhere the epic id is.
 
 ```
 ergane build ship                        <spec-dir> --target-repo PATH [dials] [--yes]
 ergane build start                       <graph> [dials]
 ergane build status                      <epic-id> [--json]
 ergane build attempts                    <epic-id>
+ergane build why                         <epic-id> [<node-id>]
 ergane build answer                      <epic-id> [<question-id> <text>]
 ergane build resolve                     <epic-id> [<escalation-id> <choice>]
 ergane build pause                       <epic-id>
 ergane build resume                      <epic-id>
 ergane build kill                        <epic-id> [--yes]
-ergane build reset                       <epic-id> [--specs-root DIR]
-ergane build salvage                     <graph>
+ergane build reset                       <epic-id> [--specs-root DIR] [--target-repo PATH]
+ergane build salvage                     <graph | epic-id> [--specs-root DIR] [--target-repo PATH]
 ergane build credential-status           [--runner RUNNER] [--route ROUTE] [--json]
 ergane build complete-node-externally    <epic-id> <node-id> <branch> --provenance TEXT
 ergane build external-completion-count   [--json]
@@ -85,6 +87,11 @@ operations can still contact GitHub; passing nodes are not enqueued for merge.
 The epic's node table: state, attempt number, branch, PR number, landing state,
 terminal reason, provenance, recovery cycles.
 
+Once a node has finished an attempt, its line also says what the judge answered
+on the newest finished one: `judge PASS (attempt 2)`, or `judge not run
+(attempt 1)` when that attempt never reached the judge. The attempt is named
+because it is the previous one while a retry is running.
+
 Per-node status includes the current `persona` and `model_alias` when available.
 Use the epic's frozen workflow input and recorded dispatch for its runner and
 credential-route provenance; do not infer either from your operator client's
@@ -97,8 +104,9 @@ an on-disk `workgraph.json` is not rewritten by the roadmap and can disagree.
 ### `ergane build attempts <epic-id>`
 
 Read-only, and needs no Temporal server. It reports stored verifications by node,
-attempt and dispatch, including the verdict and the diff check's recorded size
-decision: abridged, whole, or not recorded.
+attempt and dispatch, including the verdict, what the judge answered (or `judge
+not run`), and the diff check's recorded size decision: abridged, whole, or not
+recorded.
 
 The human `judge input` token describes that diff check. Gate evidence also
 uses space in the final judge prompt, so a `whole` token alone does not prove
@@ -107,14 +115,32 @@ that the judge received the entire diff. Where recorded, the `--json` output's
 A missing judge or missing historical measurement is unknown evidence.
 
 If the verification store does not exist, the current command prints a human
-absence message even with `--json`. An existing empty store produces an empty
-JSON attempt list. Consumers must distinguish those cases; neither establishes
-a completed or fully observed attempt.
+absence message, naming the path it looked at, even with `--json`. An existing
+empty store produces an empty JSON attempt list. Consumers must distinguish
+those cases; neither establishes a completed or fully observed attempt.
 
-### `ergane build salvage <graph>`
+### `ergane build why <epic-id> [<node-id>]`
+
+Read-only. Why a node failed, in one answer: each recorded attempt with its
+verdict, the failing gate and a bounded tail of its output, and the judge's
+feedback, latest first; then the transcript directory, the merge queue's outcomes
+and the terminal reason. Without a node id it answers for every node of the epic.
+
+It does not wait for the node to end. A node on its second attempt prints
+`now: RUNNING attempt 2` and then what failed the first. Attempt numbers restart
+with each dispatch, so rows an earlier one left are headed `earlier dispatch`:
+the stored attempts are compared with the run the epic is on now.
+`no failure to explain` means the node passed or merged, or is still going with
+no failed attempt behind it.
+
+The attempts come from the verification store and outlive the workflow. The queue
+outcomes and the terminal reason come from the running epic, and are named as
+unavailable once it is gone.
+
+### `ergane build salvage <graph | epic-id>`
 
 Read-only, and needs no Temporal server — which is the point. For every node of
-a compiled graph it reports the branch and tip, every per-attempt salvage ref
+the epic's graph, found the way [`reset`](#steering) finds it, it reports the branch and tip, every per-attempt salvage ref
 (`refs/salvage/<epic>/<node>/attempt-<n>-<sha12>`), and whether the branch exists
 off this machine.
 
@@ -151,6 +177,19 @@ id, use [`ergane answer`](answer.md) instead.
 With no escalation id, list the epic's pending escalations. With one, record the
 choice.
 
+Both listings print each deadline with the time left of it, the way
+[`ergane escalations list`](escalations.md) does. A listing with nothing for the
+epic you named prints the store it read and which other epics do have something
+pending, so neither a mistyped id nor the wrong store reads as an all-clear.
+
+Each of these verbs both lists and acts, so a permission rule that allows one
+allows both. [`ergane questions list`](questions.md) and
+[`ergane escalations list`](escalations.md) only read, and cover every epic.
+
+Listing never creates a store. When there is none at the path, `answer` and
+`resolve` refuse with exit 1, naming the path, where it came from and the
+[variable](env.md) that sets it.
+
 An escalation is a **fixed choice**, not free text — that is the difference from
 `answer`. See [escalations.md](escalations.md) for what the offered choices mean
 and why silence is a legitimate answer.
@@ -164,7 +203,7 @@ and why silence is a legitimate answer.
 | `pause <epic-id>` | stop dispatching new nodes; nodes in flight finish |
 | `resume <epic-id>` | resume dispatch |
 | `kill <epic-id>` | terminate the epic; `--yes` skips the confirmation |
-| `reset <epic-id>` | re-dispatch from the compiled graph |
+| `reset <epic-id>` | archive what a terminated epic left behind, so it can be relaunched |
 
 **A kill skips the sweep.** Node branches, worktrees and sidecar state outlive
 the workflow, and a later relaunch will collide with them unless they are cleared
@@ -175,6 +214,20 @@ epic, and resolves the graph from `<specs-root>/<epic-id>/workgraph.json` rather
 than reading it off the workflow — it cannot be read off the workflow, because
 `describe()` exposes no input and start sets no memo. A path to a compiled graph
 is still accepted.
+
+The roadmap compiles its graphs in memory, so an epic it dispatched has no
+`workgraph.json`. For one of those, `reset` and `salvage` compile
+`<specs-root>/<epic-id>/spec.md` themselves, write no file, and print the spec
+and the repository they used. That repository is the checkout holding the spec
+unless `--target-repo` names another, and it has to be the clone the worker built
+in. When nobody named it, `reset` refuses if the epic's own workflow recorded a
+different one. That check needs a workflow that still answers. Once it is gone and
+no worktree survived either, the wrong clone reports every node as `nothing to do`.
+
+`reset` only touches worktrees that belong to the repository it is using. When all
+the survivors belong to another clone it refuses before touching anything. When
+only some do, it resets the rest, leaves those alone and exits 1. Either way it
+names the clone to pass to `--target-repo`, and one run per clone clears the epic.
 
 ---
 
@@ -188,12 +241,20 @@ result and the provenance string is recorded in the verification store.
 `--provenance` is required and should say who and how —
 `operator:manual-2026-08-17`.
 
+The signal is read only by a node whose ladder is running out. When the node is
+past that, for example because its landing was killed, open the pull request
+yourself: the command also prints the title and the `Rescue:` trailer such a
+pull request needs for `ergane spec landed` to see it. `ergane build why` and
+`ergane build status` print the same lines under a landing that ended KILLED.
+
 ### `ergane build external-completion-count [--json]`
 
 The durable count of accepted external completions: the total and the per-spec
 breakdown. **The target is zero.** A store that has never recorded a use answers
 `0` explicitly rather than as an empty table, so the number is always readable
-as a measurement rather than as missing data.
+as a measurement rather than as missing data. The answer names the store it was
+read from, or says that there was none there; `--json` carries that as
+`evidence_store`.
 
 ## See also
 

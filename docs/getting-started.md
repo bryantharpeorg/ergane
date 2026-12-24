@@ -50,7 +50,29 @@ to every attempt unexpiring, the registry's model bindings become a hint rather
 than a gate, and spend attribution goes away entirely, because there is no proxy
 to read per-key spend from. Two of those three are security properties rather
 than bookkeeping. Put a LiteLLM-shaped gateway in front of the provider and
-declare `llm.mode = "gateway"` unless you have decided to give them up.
+declare `llm.mode = "gateway"` unless you have decided to give them up. In
+`direct` mode `ergane install --verify` fails its `llm` check and says why: there
+is no gateway to verify, and it sends the provider nothing.
+
+### A Temporal server
+
+Every build is a Temporal workflow, so the worker, and each command that starts or
+follows a build, needs a Temporal server it can reach. `temporal.mode` in the
+control-plane config says whose server that is, and there are two answers:
+
+- **`external`** — you already run one. Declare its `address` and a `namespace`
+  that already exists on it; both are required, and Ergane does not create the
+  namespace for you.
+- **`managed`** — Ergane runs one for you, on this host. It needs a systemd user
+  session. You declare the mode and nothing else: `ergane worker install` writes
+  and starts `ergane-temporal.service`, a local development server on
+  `127.0.0.1:7233` with the namespace `ergane` and its history in a SQLite file.
+  The server program is downloaded the first time it starts, so that first start
+  needs network access.
+
+`ergane install --verify` connects to the server in either mode and fails when it
+does not answer or the namespace is missing. In managed mode, run it after
+`ergane worker install`; before that there is nothing to answer.
 
 ### Everything else
 
@@ -279,6 +301,7 @@ them to anything written down, including this page.
 | What defects are open | `ergane findings list` |
 | What did the work cost | `ergane usage --by epic` |
 | Is anything waiting on me | `ergane escalations list` |
+| Has an agent asked anything | `ergane questions list` |
 | Is the installation healthy | `ergane doctor` |
 | What operator skill files are present | `ergane skills status` |
 

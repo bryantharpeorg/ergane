@@ -17,7 +17,9 @@ from tests.page_holds_true import (
     REPO_ROOT,
     UnrecognizedCommandError,
     assert_commands_not_dropped,
+    code_spans,
     extract_commands,
+    html_code_spans,
     parse_argv,
 )
 
@@ -280,3 +282,61 @@ def test_non_command_spans_are_ignored(span: str) -> None:
     text = f"See `{span}` for the value."
     commands = extract_commands(text)
     assert commands == [], f"`{span}` should not be treated as a command, got {commands}"
+
+
+# --- an Ergane command is swept whatever its arguments contain ----------------
+
+
+@pytest.mark.parametrize(
+    "command,named",
+    [
+        ("ergane usage --db .factory/usage.db", "--by"),
+        ("ergane build shipp specs/001-example --target-repo x", "shipp"),
+    ],
+    ids=["missing-required-flag", "nonexistent-verb"],
+)
+def test_a_broken_command_with_a_path_argument_is_extracted_and_refused(
+    command: str, named: str
+) -> None:
+    """A path, dot or `=` in an argument must not take the command out of the sweep."""
+    argv = tuple(command.split())
+    assert extract_commands(f"Run `{command}` now.") == [argv]
+    with pytest.raises(AssertionError) as exc_info:
+        parse_argv(argv)
+    assert named in str(exc_info.value)
+
+
+def test_a_misspelled_root_command_with_a_path_argument_is_named() -> None:
+    with pytest.raises(UnrecognizedCommandError, match="nergane"):
+        extract_commands("Run `nergane build ship specs/001` now.")
+
+
+@pytest.mark.parametrize(
+    "span",
+    ["uv pip install -e .", "git clone https://example.invalid/x.git", "docs/a.md or b.md"],
+)
+def test_another_tools_command_with_a_path_argument_is_still_ignored(span: str) -> None:
+    assert extract_commands(f"Run `{span}` now.") == []
+
+
+@pytest.mark.parametrize(
+    "page", ["AGENTS.md", "README.md", "docs/getting-started.md", "docs/onramp.html"]
+)
+def test_every_printed_ergane_command_reaches_the_sweep(page: str) -> None:
+    """Count the commands without the extractor's own filter.
+
+    `assert_commands_not_dropped` applies the same shape rule the extractor does,
+    so a command that rule discards is missing from both sides and the two still
+    agree. This reads the raw code spans instead: two or more words, the first of
+    them `ergane`.
+    """
+    text = (REPO_ROOT / page).read_text(encoding="utf-8")
+    spans = html_code_spans(text) if page.endswith(".html") else code_spans(text)
+    printed = {
+        tuple(span.split())
+        for span in spans
+        if span.split()[:1] == ["ergane"] and len(span.split()) > 1
+    }
+    assert printed, f"{page} prints no ergane command; the check read nothing"
+    dropped = sorted(" ".join(argv) for argv in printed - set(extract_commands(text)))
+    assert not dropped, f"{page} prints commands the sweep never checks: {dropped}"

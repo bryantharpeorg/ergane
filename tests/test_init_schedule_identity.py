@@ -170,3 +170,69 @@ def test_identity_comparison_reads_schedule_not_local_filesystem(
     assert floor.snapshot(SCHEDULE) == before, "schedule mutated by a local-state check"
     writes = [call for call in floor.calls if call[0] != "describe"]
     assert writes == before_calls, "control plane was written to"
+
+
+# --- the remedy, when the recorded repository is not on this host --------------
+
+
+@pytest.mark.parametrize("present", [True, False])
+def test_the_refusal_names_the_way_out_only_when_the_owner_is_not_here(
+    tmp_path: Path, floor: FakeScheduleServer, init: Init, present: bool
+) -> None:
+    """A repository that moved, or whose schedule came from another host, is refused
+    as though a stranger owned its schedule, and was told nothing else.
+
+    It is still refused: the missing path may be another operator's. But the two
+    commands that re-key the schedule are named. They are not offered when the
+    recorded repository exists, because then they would take its schedule away.
+    """
+    repo = bare_repo(tmp_path, "widgets")
+    recorded = tmp_path / "earlier" / "widgets"
+    if present:
+        recorded = bare_repo(tmp_path, "stranger")
+    seed(floor, desired_for(recorded, slug=SLUG))
+    before = floor.snapshot(SCHEDULE)
+
+    line = schedule_line(init(repo, slug=SLUG).stdout)
+
+    assert line.startswith(f"schedule: failed {SCHEDULE}"), line
+    assert (f"`ergane repo forget {SLUG}`" in line) is not present, line
+    assert ("then `ergane init`" in line) is not present, line
+    assert floor.snapshot(SCHEDULE) == before
+
+
+def test_a_recorded_path_this_user_cannot_look_at_is_refused_like_any_other(
+    tmp_path: Path,
+    floor: FakeScheduleServer,
+    init: Init,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Another account's home directory is usually closed to this one.
+
+    Asking whether a path under it exists raises, which used to end `ergane init`
+    with an unexpected error. Not being able to look is not proof of a move, so
+    the commands that would take the schedule away are not offered.
+    """
+    repo = bare_repo(tmp_path, "widgets")
+    recorded = tmp_path / "someone-else" / "widgets"
+    seed(floor, desired_for(recorded, slug=SLUG))
+    before = floor.snapshot(SCHEDULE)
+    looked: list[Path] = []
+    real = Path.exists
+
+    def exists(path: Path, **kwargs: Any) -> bool:
+        if path == recorded:
+            looked.append(path)
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path, **kwargs)
+
+    monkeypatch.setattr(Path, "exists", exists)
+
+    result = init(repo, slug=SLUG)
+
+    assert result.code == EXIT_OK, result.stderr
+    assert looked
+    line = schedule_line(result.stdout)
+    assert line.startswith(f"schedule: failed {SCHEDULE} — refused"), line
+    assert "ergane repo forget" not in line, line
+    assert floor.snapshot(SCHEDULE) == before

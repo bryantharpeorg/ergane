@@ -170,12 +170,20 @@ class ForgeError(RuntimeError):
     operator sees what their forge said; `detail` is the tail of it. The factory
     never branches on `kind`: a forge that cannot be read is a repository that
     cannot be dispatched against, whichever way it failed.
+
+    `unanswered` is the one distinction the factory does act on: the forge could
+    not be reached, or failed while answering, so it said nothing about the
+    repository and may be asked again. `False` is a forge that answered, or one
+    that could not tell.
     """
 
-    def __init__(self, kind: str, message: str, detail: str = "") -> None:
+    def __init__(
+        self, kind: str, message: str, detail: str = "", *, unanswered: bool = False
+    ) -> None:
         super().__init__(message)
         self.kind = kind
         self.detail = detail
+        self.unanswered = unanswered
 
 
 @runtime_checkable
@@ -252,9 +260,11 @@ class Forge(Protocol):
         self, proposal: int, check_names: tuple[str, ...]
     ) -> tuple[CheckFailure, ...]:
         """What each of `check_names` said when it failed, as far as it can say.
+        No names means the landing was rejected by checks that ran somewhere other
+        than on the proposal itself; what they said is what is asked for.
         Evidence, never a conclusion: a forge that cannot produce a log states the
-        absence in the record's `note` and returns anyway, one record per
-        requested name, so the recovery cycle is not lost to its own evidence."""
+        absence in the record's `note` and returns anyway, at least one record
+        per requested name, so the recovery cycle is not lost to its own evidence."""
         ...
 
     # --- the cleanup half (069-US3, FR-010) ----------------------------------

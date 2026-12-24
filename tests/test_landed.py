@@ -15,6 +15,7 @@ the shape of the spec and the commits are the test's own evidence.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -23,8 +24,10 @@ from typing import Callable
 
 import pytest
 
+from factory.workgraph import landed as landed_module
 from factory.workgraph.landed import (
     Fingerprint,
+    IncompleteHistoryError,
     LandedFact,
     LandedKind,
     WorktreeError,
@@ -555,9 +558,156 @@ def test_cli_prints_rescue_title_and_trailer_for_unlanded_stories(
     assert "rescued" in out
     # Every unlanded story gets the exact PR title and trailer, ready to paste.
     assert "US2 has no landing yet" in out
+    assert f"title:   {EPIC_ID}/us2: US2 - US2" in out
     assert f"Rescue: {EPIC_ID}/us2: US2" in out
     assert "US3 has no landing yet" in out
     assert f"Rescue: {EPIC_ID}/us3: US3" in out
+    # Where the trailer goes is half of the recipe: a squash of several commits
+    # keeps their messages and drops the PR description.
+    assert "commit message" in out
+
+
+def test_the_printed_title_alone_is_enough_to_be_read_as_a_landing(
+    repo_builder: Callable[..., Path],
+    capsys: pytest.CaptureFixture,
+) -> None:
+    """The round trip that failed on a real rescue: several commits, squashed,
+    so the body is their messages and the trailer in the PR description is gone."""
+    from factory.workgraph.cli import landed_command
+
+    spec = _spec(stories=["Save a link", "Find a link (by tag)"])
+    repo = repo_builder({"spec.md": spec})
+    env = _git_env(Path(os.environ.get("HOME", "/tmp")))
+
+    class Args:
+        spec_dir = str(repo / "specs" / EPIC_ID)
+        default_branch = DEFAULT_BRANCH
+        as_json = True
+
+    landed_command(Args())
+    titles = {
+        entry["story_key"]: entry["pr_title"]
+        for entry in json.loads(capsys.readouterr().out)["unlanded"]
+    }
+    assert set(titles) == {"US1", "US2"}
+    landings = {
+        story_key: _commit_with_body(
+            repo, f"{title} (#36{number})", "* first commit\n\n* second commit", env=env
+        )
+        for number, (story_key, title) in enumerate(titles.items())
+    }
+
+    assert landed_facts(repo, EPIC_ID, default_branch=DEFAULT_BRANCH) == {
+        story_key: LandedFact(story_key=story_key, commit=sha, kind=LandedKind.RESCUED)
+        for story_key, sha in landings.items()
+    }
+
+
+# --- a hand-typed title that names the story and then says more ---------------
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [
+        # The two shapes this repository's own operators have used, 035 and 027.
+        "(operator-landed after a late change) (#172)",
+        "(operator-completed, externally built) (#56)",
+        "(operator-landed after a late change)",
+        # The shape `spec landed` prints.
+        "- Save a link (#172)",
+        "- Save a link",
+        "- Save a link (and find it again) (#172)",
+        # The shape is reserved, whatever it says: nothing here reads the words.
+        "- criteria fix (#172)",
+        "(part 1 of 2) (#172)",
+    ],
+)
+def test_a_title_that_says_more_after_the_story_key_is_a_rescued_landing(
+    repo_builder: Callable[..., Path], suffix: str
+) -> None:
+    repo = repo_builder({"spec.md": _spec(stories=["US1", "US2"])})
+    env = _git_env(Path(os.environ.get("HOME", "/tmp")))
+    sha = _commit(repo, f"{EPIC_ID}/us1: US1 {suffix}", env=env, allow_empty=True)
+    facts = landed_facts(repo, EPIC_ID, default_branch=DEFAULT_BRANCH)
+    assert facts == {"US1": LandedFact(story_key="US1", commit=sha, kind=LandedKind.RESCUED)}
+
+
+@pytest.mark.parametrize(
+    "subject",
+    [
+        # Words straight after the key: a plan or criteria change, not a landing.
+        f"{EPIC_ID}/us1: US1 criteria fix (#9)",
+        f"{EPIC_ID}/us1: US1-S3 (#9)",
+        # The node and the story disagree.
+        f"{EPIC_ID}/us2: US1 (by hand) (#9)",
+        # A story this spec does not declare.
+        f"{EPIC_ID}/us9: US9 (by hand) (#9)",
+        # Another epic.
+        "999-other/us1: US1 (by hand) (#9)",
+        # The real subjects that only look close.
+        f"salvage({EPIC_ID}/us1): completed attempt 1 (#28)",
+        f"{EPIC_ID}: US1 (by hand) (#9)",
+        f"Revert \"{EPIC_ID}/us1: US1 (by hand) (#9)\" (#10)",
+    ],
+)
+def test_a_subject_that_is_not_a_landing_stays_unattributed(
+    repo_builder: Callable[..., Path], subject: str
+) -> None:
+    """107 FR-015: outside the two reserved shapes, and for anything this spec does
+    not declare, a hand-typed subject may not mark an unbuilt story landed."""
+    repo = repo_builder({"spec.md": _spec(stories=["US1", "US2"])})
+    env = _git_env(Path(os.environ.get("HOME", "/tmp")))
+    _commit(repo, subject, env=env, allow_empty=True)
+    assert landed_facts(repo, EPIC_ID, default_branch=DEFAULT_BRANCH) == {}
+
+
+@pytest.mark.parametrize(
+    ("message", "kind"),
+    [
+        (f"{EPIC_ID}/us1: US1 (#1)", LandedKind.OBSERVED),
+        (f"Recovered work\n\nRescue: {EPIC_ID}/us1: US1", LandedKind.RESCUED),
+    ],
+)
+def test_a_later_hand_typed_title_does_not_move_a_landing_already_found(
+    repo_builder: Callable[..., Path], message: str, kind: LandedKind
+) -> None:
+    """It fills a gap and never displaces: a follow-up fix titled like the story
+    must not become the commit the story's fingerprint is pinned at."""
+    repo = repo_builder({"spec.md": _spec(stories=["US1"])})
+    env = _git_env(Path(os.environ.get("HOME", "/tmp")))
+    landing = _commit(repo, message, env=env, allow_empty=True)
+    _commit(repo, f"{EPIC_ID}/us1: US1 (follow-up) (#2)", env=env, allow_empty=True)
+    facts = landed_facts(repo, EPIC_ID, default_branch=DEFAULT_BRANCH)
+    assert facts == {"US1": LandedFact(story_key="US1", commit=landing, kind=kind)}
+
+
+@pytest.mark.parametrize(
+    "message",
+    [f"{EPIC_ID}/us1: US1 (#9)", f"Rework it\n\nRescue: {EPIC_ID}/us1: US1"],
+    ids=["bare-title", "trailer"],
+)
+def test_a_reopened_story_lands_again_by_the_bare_title_or_the_trailer(
+    repo_builder: Callable[..., Path], message: str
+) -> None:
+    """The two the documentation names, since a title that says more does not."""
+    repo = repo_builder({"spec.md": _spec(stories=["US1"])})
+    env = _git_env(Path(os.environ.get("HOME", "/tmp")))
+    _commit(repo, f"{EPIC_ID}/us1: US1 (#1)", env=env, allow_empty=True)
+    again = _commit(repo, message, env=env, allow_empty=True)
+    assert landed_facts(repo, EPIC_ID, default_branch=DEFAULT_BRANCH)["US1"].commit == again
+
+
+def test_a_hand_typed_landing_beats_the_attestation_fallback(
+    repo_builder: Callable[..., Path],
+) -> None:
+    repo = repo_builder({"spec.md": _spec(state="landed", stories=["US1", "US2"])})
+    env = _git_env(Path(os.environ.get("HOME", "/tmp")))
+    attesting = _git(repo, "rev-parse", "HEAD", env=env).strip()
+    sha = _commit(repo, f"{EPIC_ID}/us1: US1 (by hand) (#2)", env=env, allow_empty=True)
+    assert landed_facts(repo, EPIC_ID, default_branch=DEFAULT_BRANCH) == {
+        "US1": LandedFact(story_key="US1", commit=sha, kind=LandedKind.RESCUED),
+        "US2": LandedFact(story_key="US2", commit=attesting, kind=LandedKind.ATTESTED),
+    }
 
 
 # --- T004: attestation fallback per story, not per spec ----------------------
@@ -626,6 +776,59 @@ def test_attribution_beats_attestation_for_a_story(repo_builder: Callable[..., P
         "US1": LandedFact(story_key="US1", commit=attesting, kind=LandedKind.ATTESTED),
         "US2": LandedFact(story_key="US2", commit=attributed, kind=LandedKind.OBSERVED),
     }
+
+
+# --- a shallow clone cannot say where a story landed -------------------------
+
+
+def _shallow_clone(source: Path, destination: Path, *, env: dict[str, str]) -> Path:
+    """A depth-1 clone. The `file://` matters: a plain path ignores `--depth`."""
+    _git(source, "clone", "--quiet", "--depth", "1", f"file://{source}", str(destination), env=env)
+    return destination
+
+
+@pytest.mark.parametrize("state", ["ready", "landed"])
+def test_a_shallow_clone_refuses_instead_of_naming_the_wrong_landing(
+    repo_builder: Callable[..., Path], tmp_path: Path, state: str
+) -> None:
+    """The boundary commit has no visible parent, so an attested spec used to read
+    as attested *there*, and an unattested one as never landed at all."""
+    repo = repo_builder({"spec.md": _spec(state=state, stories=["US1"])})
+    env = _git_env(Path(os.environ.get("HOME", "/tmp")))
+    landing = _commit(repo, f"{EPIC_ID}/us1: US1 (#1)", env=env, allow_empty=True)
+    tip = _commit(repo, "later work", env=env, allow_empty=True)
+
+    complete = tmp_path / "complete"
+    _git(repo, "clone", "--quiet", f"file://{repo}", str(complete), env=env)
+    assert landed_facts(complete, EPIC_ID, default_branch=DEFAULT_BRANCH) == {
+        "US1": LandedFact(story_key="US1", commit=landing, kind=LandedKind.OBSERVED)
+    }
+
+    shallow = _shallow_clone(repo, tmp_path / "shallow", env=env)
+    assert _git(shallow, "rev-parse", "HEAD", env=env).strip() == tip
+    for fetch in (True, False):
+        with pytest.raises(IncompleteHistoryError, match="git fetch --unshallow"):
+            landed_facts(shallow, EPIC_ID, default_branch=DEFAULT_BRANCH, fetch=fetch)
+
+
+def test_a_complete_history_costs_one_question_more(
+    repo_builder: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The refusal is asked once per read, never once per commit scanned."""
+    repo = repo_builder({"spec.md": _spec(state="landed", stories=["US1", "US2"])})
+    env = _git_env(Path(os.environ.get("HOME", "/tmp")))
+    for number in range(3):
+        _commit(repo, f"later work {number}", env=env, allow_empty=True)
+    asked: list[tuple[str, ...]] = []
+    real_git = landed_module._git
+
+    def recording(cwd: Path, *args: str, **kwargs: object) -> str:
+        asked.append(args)
+        return real_git(cwd, *args, **kwargs)
+
+    monkeypatch.setattr(landed_module, "_git", recording)
+    assert set(landed_facts(repo, EPIC_ID, default_branch=DEFAULT_BRANCH)) == {"US1", "US2"}
+    assert asked.count(("rev-parse", "--is-shallow-repository")) == 1
 
 
 # --- T005: fingerprints --------------------------------------------------------
@@ -732,3 +935,58 @@ def test_fingerprint_missing_file_returns_no_baseline_sentinel(
     assert isinstance(fp, Fingerprint)
     assert fp.revision == missing
     assert fp.digest is None
+
+
+def test_fingerprint_absence_does_not_depend_on_gits_wording(
+    repo_builder: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """D-098: whether the spec exists at a revision is asked of git's object
+    database, never read out of the sentence a failed `git show` prints."""
+    repo = repo_builder({"spec.md": _spec(stories=["US1"])})
+    env = _git_env(Path(os.environ.get("HOME", "/tmp")))
+    shutil.rmtree(repo / "specs" / "016-delta-derivation")
+    _git(repo, "add", "-A", env=env)
+    missing = _commit(repo, "remove spec dir", env=env)
+
+    real_git = landed_module._git
+
+    def reworded(cwd: Path, *args: str, **kwargs: object) -> str:
+        try:
+            return real_git(cwd, *args, **kwargs)
+        except WorktreeError as exc:
+            raise WorktreeError("git said it some other way", stderr="reworded") from exc
+
+    monkeypatch.setattr(landed_module, "_git", reworded)
+
+    assert fingerprint(repo, missing, "016-delta-derivation", "US1").digest is None
+
+
+def test_fingerprint_at_an_unknown_revision_is_an_error_not_an_absence(
+    repo_builder: Callable[..., Path],
+) -> None:
+    """The control: an unreachable commit is not a spec that does not exist there."""
+    repo = repo_builder({"spec.md": _spec(stories=["US1"])})
+    with pytest.raises(WorktreeError):
+        fingerprint(repo, "0" * 40, "016-delta-derivation", "US1")
+
+
+def test_a_show_that_fails_on_a_present_spec_is_an_error_not_an_absence(
+    repo_builder: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The other control: the file is there and git still could not read it."""
+    repo = repo_builder({"spec.md": _spec(stories=["US1"])})
+    env = _git_env(Path(os.environ.get("HOME", "/tmp")))
+    head = _git(repo, "rev-parse", "HEAD", env=env).strip()
+    real_git = landed_module._git
+
+    def broken_show(cwd: Path, *args: str, **kwargs: object) -> str:
+        if args[0] == "show":
+            raise WorktreeError("the read failed")
+        return real_git(cwd, *args, **kwargs)
+
+    monkeypatch.setattr(landed_module, "_git", broken_show)
+
+    with pytest.raises(WorktreeError, match="the read failed"):
+        fingerprint(repo, head, "016-delta-derivation", "US1")

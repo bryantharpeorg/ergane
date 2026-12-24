@@ -147,6 +147,15 @@ def test_the_path_sweep_actually_read_the_file() -> None:
 
 # --- it states no status a live source already answers -----------------------
 
+#: Where a reader who wanted to write a status down is sent instead.
+_STATUS_SOURCES = ("ergane spec list specs", "ergane spec landed <spec-dir>")
+
+
+@pytest.mark.parametrize("command", _STATUS_SOURCES)
+def test_the_commands_the_status_failure_recommends_exist(command: str) -> None:
+    """This suite's own advice is a recommendation, and is held to the page's rule."""
+    parse_argv(tuple(command.split()))
+
 
 def test_the_file_names_no_spec_status() -> None:
     claims = status_claims(TEXT)
@@ -155,8 +164,9 @@ def test_the_file_names_no_spec_status() -> None:
         + "\n".join(
             f"  line {number}: {spec!r} beside {status!r}" for number, spec, status in claims
         )
-        + "\n\nAsk `ergane roadmap render specs` or `ergane build landed <spec-dir>` "
-        "instead of recording the answer here."
+        + "\n\nAsk "
+        + " or ".join(f"`{command}`" for command in _STATUS_SOURCES)
+        + " instead of recording the answer here."
     )
 
 

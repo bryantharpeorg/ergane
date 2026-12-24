@@ -6,12 +6,13 @@ changing the model changes what the factory's own `evaluate_repo` says about it
 — which is why the tests assert on the *judgment of the model*, never on which
 calls were made.
 
-**Why not `tests/fake_gh.py`.** Its match loop consumes nothing, so the first
-match answers a command forever and an idempotence claim made through it cannot
-fail — the open finding `ci/the-scripted-gh-fake-never-consumes-an-expectation`.
-Nothing here is built on it or shaped like it, and it is not repaired here
-either: seven unrelated modules ride it, so that is its own work (trap 3). The
-bar this copies is `FakeGitHub` in `tests/test_ergane_init_wiring.py`: mutable
+**Why not `tests/fake_gh.py`.** It is a script of expected calls: it can say
+that a command was issued as often as planned, but it has no repository in it
+for a second write to be redundant against. (When this was written it could not
+even count: its match loop consumed nothing, so an idempotence claim made
+through it could not fail —
+`ci/the-scripted-gh-fake-never-consumes-an-expectation`, since fixed.) The bar
+this copies is `FakeGitHub` in `tests/test_ergane_init_wiring.py`: mutable
 state, reads derived from it, the factory's own reader judging the object.
 
 `gate_on` is the repository's own act rather than a test helper: 049's US4 wires

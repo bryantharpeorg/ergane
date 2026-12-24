@@ -221,6 +221,7 @@ from factory.verify.models import (
     loop_digest,
     loop_summary,
 )
+from factory.verify.question import QuestionMarker
 from factory.verify.store import EXPIRED
 from factory.workgraph.models import (
     AdapterResult,
@@ -739,71 +740,6 @@ class DisableOutcome:
 
     failed: bool
     reason: str
-
-
-# --- US1 operator-question channel (fake activity payloads) -------------------
-
-
-@dataclass(frozen=True)
-class DetectQuestionInput:
-    """What the workflow hands the marker-detection activity.
-
-    The detector reads the attempt's archived ``stdout.log`` from
-    ``transcript_path`` (the same path the adapter points at, D-018's evidence),
-    so the only input it needs is that path — the workflow owns the attribution
-    (epic/node/attempt) and the detector owns nothing but the read.
-    """
-
-    transcript_path: str
-
-
-@dataclass(frozen=True)
-class QuestionMarker:
-    """What the detection activity answers with.
-
-    A read-only scan's whole output: whether the final message carried the
-    marker, and the body verbatim. ``is_question=False`` is the common case (no
-    marker — nothing changes from today, acceptance scenario 3); the workflow
-    never consults gates or a judge for it (FR-010).
-    """
-
-    is_question: bool
-    text: str = ""
-
-
-@dataclass(frozen=True)
-class SendQuestionInput:
-    """What the workflow hands `send_question` — the mirror of `send_escalation`.
-
-    Deliberately no token/chat field (constitution V): the bridge reads those
-    from the worker env inside the activity, never from a payload. The body is
-    the question text the detection extracted; the attribution triple is what
-    the `questions` row is keyed on (FR-002).
-    """
-
-    workflow_id: str
-    epic_id: str
-    node_id: str
-    attempt: int
-    question_text: str
-    # 041-US3: this local copy silently wins over the import above, so it has
-    # to be kept in step with the real input. Reported as a finding.
-    question_id: str | None = None
-
-
-@dataclass(frozen=True)
-class SentQuestion:
-    """What `send_question` hands back — the row id and the Telegram message id.
-
-    The message id is the reply-routing key (FR-008, US2): a free-text reply
-    threads back to the question whose send returned this id. It is captured
-    into the `questions` table at send time (FR-002, T005).
-    """
-
-    question_id: str
-    message_id: int | None
-    sent_at: str
-    expires_at: str
 
 
 def _node_of_pr(pr_number: int) -> str:

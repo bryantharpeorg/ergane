@@ -15,7 +15,7 @@ depends_on_landed: [001-usage-tracking, 005-workgraph-interpreter]
 
 **Created**: 2026-07-24
 
-**Status**: Draft
+**Status**: Landed (the frontmatter `state` is the record)
 
 **Input**: Component 3 of the Ergane factory (D-007, D-008, D-010, D-017, D-018):
 branch-per-node landing through GitHub's native merge queue with rebase-and-retest;

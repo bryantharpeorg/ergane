@@ -64,16 +64,13 @@ def test_every_command_the_file_names_parses(argv: tuple[str, ...]) -> None:
         command.append(word)
 
     help_text = _help_text(tuple(command))
-    for flag, value in flags:
+    for flag, _value in flags:
         assert flag in help_text, (
             f"docs/onramp.html recommends `{' '.join(argv)}`, but `{flag}` is not in the help "
             f"for `{' '.join(command)}` — the option was renamed or removed"
         )
-        if value is not None:
-            assert value in help_text, (
-                f"docs/onramp.html recommends `{' '.join(argv)}`, but `{' '.join(command)}` no longer "
-                f"accepts {value!r} for `{flag}`"
-            )
+        # parse_argv already validates choices and argument types. Free-form
+        # paths and identifiers need not appear literally in argparse's help.
 
 
 def test_the_command_sweep_actually_read_the_file() -> None:

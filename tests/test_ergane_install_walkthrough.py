@@ -223,6 +223,7 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable, Iterator
 
 import pytest
@@ -345,6 +346,19 @@ class ScriptedPrompter:
 
 
 @pytest.fixture
+def inherited_temporal_server(monkeypatch: pytest.MonkeyPatch) -> str:
+    """A Temporal address the operator's shell already carries, as a working host's does.
+
+    Another closed port, so nothing has to be running: a probe that followed the
+    environment instead of the file names this address and not the typed one.
+    """
+    address = "127.0.0.1:5"
+    monkeypatch.setenv("TEMPORAL_ADDRESS", address)
+    monkeypatch.setenv("TEMPORAL_NAMESPACE", "inherited-namespace")
+    return address
+
+
+@pytest.fixture
 def config_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The control-plane config path for this test, isolated from the host."""
     path = tmp_path / "ergane" / "config.toml"
@@ -358,6 +372,12 @@ def config_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     repo_registry = str(REPO_ROOT / "personas.yaml")
     monkeypatch.setenv("ERGANE_PERSONAS_PATH", repo_registry)
     monkeypatch.setenv("FACTORY_PERSONAS_PATH", repo_registry)
+    # 048-US4: `--verify` resolves Temporal under the one precedence now, so an
+    # inherited `TEMPORAL_ADDRESS` would send the probe somewhere other than the
+    # address just written — and the four distinct closed ports are the whole
+    # evidence that verify read the file the interview wrote.
+    monkeypatch.delenv("TEMPORAL_ADDRESS", raising=False)
+    monkeypatch.delenv("TEMPORAL_NAMESPACE", raising=False)
     return path
 
 
@@ -374,12 +394,6 @@ def walkthrough(
     def runner(answers: list[str], *argv: str) -> tuple[Run, ScriptedPrompter]:
         prompter = ScriptedPrompter(answers, watch=config_path)
         monkeypatch.setattr(init_module, "_prompter_factory", lambda: prompter)
-        # 048-US4: `--verify` resolves Temporal under the one precedence now, so
-        # an inherited `TEMPORAL_ADDRESS` would send the probe somewhere other
-        # than the address just typed — and the four distinct closed ports are
-        # the whole evidence that verify read the file the interview wrote.
-        monkeypatch.delenv("TEMPORAL_ADDRESS", raising=False)
-        monkeypatch.delenv("TEMPORAL_NAMESPACE", raising=False)
         return _invoke(["install", *argv]), prompter
 
     return runner
@@ -588,7 +602,7 @@ def test_walkthrough_asks_only_the_fields_the_chosen_mode_needs(
 
 
 def test_the_real_terminal_prompter_drives_the_interview(
-    config_path: Path, monkeypatch: pytest.MonkeyPatch
+    inherited_temporal_server: str, config_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Plan trap 9: the *default* prompter is executed, not only the scripted seam.
 
@@ -633,7 +647,10 @@ def test_the_real_terminal_prompter_drives_the_interview(
     assert config.telemetry.otlp_endpoint == TELEMETRY_ADDRESS
     # The questions were echoed to the terminal, defaults shown in brackets.
     assert "llm mode (gateway) [gateway]" in result.stdout
-    assert "[FAIL] temporal:" in result.stdout
+    # The closing probe asked the server just typed, not the one in the shell: a
+    # host whose own Temporal answers would otherwise print no finding here.
+    assert f"[FAIL] temporal: Temporal at {TEMPORAL_ADDRESS} " in result.stdout
+    assert inherited_temporal_server not in result.stdout
 
 
 # ---------------------------------------------------------------------------
@@ -1011,15 +1028,19 @@ class _RecordingTelegramBot:
 
     def __init__(self, token: str) -> None:
         self.token = token
-        self.calls: list[dict[str, Any]] = []
+        self.calls: list[str] = []
+
+    async def get_me(self) -> Any:
+        self.calls.append("get_me")
+        return SimpleNamespace(username="ergane_bot")
+
+    async def get_chat(self, chat_id: Any) -> Any:
+        self.calls.append("get_chat")
+        return SimpleNamespace(id=chat_id)
 
     async def send_message(self, **kwargs: Any) -> Any:
-        self.calls.append(kwargs)
-
-        class _Message:
-            message_id = 42
-
-        return _Message()
+        self.calls.append("send_message")
+        return SimpleNamespace(message_id=42)
 
 
 def test_walkthrough_and_verify_never_write_a_credential(
@@ -1033,7 +1054,7 @@ def test_walkthrough_and_verify_never_write_a_credential(
     Credentials are genuinely in play: the LLM probe resolves its key and puts
     it on the wire (against a closed port, which is where an error message is
     most likely to echo it back), and the escalation probe resolves the bot
-    token and delivers with it.
+    token and asks Telegram about it.
     """
     credentials = {
         "ERGANE_LLM_MASTER_KEY": "sk-secret-llm-value-do-not-log",
@@ -1061,7 +1082,8 @@ def test_walkthrough_and_verify_never_write_a_credential(
 
     # The credentials really were used this session.
     assert bots and bots[0].token == credentials["ERGANE_TELEGRAM_BOT_TOKEN"]
-    assert bots[0].calls
+    # And setting up a control plane pages nobody (D-127).
+    assert bots[0].calls == ["get_me", "get_chat"]
 
     file_hits = {name: config_text.count(value) for name, value in credentials.items()}
     log_hits = {name: logs.count(value) for name, value in credentials.items()}
@@ -1171,8 +1193,6 @@ def _run_from_file(
         raise AssertionError("interactive prompter factory was invoked for --from-file")
 
     monkeypatch.setattr(init_module, "_prompter_factory", _refusing_prompter_factory)
-    monkeypatch.delenv("TEMPORAL_ADDRESS", raising=False)
-    monkeypatch.delenv("TEMPORAL_NAMESPACE", raising=False)
     return _invoke(["install", "--from-file", str(answer_path)])
 
 
@@ -1303,8 +1323,6 @@ def test_install_documented_answer_file_example_drives_a_successful_install(
         raise AssertionError("interactive prompter factory was invoked for --from-file")
 
     monkeypatch.setattr(init_module, "_prompter_factory", _refusing_prompter_factory)
-    monkeypatch.delenv("TEMPORAL_ADDRESS", raising=False)
-    monkeypatch.delenv("TEMPORAL_NAMESPACE", raising=False)
     result = _invoke(["install", "--from-file", str(example_path)])
 
     assert config_path.is_file(), "config was not written from the documented example"

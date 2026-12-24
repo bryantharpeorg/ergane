@@ -98,6 +98,7 @@ black-holed address returns inside its declared bound instead of never:
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import time
 from contextlib import asynccontextmanager
@@ -110,12 +111,20 @@ import httpx
 import pytest
 from temporalio.testing import WorkflowEnvironment
 
+import factory.controlplane.config as controlplane_config
 import factory.controlplane.verify as verify_module
 from factory.cli.main import main as ergane_main
+from factory.config import Persona, WriteScope
 from factory.controlplane.config import ControlPlaneConfig as Cfg
-from factory.controlplane.config import KNOWN_ESC_ADAPTERS, load_controlplane_config
+from factory.controlplane.config import (
+    KNOWN_ESC_ADAPTERS,
+    load_controlplane_config,
+    parse_controlplane_config,
+)
+from factory.controlplane.failure import describe_failure
 from factory.mergequeue.gh import FORGE_CAPABLE, ForgeCapability
-from factory.mergequeue.models import Finding
+from factory.mergequeue.models import Finding, Severity
+from factory.usage.litellm_client import LiteLLMClient
 
 
 @pytest.fixture(autouse=True)
@@ -279,8 +288,15 @@ async def _blackhole_listener() -> AsyncIterator[str]:
 
 
 @asynccontextmanager
-async def _loopback_memory_listener() -> AsyncIterator[str]:
-    """A tiny HTTP server that answers 200 on /health for the memory probe."""
+async def _loopback_memory_listener(
+    *, required_key: str | None = None, data_status: int = 200
+) -> AsyncIterator[str]:
+    """A tiny HTTP server for the memory probe: 200 on /health for anyone.
+
+    With `required_key`, every other path answers 401 unless the request carries
+    that key as a bearer token, which is how a tenant-keyed backend behaves.
+    `data_status` is what an authorised read of those paths returns.
+    """
     server: asyncio.Server | None = None
 
     async def _handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -297,7 +313,19 @@ async def _loopback_memory_listener() -> AsyncIterator[str]:
                     content_length = int(h.split(b":", 1)[1].strip())
             if content_length:
                 await reader.readexactly(content_length)
-            writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+            status = 200
+            if not headers.startswith(b"GET /health "):
+                authorised = required_key is None or any(
+                    h.lower() == f"authorization: bearer {required_key}".lower().encode()
+                    for h in headers.split(b"\r\n")
+                )
+                status = data_status if authorised else 401
+            # One request per connection, so say so: a client that kept this one
+            # open would find it closed under its next call.
+            writer.write(
+                f"HTTP/1.1 {status} Double\r\nConnection: close\r\n"
+                f"Content-Length: 2\r\n\r\nok".encode()
+            )
             await writer.drain()
             await asyncio.sleep(0.05)
         finally:
@@ -316,13 +344,26 @@ async def _loopback_memory_listener() -> AsyncIterator[str]:
             await server.wait_closed()
 
 
+@dataclass(frozen=True)
+class _SeenRequest:
+    """One request a loopback double received, and the credential it carried."""
+
+    path: str
+    authorization: str | None
+
+
 @asynccontextmanager
-async def _loopback_llm_listener() -> AsyncIterator[str]:
+async def _loopback_llm_listener(
+    *,
+    seen: list[_SeenRequest] | None = None,
+    responses: dict[str, tuple[int, bytes]] | None = None,
+) -> AsyncIterator[str]:
     """A tiny HTTP server that answers the LLM probe's chat and admin endpoints.
 
     US1 extended the probe to mint a key, assert its model constraint, and
     revoke it, so the double now answers /key/generate, /key/info,
-    /spend/logs/v2 and /key/delete as well as /chat/completions.
+    /spend/logs/v2 and /key/delete as well as /chat/completions. `seen` records
+    what arrived; `responses` replaces the answer for a path, by status and body.
     """
     server: asyncio.Server | None = None
 
@@ -352,7 +393,14 @@ async def _loopback_llm_listener() -> AsyncIterator[str]:
                         content_length = int(h.split(b":", 1)[1].strip())
                 if content_length:
                     await reader.readexactly(content_length)
+                if seen is not None:
+                    authorization = None
+                    for h in headers.split(b"\r\n"):
+                        if h.lower().startswith(b"authorization:"):
+                            authorization = h.split(b":", 1)[1].strip().decode("latin-1")
+                    seen.append(_SeenRequest(path=path, authorization=authorization))
 
+                override = (responses or {}).get(path)
                 if path == "/chat/completions":
                     body = b'{"choices":[{"message":{"content":"pong"}}]}'
                 elif path == "/key/generate":
@@ -392,6 +440,9 @@ async def _loopback_llm_listener() -> AsyncIterator[str]:
                     "/spend/logs/v2",
                     "/key/delete",
                 ) else b"404 Not Found"
+                if override is not None:
+                    status = f"{override[0]} Double".encode()
+                    body = override[1]
                 writer.write(
                     b"HTTP/1.1 " + status + b"\r\nContent-Type: application/json\r\nContent-Length: "
                     + str(len(body)).encode()
@@ -417,8 +468,13 @@ async def _loopback_llm_listener() -> AsyncIterator[str]:
 
 
 @asynccontextmanager
-async def _loopback_telegram_listener(token: str) -> AsyncIterator[str]:
-    """A tiny HTTP server that answers Telegram's sendMessage with a stored message."""
+async def _loopback_telegram_listener(
+    token: str, *, methods: list[str] | None = None
+) -> AsyncIterator[str]:
+    """A tiny HTTP server that answers the Bot API methods the probe calls.
+
+    `methods` records each method name as it arrives.
+    """
     server: asyncio.Server | None = None
 
     async def _handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -435,13 +491,31 @@ async def _loopback_telegram_listener(token: str) -> AsyncIterator[str]:
                     content_length = int(h.split(b":", 1)[1].strip())
             if content_length:
                 await reader.readexactly(content_length)
-            # Telegram returns {"ok":true,"result":{"message_id":42,"chat":{...},"date":1,"text":...}}
-            body = (
-                b'{"ok":true,"result":{"message_id":42,"chat":{"id":-1,"type":"group"},'
-                b'"date":1,"text":"ergane install --verify test message"}}'
-            )
+            method = headers.split(b" ", 2)[1].decode("ascii").rsplit("/", 1)[-1]
+            if methods is not None:
+                methods.append(method)
+            result = {
+                "getMe": {
+                    "id": 1, "is_bot": True, "first_name": "Ergane", "username": "ergane_bot",
+                },
+                "getChat": {
+                    "id": -1, "type": "group", "title": "floor", "accent_color_id": 0,
+                    "max_reaction_count": 1,
+                    "accepted_gift_types": {
+                        "unlimited_gifts": True, "limited_gifts": True,
+                        "unique_gifts": True, "premium_subscription": True,
+                        "gifts_from_channels": True,
+                    },
+                },
+                "sendMessage": {
+                    "message_id": 42, "chat": {"id": -1, "type": "group"}, "date": 1,
+                    "text": "ergane install --verify test message",
+                },
+            }[method]
+            body = json.dumps({"ok": True, "result": result}).encode()
             writer.write(
-                b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                b"HTTP/1.1 200 OK\r\nConnection: close\r\n"
+                b"Content-Type: application/json\r\nContent-Length: "
                 + str(len(body)).encode()
                 + b"\r\n\r\n"
                 + body
@@ -580,12 +654,34 @@ class _FakeLLMFactory:
 
 
 class _FakeTelegramBot:
-    """A stand-in for the Telegram Bot that records its send_message calls."""
+    """A stand-in for the Telegram Bot that records its send_message calls.
 
-    def __init__(self) -> None:
+    `failures` maps a method name to the exceptions its next calls raise, in
+    order; a method with none left answers.
+    """
+
+    def __init__(self, failures: dict[str, list[Exception]] | None = None) -> None:
         self.calls: list[dict[str, Any]] = []
+        self.attempts: list[str] = []
+        self.chats: list[Any] = []
+        self._failures = failures or {}
+
+    def _attempt(self, method: str) -> None:
+        self.attempts.append(method)
+        if self._failures.get(method):
+            raise self._failures[method].pop(0)
+
+    async def get_me(self) -> Any:
+        self._attempt("get_me")
+        return SimpleNamespace(username="ergane_bot")
+
+    async def get_chat(self, chat_id: Any) -> Any:
+        self._attempt("get_chat")
+        self.chats.append(chat_id)
+        return SimpleNamespace(id=chat_id)
 
     async def send_message(self, **kwargs: Any) -> Any:
+        self._attempt("send_message")
         self.calls.append(kwargs)
         return SimpleNamespace(message_id=42)
 
@@ -784,43 +880,270 @@ async def test_absent_namespace_is_absent_on_the_live_double(
 
 
 # ---------------------------------------------------------------------------
-# T013 [US2-S3] escalation probe delivers and defers lifecycle
+# T013 [US2-S3] the escalation probe proves the channel, and delivers when asked
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.asyncio
-async def test_verify_escalation_probe_delivers_and_defers(
-    tmp_path: Path,
+async def _escalation_finding(
     monkeypatch: pytest.MonkeyPatch,
-    fake_subsystems: tuple[_FakeLLMFactory, _FakeTelegramFactory],
-) -> None:
-    """US2-S3: the escalation finding names the transport, delivery, and the 041 deferral."""
-    llm_factory, telegram_factory = fake_subsystems
-    config_path = tmp_path / "config.toml"
-    config_path.write_text(
-        _full_config_toml(
-            llm_base_url="http://llm.test/v1",
-            telemetry_endpoint=None,
-        ),
-        encoding="utf-8",
-    )
-    monkeypatch.setenv("ERGANE_CONFIG_PATH", str(config_path))
-    monkeypatch.setenv("ERGANE_LLM_MASTER_KEY", "sk-fake-master")
+    bot: _FakeTelegramBot,
+    **verify_options: Any,
+) -> tuple[Finding, int]:
+    """One run of the battery with `bot` behind Telegram, and only that probe real."""
+    monkeypatch.setattr(verify_module, "_telegram_bot_factory", _FakeTelegramFactory(bot))
+    monkeypatch.setattr(verify_module, "REGISTRY", [verify_module.EscalationProbe()])
     monkeypatch.setenv("ERGANE_TELEGRAM_BOT_TOKEN", "123456:AAAA")
     monkeypatch.setenv("ERGANE_TELEGRAM_CHAT_ID", "-1")
+    monkeypatch.setattr(
+        controlplane_config,
+        "load_controlplane_config",
+        lambda path=None: parse_controlplane_config(_full_config_toml()),
+    )
+    findings, exit_code = await verify_module.verify_controlplane_async(**verify_options)
+    (finding,) = findings
+    return finding, exit_code
 
-    # Temporal is not reachable in this test; it is fine for escalation to be the focus.
-    monkeypatch.setattr(verify_module, "_temporal_client_factory", _raising_temporal_factory)
 
-    findings, exit_code = await verify_module.verify_controlplane_async(str(config_path))
+@pytest.mark.asyncio
+async def test_repeated_checks_prove_the_channel_and_send_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Eight checks in thirteen minutes used to be eight messages on a phone."""
+    bot = _FakeTelegramBot()
 
-    escalation_finding = next(f for f in findings if f.check == "escalation")
-    assert escalation_finding.passed is True
-    assert "telegram" in escalation_finding.detail
-    assert "message_id=42" in escalation_finding.detail
-    assert "deferred to epic 041" in escalation_finding.detail
-    assert len(telegram_factory.bot.calls) == 1
-    assert telegram_factory.bot.calls[0]["text"] == "ergane install --verify test message"
+    for _ in range(2):
+        finding, exit_code = await _escalation_finding(monkeypatch, bot)
+        assert finding.passed is True, finding.detail
+        assert exit_code == 0
+
+    assert bot.calls == []
+    assert bot.chats == ["-1", "-1"]
+    assert "@ergane_bot" in finding.detail
+    assert "no test message was sent" in finding.detail
+    assert "--send-test-message" in finding.detail
+    # The 033 deferral stands: seeing the chat proves neither delivery nor expiry.
+    assert "deferred to epic 041" in finding.detail
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "named"),
+    [("get_me", "ERGANE_TELEGRAM_BOT_TOKEN"), ("get_chat", "ERGANE_TELEGRAM_CHAT_ID")],
+)
+async def test_a_bot_or_chat_telegram_does_not_know_fails_naming_the_variable(
+    monkeypatch: pytest.MonkeyPatch, method: str, named: str
+) -> None:
+    refusal = RuntimeError("refused https://api.telegram.org/bot123456:AAAA/ for you")
+    bot = _FakeTelegramBot({method: [refusal]})
+
+    finding, exit_code = await _escalation_finding(
+        monkeypatch, bot, send_test_message=True
+    )
+
+    assert finding.passed is False
+    assert exit_code == 1
+    assert named in finding.detail
+    assert "123456:AAAA" not in finding.detail
+    # A channel that was not proven is not sent to, even when a send was asked for.
+    assert bot.calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_requested_test_message_is_sent_once_and_reported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bot = _FakeTelegramBot()
+
+    finding, exit_code = await _escalation_finding(
+        monkeypatch, bot, send_test_message=True
+    )
+
+    assert finding.passed is True, finding.detail
+    assert exit_code == 0
+    assert [call["text"] for call in bot.calls] == ["ergane install --verify test message"]
+    assert bot.calls[0]["chat_id"] == "-1"
+    assert "telegram" in finding.detail
+    assert "message_id=42" in finding.detail
+    assert "deferred to epic 041" in finding.detail
+
+
+@pytest.mark.asyncio
+async def test_a_requested_test_message_that_does_not_arrive_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The bot can see the chat and may still not post there; only a send shows it."""
+    bot = _FakeTelegramBot({"send_message": [RuntimeError("not enough rights")]})
+
+    finding, exit_code = await _escalation_finding(
+        monkeypatch, bot, send_test_message=True
+    )
+
+    assert finding.passed is False
+    assert exit_code == 1
+    assert "not enough rights" in finding.detail
+
+
+def _network_error(cause: Exception) -> Exception:
+    """What python-telegram-bot raises for an httpx failure, cause attached."""
+    from telegram.error import NetworkError
+
+    error = NetworkError(f"httpx.{type(cause).__name__}: {cause}")
+    error.__cause__ = cause
+    return error
+
+
+@pytest.fixture
+def no_pause(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Retry without waiting: what is asserted is the count, not the clock."""
+    monkeypatch.setattr(verify_module, "_TELEGRAM_RETRY_PAUSE_S", 0.0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["get_me", "get_chat", "send_message"])
+async def test_one_failed_connection_does_not_fail_the_channel(
+    monkeypatch: pytest.MonkeyPatch, no_pause: None, method: str
+) -> None:
+    """A connection that never opened carried no request, so asking again is safe."""
+    bot = _FakeTelegramBot({method: [_network_error(httpx.ConnectError(""))]})
+
+    finding, exit_code = await _escalation_finding(
+        monkeypatch, bot, send_test_message=True
+    )
+
+    assert finding.passed is True, finding.detail
+    assert exit_code == 0
+    assert bot.attempts.count(method) == 2
+    assert len(bot.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_channel_that_cannot_be_reached_fails_and_says_it_may_pass_later(
+    monkeypatch: pytest.MonkeyPatch, no_pause: None
+) -> None:
+    """The report read `NetworkError: httpx.ConnectError:` and then nothing."""
+    bot = _FakeTelegramBot(
+        {"get_me": [_network_error(httpx.ConnectError("")) for _ in range(9)]}
+    )
+
+    finding, exit_code = await _escalation_finding(monkeypatch, bot)
+
+    assert finding.passed is False
+    assert exit_code == 1
+    assert bot.attempts == ["get_me"] * 3
+    assert "api.telegram.org" in finding.detail
+    assert "3 attempts" in finding.detail
+    assert "transient" in finding.detail
+    assert "`ergane install --verify`" in finding.detail
+    assert "ConnectError: no detail given" in finding.detail
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "cause",
+    [httpx.ReadError(""), httpx.RemoteProtocolError("cut"), httpx.ReadTimeout("")],
+    ids=lambda cause: type(cause).__name__,
+)
+async def test_a_message_that_may_have_been_delivered_is_not_sent_again(
+    monkeypatch: pytest.MonkeyPatch, no_pause: None, cause: Exception
+) -> None:
+    """The connection was open: Telegram may have accepted it and lost the answer."""
+    bot = _FakeTelegramBot({"send_message": [_network_error(cause)]})
+
+    finding, _exit_code = await _escalation_finding(
+        monkeypatch, bot, send_test_message=True
+    )
+
+    assert finding.passed is False
+    assert bot.attempts.count("send_message") == 1
+
+
+def _raised_from(error: Exception, cause: Exception | None) -> Exception:
+    error.__cause__ = cause
+    return error
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (RuntimeError("no route"), "RuntimeError: no route"),
+        (
+            _raised_from(RuntimeError(""), OSError("name not known")),
+            "RuntimeError: name not known",
+        ),
+        (
+            _raised_from(RuntimeError("httpx.ConnectError: "), OSError("refused")),
+            "RuntimeError: httpx.ConnectError: refused",
+        ),
+        (AssertionError(), "AssertionError: no detail given"),
+    ],
+    ids=["own-message", "empty", "label-only", "nothing-anywhere"],
+)
+def test_describe_failure_never_ends_at_a_colon(error: Exception, expected: str) -> None:
+    assert describe_failure(error) == expected
+
+
+@pytest.mark.asyncio
+async def test_a_probe_failure_with_no_message_reports_its_cause(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The same empty message, from the memory probe's own request."""
+
+    def _refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("") from OSError("network is unreachable")
+
+    monkeypatch.setattr(
+        verify_module,
+        "_memory_client_factory",
+        lambda config: httpx.AsyncClient(
+            base_url="http://memory.test", transport=httpx.MockTransport(_refuse)
+        ),
+    )
+    probe = verify_module.MemoryProbe()
+
+    finding = probe.evaluate(
+        await probe.gather(parse_controlplane_config(_full_config_toml()))
+    )
+
+    assert finding.passed is False
+    assert finding.detail.endswith("ConnectError: network is unreachable")
+
+
+@pytest.mark.parametrize(
+    ("argv", "sends"),
+    [
+        (["install", "--verify"], False),
+        (["install", "--verify", "--send-test-message"], True),
+    ],
+)
+def test_only_the_flag_asks_verify_for_a_message(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str], sends: bool
+) -> None:
+    """The CLI passes the request on, and the probe behind it is the one that acts."""
+    bot = _FakeTelegramBot()
+    monkeypatch.setattr(verify_module, "_telegram_bot_factory", _FakeTelegramFactory(bot))
+    monkeypatch.setattr(verify_module, "REGISTRY", [verify_module.EscalationProbe()])
+    monkeypatch.setenv("ERGANE_TELEGRAM_BOT_TOKEN", "123456:AAAA")
+    monkeypatch.setenv("ERGANE_TELEGRAM_CHAT_ID", "-1")
+    monkeypatch.setattr(
+        controlplane_config,
+        "load_controlplane_config",
+        lambda path=None: parse_controlplane_config(_full_config_toml()),
+    )
+
+    assert ergane_main(argv) == 0
+    assert bool(bot.calls) is sends
+
+
+def test_send_test_message_without_verify_is_refused(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Otherwise it would start the interview, which is not what was asked for."""
+    monkeypatch.setattr(
+        verify_module, "_telegram_bot_factory", _raising_telegram_factory
+    )
+
+    assert ergane_main(["install", "--send-test-message"]) == 1
+    assert "--verify" in capsys.readouterr().err
 
 
 def _raising_temporal_factory(config: Cfg.Temporal) -> Any:
@@ -838,6 +1161,82 @@ async def _answering_temporal_namespace(config: Cfg.Temporal, namespace: str) ->
     rather than by inheriting a check that could not fail.
     """
     return namespace
+
+
+# ---------------------------------------------------------------------------
+# A door may leave a probe un-run, and the report says it did
+# ---------------------------------------------------------------------------
+
+
+class _CountingProbe:
+    """A probe that passes, and counts how often it was asked to look."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.gathered = 0
+
+    async def gather(self, config: Cfg) -> None:
+        self.gathered += 1
+
+    def evaluate(self, snapshot: None) -> Finding:
+        return Finding(check=self.name, passed=True, detail="answered")
+
+
+@pytest.fixture
+def two_probes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[_CountingProbe, _CountingProbe]:
+    probes = (_CountingProbe("temporal"), _CountingProbe("llm"))
+    monkeypatch.setattr(verify_module, "REGISTRY", list(probes))
+    monkeypatch.setattr(
+        controlplane_config,
+        "load_controlplane_config",
+        lambda path=None: parse_controlplane_config(_full_config_toml()),
+    )
+    return probes
+
+
+@pytest.mark.asyncio
+async def test_a_skipped_probe_is_reported_and_does_not_fail_the_run(
+    two_probes: tuple[_CountingProbe, _CountingProbe],
+) -> None:
+    findings, exit_code = await verify_module.verify_controlplane_async(
+        skip=frozenset({"llm"})
+    )
+
+    temporal, llm = two_probes
+    assert (temporal.gathered, llm.gathered) == (1, 0)
+    assert exit_code == 0
+    skipped = next(f for f in findings if f.check == "llm")
+    assert skipped.passed is False
+    assert skipped.severity is Severity.WARNING
+    assert "`ergane install --verify`" in skipped.detail
+    # A warning is not printed under the label of a failure, nor of a proof.
+    assert verify_module.render_findings(findings).splitlines() == [
+        "[PASS] temporal: answered",
+        f"[WARN] llm: {skipped.detail}",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_nothing_is_skipped_unless_a_door_asks(
+    two_probes: tuple[_CountingProbe, _CountingProbe],
+) -> None:
+    findings, exit_code = await verify_module.verify_controlplane_async()
+
+    assert [probe.gathered for probe in two_probes] == [1, 1]
+    assert exit_code == 0
+    assert all(f.passed for f in findings)
+
+
+@pytest.mark.asyncio
+async def test_skipping_a_probe_that_does_not_exist_is_refused(
+    two_probes: tuple[_CountingProbe, _CountingProbe],
+) -> None:
+    """A renamed probe must not quietly start running again behind a stale name."""
+    with pytest.raises(ValueError, match="llmm"):
+        await verify_module.verify_controlplane_async(skip=frozenset({"llmm"}))
+    assert [probe.gathered for probe in two_probes] == [0, 0]
 
 
 # ---------------------------------------------------------------------------
@@ -1153,10 +1552,8 @@ async def test_verify_llm_gather_against_live_double(
 ) -> None:
     """SC-006/T018: the LLM probe's real gather runs against a loopback HTTP double.
 
-    The probe first builds a LiteLLMClient from env, so we set the env variables
-    it expects to dummy values; the client has no chat_completion path, so the
-    gather falls back to httpx against the configured base_url — that is the code
-    path being exercised here.
+    Nothing is faked between the probe and the socket: the real `LiteLLMClient`
+    mints, completes and revokes against the double.
     """
     async with _loopback_llm_listener() as llm_endpoint:
         config_path = tmp_path / "config.toml"
@@ -1186,6 +1583,267 @@ async def test_verify_llm_gather_against_live_double(
     assert "distinct alias" in finding.detail
 
 
+def _one_gateway_persona(model: str = "gateway-alias") -> dict[str, Persona]:
+    """A registry that needs exactly one gateway alias, so a double can serve it."""
+    return {
+        "implementer": Persona(
+            name="implementer",
+            agent="claude-code",
+            model=model,
+            fallback=None,
+            skills=(),
+            write_scope=WriteScope.WORKTREE,
+            needs_worktree=True,
+        )
+    }
+
+
+#: `/key/info` for a key constrained to the one alias `_one_gateway_persona` needs.
+_KEY_INFO_FOR_ONE_ALIAS = (
+    200,
+    b'{"key":"sk-loopback-verify","info":{"models":["gateway-alias"]}}',
+)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("override", [True, False], ids=["environment-wins", "declared"])
+async def test_llm_probe_uses_one_gateway_for_the_key_and_the_completion(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    override: bool,
+) -> None:
+    """The probe minted against `LITELLM_PROXY_URL` and completed against the
+    config's `base_url`, so where they differed the verdict on key management
+    described a gateway the report never named.
+    """
+    monkeypatch.setattr(
+        verify_module, "_load_personas_for_probe", lambda: _one_gateway_persona()
+    )
+    seen_declared: list[_SeenRequest] = []
+    seen_environment: list[_SeenRequest] = []
+    answers = {"/key/info": _KEY_INFO_FOR_ONE_ALIAS}
+    async with (
+        _loopback_llm_listener(seen=seen_declared, responses=answers) as declared,
+        _loopback_llm_listener(seen=seen_environment, responses=answers) as environment,
+    ):
+        config_path = tmp_path / "config.toml"
+        config_path.write_text(_full_config_toml(llm_base_url=declared), encoding="utf-8")
+        monkeypatch.setenv("ERGANE_LLM_MASTER_KEY", "sk-declared")
+        # The default config path names a file that does not exist: the probe was
+        # handed one parsed config and may not go and read another.
+        monkeypatch.setenv("ERGANE_CONFIG_PATH", str(tmp_path / "elsewhere.toml"))
+        if override:
+            monkeypatch.setenv("LITELLM_PROXY_URL", environment)
+            monkeypatch.setenv("LITELLM_MASTER_KEY", "sk-environment")
+        else:
+            monkeypatch.delenv("LITELLM_PROXY_URL", raising=False)
+            monkeypatch.delenv("LITELLM_MASTER_KEY", raising=False)
+
+        probe = verify_module.LLMProbe()
+        finding = probe.evaluate(
+            await probe.gather(load_controlplane_config(str(config_path)))
+        )
+
+    used, unused = (
+        (seen_environment, seen_declared) if override else (seen_declared, seen_environment)
+    )
+    assert finding.passed is True, finding.detail
+    assert {"/key/generate", "/key/delete", "/chat/completions"} <= {r.path for r in used}
+    assert unused == []
+    assert {r.authorization for r in used} == {
+        "Bearer sk-environment" if override else "Bearer sk-declared"
+    }
+    # The report names the gateway that answered, and who chose it.
+    assert (environment if override else declared) in finding.detail
+    assert ("LITELLM_PROXY_URL" in finding.detail) is override
+    assert "sk-" not in finding.detail
+
+
+async def _llm_finding(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    responses: dict[str, tuple[int, bytes]],
+) -> Finding:
+    """The llm finding for a one-alias registry against a loopback gateway."""
+    monkeypatch.setattr(
+        verify_module, "_load_personas_for_probe", lambda: _one_gateway_persona()
+    )
+    monkeypatch.delenv("LITELLM_PROXY_URL", raising=False)
+    monkeypatch.delenv("LITELLM_MASTER_KEY", raising=False)
+    monkeypatch.setenv("ERGANE_LLM_MASTER_KEY", "sk-declared")
+    async with _loopback_llm_listener(
+        responses={"/key/info": _KEY_INFO_FOR_ONE_ALIAS, **responses}
+    ) as endpoint:
+        config_path = tmp_path / "config.toml"
+        config_path.write_text(_full_config_toml(llm_base_url=endpoint), encoding="utf-8")
+        probe = verify_module.LLMProbe()
+        return probe.evaluate(
+            await probe.gather(load_controlplane_config(str(config_path)))
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_failing_alias_reports_what_the_gateway_said(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The report carried the status line and dropped the body that named the cause."""
+    finding = await _llm_finding(
+        tmp_path,
+        monkeypatch,
+        {
+            "/chat/completions": (
+                500,
+                b'{"error":{"message":"llama-server process has terminated: signal: killed"}}',
+            )
+        },
+    )
+
+    assert finding.passed is False
+    assert "500" in finding.detail
+    assert "llama-server process has terminated: signal: killed" in finding.detail
+    assert "`gateway-alias`" in finding.detail and "implementer" in finding.detail
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "body",
+    [
+        b'{"error":{"message":"rejected the key sk-declared"}}',
+        b'{"detail":"rejected the key sk-declared"}',
+        b"<html>\n  <body>sk-declared</body>\n" + b"<p>filler</p>\n" * 5_000 + b"</html>",
+    ],
+    ids=["error-message", "detail", "large-html"],
+)
+async def test_a_gateway_error_body_is_scrubbed_and_bounded(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    body: bytes,
+) -> None:
+    finding = await _llm_finding(tmp_path, monkeypatch, {"/chat/completions": (502, body)})
+
+    assert finding.passed is False
+    assert "502" in finding.detail
+    assert "sk-declared" not in finding.detail
+    assert "\n" not in finding.detail
+    assert len(finding.detail) < 1_500
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("key", ["sk-declared\n", "sk-declared\nsk-second"])
+async def test_a_gateway_key_that_cannot_be_sent_is_not_printed(
+    monkeypatch: pytest.MonkeyPatch, key: str
+) -> None:
+    """The HTTP library refuses such a key and quotes it, escaped, in the refusal."""
+    monkeypatch.setattr(
+        verify_module, "_load_personas_for_probe", lambda: _one_gateway_persona()
+    )
+    monkeypatch.setenv("ERGANE_LLM_MASTER_KEY", key)
+    async with _loopback_llm_listener() as endpoint:
+        probe = verify_module.LLMProbe()
+        finding = probe.evaluate(
+            await probe.gather(
+                parse_controlplane_config(_full_config_toml(llm_base_url=endpoint))
+            )
+        )
+
+    assert finding.passed is False
+    assert "/key/generate" in finding.detail
+    assert "sk-" not in finding.detail
+
+
+@pytest.mark.asyncio
+async def test_a_completion_with_no_choices_is_not_reported_as_completed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    finding = await _llm_finding(
+        tmp_path, monkeypatch, {"/chat/completions": (200, b'{"choices":[]}')}
+    )
+
+    assert finding.passed is False
+    assert "returned no choices" in finding.detail
+    assert "completed a 1-token completion" not in finding.detail
+
+
+@pytest.mark.asyncio
+async def test_a_completion_timeout_still_reads_as_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The client wraps httpx's timeout, so the probe has to look behind the wrapper."""
+    monkeypatch.setattr(
+        verify_module, "_load_personas_for_probe", lambda: _one_gateway_persona()
+    )
+    monkeypatch.setenv("ERGANE_LLM_MASTER_KEY", "sk-declared")
+    paths: list[str] = []
+
+    def _answer(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        if request.url.path == "/chat/completions":
+            raise httpx.ReadTimeout("")
+        return httpx.Response(
+            200,
+            json={
+                "key": "sk-loopback-verify",
+                "info": {"models": ["gateway-alias"]},
+                "data": [],
+                "total_pages": 1,
+            },
+        )
+
+    monkeypatch.setattr(
+        verify_module,
+        "_llm_client_factory",
+        lambda config: LiteLLMClient(
+            base_url="http://gateway.test",
+            master_key="sk-declared",
+            transport=httpx.MockTransport(_answer),
+        ),
+    )
+    config = parse_controlplane_config(
+        _full_config_toml(llm_base_url="http://gateway.test")
+    )
+
+    probe = verify_module.LLMProbe()
+    finding = probe.evaluate(await probe.gather(config))
+
+    assert finding.passed is False
+    assert f"timed out after {config.llm.timeout_s}s" in finding.detail
+    # The key is revoked after the completions, not before them.
+    assert paths.index("/chat/completions") < paths.index("/key/delete")
+
+
+@pytest.mark.asyncio
+async def test_llm_probe_names_the_credential_variable_that_applies(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The environment's key satisfies the probe without the declared variable,
+    and with neither set the finding names the variable the config declares."""
+    monkeypatch.setattr(
+        verify_module, "_load_personas_for_probe", lambda: _one_gateway_persona()
+    )
+    monkeypatch.delenv("ERGANE_LLM_MASTER_KEY", raising=False)
+    monkeypatch.delenv("LITELLM_PROXY_URL", raising=False)
+    async with _loopback_llm_listener(
+        responses={"/key/info": _KEY_INFO_FOR_ONE_ALIAS}
+    ) as endpoint:
+        config_path = tmp_path / "config.toml"
+        config_path.write_text(_full_config_toml(llm_base_url=endpoint), encoding="utf-8")
+        config = load_controlplane_config(str(config_path))
+        probe = verify_module.LLMProbe()
+
+        monkeypatch.delenv("LITELLM_MASTER_KEY", raising=False)
+        absent = probe.evaluate(await probe.gather(config))
+
+        monkeypatch.setenv("LITELLM_MASTER_KEY", "sk-environment")
+        present = probe.evaluate(await probe.gather(config))
+
+    assert absent.passed is False
+    assert absent.detail.startswith("ERGANE_LLM_MASTER_KEY is not set")
+    assert present.passed is True, present.detail
+
+
 @pytest.mark.asyncio
 async def test_verify_escalation_gather_against_live_double(
     tmp_path: Path,
@@ -1194,11 +1852,12 @@ async def test_verify_escalation_gather_against_live_double(
     """SC-006/T018: the escalation probe's real gather runs against a loopback Telegram double.
 
     We patch the bot factory to point the production Bot at the local HTTP
-    server via its base_url.  The real send_message path executes, including the
-    HTTPXRequest timeout wiring.
+    server via its base_url.  The real getMe and getChat calls execute, including
+    the HTTPXRequest timeout wiring, and sendMessage only when it is asked for.
     """
     token = "123456:AAAA"
-    async with _loopback_telegram_listener(token) as telegram_base_url:
+    methods: list[str] = []
+    async with _loopback_telegram_listener(token, methods=methods) as telegram_base_url:
         config_path = tmp_path / "config.toml"
         config_path.write_text(
             _full_config_toml(
@@ -1233,11 +1892,18 @@ async def test_verify_escalation_gather_against_live_double(
         from factory.controlplane.config import load_controlplane_config
 
         config = load_controlplane_config(str(config_path))
-        probe = verify_module.EscalationProbe()
-        snapshot = await probe.gather(config)
+        silent = verify_module.EscalationProbe()
+        silent_finding = silent.evaluate(await silent.gather(config))
+        silent_methods = list(methods)
+        sending = verify_module.EscalationProbe(send_test_message=True)
+        finding = sending.evaluate(await sending.gather(config))
 
-    finding = probe.evaluate(snapshot)
-    assert finding.passed is True
+    assert silent_finding.passed is True, silent_finding.detail
+    assert silent_methods == ["getMe", "getChat"]
+    assert "@ergane_bot" in silent_finding.detail
+
+    assert finding.passed is True, finding.detail
+    assert methods == ["getMe", "getChat", "getMe", "getChat", "sendMessage"]
     assert "telegram" in finding.detail
     assert "message_id=42" in finding.detail
     assert "deferred to epic 041" in finding.detail
@@ -1381,3 +2047,143 @@ async def test_escalation_none_is_not_upgraded_when_telegram_token_present(
 
 
 # Keep additional CLI integration tests for a later commit.
+
+
+# ---------------------------------------------------------------------------
+# The memory probe reads the data API, not only the health page
+# ---------------------------------------------------------------------------
+
+
+async def _memory_finding(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    declares_key: bool,
+    key: str | None,
+    data_status: int = 200,
+) -> Finding:
+    """The memory finding against a backend that demands `sk-tenant`."""
+    if key is None:
+        monkeypatch.delenv("ERGANE_HINDSIGHT_KEY", raising=False)
+    else:
+        monkeypatch.setenv("ERGANE_HINDSIGHT_KEY", key)
+    async with _loopback_memory_listener(
+        required_key="sk-tenant", data_status=data_status
+    ) as endpoint:
+        text = _full_config_toml(memory_url=endpoint)
+        if not declares_key:
+            text = text.replace('api_key_env = "ERGANE_HINDSIGHT_KEY"\n', "")
+        probe = verify_module.MemoryProbe()
+        return probe.evaluate(await probe.gather(parse_controlplane_config(text)))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("declares_key", "key", "expected"),
+    [
+        (False, None, "refuses data access (401); set memory.api_key_env"),
+        (True, None, "memory.api_key_env names ERGANE_HINDSIGHT_KEY, which is not set"),
+        (True, "sk-wrong", "refuses data access"),
+        # A key read from a file with its line break: the HTTP library refuses to
+        # send it, and quotes it in the refusal.
+        (True, "sk-tenant\n", "could not reach hindsight"),
+    ],
+    ids=["no-key-declared", "declared-but-unset", "wrong-key", "unsendable-key"],
+)
+async def test_a_memory_backend_that_refuses_the_factory_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    declares_key: bool,
+    key: str | None,
+    expected: str,
+) -> None:
+    """All of them passed on `/health` alone, for a backend that stores nothing for us."""
+    finding = await _memory_finding(monkeypatch, declares_key=declares_key, key=key)
+
+    assert finding.passed is False
+    assert expected in finding.detail
+    assert "sk-" not in finding.detail
+
+
+@pytest.mark.asyncio
+async def test_a_memory_backend_that_accepts_the_key_passes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    finding = await _memory_finding(monkeypatch, declares_key=True, key="sk-tenant")
+
+    assert finding.passed is True, finding.detail
+    # What was proven, in those words: a read-only probe has not proven a write.
+    assert "read its bank list" in finding.detail
+    assert "sk-" not in finding.detail
+
+
+@pytest.mark.asyncio
+async def test_a_memory_backend_whose_data_api_is_broken_fails_naming_the_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    finding = await _memory_finding(
+        monkeypatch, declares_key=True, key="sk-tenant", data_status=503
+    )
+
+    assert finding.passed is False
+    assert "503" in finding.detail
+
+
+# ---------------------------------------------------------------------------
+# `llm.mode = "direct"` reports what it is instead of raising
+# ---------------------------------------------------------------------------
+
+
+def _direct_config_toml() -> str:
+    return (
+        "version = 1\n\n"
+        '[llm]\nmode = "direct"\nbase_url = "http://provider.test/v1"\n'
+        'api_key_env = "ERGANE_DIRECT_LLM_KEY"\n\n'
+        '[memory]\nbackend = "none"\n\n'
+        '[temporal]\nmode = "managed"\n\n'
+        "[telemetry]\n\n"
+        '[escalation]\nadapter = "none"\n'
+    )
+
+
+@pytest.mark.asyncio
+async def test_direct_mode_reports_a_named_finding_and_sends_nothing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A parser-accepted `direct` config used to reach `assert gateway is not
+    None`, so the operator read `probe failed unexpectedly: AssertionError: `.
+    """
+    config_path = tmp_path / "config.toml"
+    config_path.write_text(_direct_config_toml(), encoding="utf-8")
+    monkeypatch.setenv("ERGANE_DIRECT_LLM_KEY", "sk-direct-not-for-reports")
+
+    def _must_not_be_built(config: Cfg.LLM) -> Any:
+        raise AssertionError("direct mode has no gateway to build a client for")
+
+    def _must_not_be_read() -> dict[str, Any]:
+        raise AssertionError("direct mode is decided before the registry is read")
+
+    monkeypatch.setattr(verify_module, "_llm_client_factory", _must_not_be_built)
+    monkeypatch.setattr(verify_module, "_load_personas_for_probe", _must_not_be_read)
+    monkeypatch.setattr(verify_module, "_host_seam_factory", _passing_host_seam)
+    monkeypatch.setattr(
+        verify_module, "_forge_capability_seam_factory", _capable_forge_seam
+    )
+    monkeypatch.setattr(
+        verify_module, "_describe_temporal_namespace", _answering_temporal_namespace
+    )
+
+    findings, exit_code = await verify_module.verify_controlplane_async(str(config_path))
+
+    llm = next(f for f in findings if f.check == "llm")
+    assert llm.passed is False
+    assert exit_code == 1
+    assert "`direct`" in llm.detail
+    assert "http://provider.test/v1" in llm.detail
+    assert "key" in llm.detail and "spend" in llm.detail
+    assert "no request was sent" in llm.detail
+    # Dispatch takes its address elsewhere, so this report may say what the
+    # config declares and not where an attempt will go.
+    assert "attempt" not in llm.detail
+    assert "AssertionError" not in llm.detail
+    assert "probe failed unexpectedly" not in llm.detail
+    assert "sk-direct-not-for-reports" not in llm.detail

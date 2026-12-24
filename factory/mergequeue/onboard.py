@@ -210,10 +210,15 @@ def evaluate_repo(
     observation = observation_from_reading(repo, reading)
     # The non-landing pilot is a fallback for a private target that the forge
     # says is otherwise ineligible.  A private Enterprise target whose forge
-    # finding is already green follows the ordinary landing path.
+    # finding is already green follows the ordinary landing path. A forge that
+    # could only warn leaves the question to the branch, and one that gates
+    # nothing answers it as ineligible.
     evaluation_requested = account_execution is not None or (
         account_execution_evaluation_requested(None, observation)
-        and any(not finding.passed for finding in reading.findings)
+        and any(
+            finding.blocking or not (finding.passed or policy.gates_on_named_checks)
+            for finding in reading.findings
+        )
     )
     execution_finding = (
         account_execution_finding(account_execution, observation)
@@ -674,7 +679,8 @@ def _control_plane_finding(findings: list[Finding], facts: "InitFacts") -> None:
 
     Fails closed three ways: the probes could not run, some probe failed, or no
     probe ran at all. The last is the one worth naming — "reachable" because
-    nothing was probed would be worse than no check.
+    nothing was probed would be worse than no check. A probe the caller left
+    un-run arrives as a warning, and is the third case when it is all there is.
     """
     if facts.control_plane_error is not None:
         findings.append(
@@ -687,7 +693,18 @@ def _control_plane_finding(findings: list[Finding], facts: "InitFacts") -> None:
         )
         return
 
-    if not facts.control_plane:
+    passed: list[Finding] = []
+    failed: list[Finding] = []
+    unrun: list[Finding] = []
+    for probe in facts.control_plane:
+        if probe.passed:
+            passed.append(probe)
+        elif probe.blocking:
+            failed.append(probe)
+        else:
+            unrun.append(probe)
+
+    if not passed and not failed:
         findings.append(
             Finding(
                 "control_plane",
@@ -698,34 +715,28 @@ def _control_plane_finding(findings: list[Finding], facts: "InitFacts") -> None:
         )
         return
 
-    failed: list[Finding] = []
-    for probe in facts.control_plane:
-        if not probe.passed:
-            failed.append(probe)
+    # Named, never counted: a probe this door left out is neither a pass nor a
+    # failure, and a report that omitted it would claim more than was checked.
+    left_out = "".join(f"; {probe.check}: {probe.detail}" for probe in unrun)
 
     if not failed:
-        names: list[str] = []
-        for probe in facts.control_plane:
-            names.append(probe.check)
         findings.append(
             Finding(
                 "control_plane",
                 True,
-                f"control plane reachable: {len(names)} probes passed "
-                f"({', '.join(names)})",
+                f"control plane reachable: {len(passed)} probes passed "
+                f"({', '.join(probe.check for probe in passed)}){left_out}",
             )
         )
         return
 
-    reasons: list[str] = []
-    for probe in failed:
-        reasons.append(f"{probe.check}: {probe.detail}")
+    reasons = "; ".join(f"{probe.check}: {probe.detail}" for probe in failed)
     findings.append(
         Finding(
             "control_plane",
             False,
-            f"{len(failed)} of {len(facts.control_plane)} control-plane probes "
-            f"failed — {'; '.join(reasons)}",
+            f"{len(failed)} of {len(passed) + len(failed)} control-plane probes "
+            f"failed — {reasons}{left_out}",
         )
     )
 
