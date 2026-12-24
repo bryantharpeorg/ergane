@@ -275,6 +275,16 @@ The upgrade turns none of these on.
 
 A later tag carries more. Commits after 0.9.0 already add these:
 
+- Agent homes are kept under the runtime root, in `homes/<epic>/<node>`. They used
+  to be made in the directory the worker was started from, whatever `ERGANE_ROOT`
+  said, and went away with the worker version that made them. Now they stay until
+  you delete them, so watch the disk.
+- A worker started from an installed package, with no `ERGANE_ROOT` or a relative
+  one, refuses to start. Its stores and agent homes were inside `site-packages`,
+  where an upgrade deletes them. Before you upgrade such an installation, stop the
+  worker and move the `.ergane` directory out of `site-packages`. Then set
+  `ERGANE_ROOT` to its new absolute path in the output of the environment command
+  you give to `ergane worker install`. The refusal names the directory.
 - `ergane worker deploy` keeps `deployments/current`, a link to the build it
   last made current, and the reaper spares that build (286).
 - `ergane operator run <script>` runs the operator scripts packaged with the

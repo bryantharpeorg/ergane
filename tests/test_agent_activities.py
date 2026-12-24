@@ -841,6 +841,113 @@ async def test_prepare_worktree_is_idempotent_across_re_runs(
     assert (worktree / NEW_FILE).read_text(encoding="utf-8") == "VALUE = 1\n"
 
 
+def _in_run(run_id: str) -> ActivityEnvironment:
+    """An activity environment inside the workflow run a dispatch started."""
+    env = ActivityEnvironment()
+    env.info = replace(env.info, workflow_run_id=run_id)
+    return env
+
+
+def _leave_attempt(factory_root: Path, text: str, attempt: int = 1) -> None:
+    """What an attempt and its landing leave under their attempt number."""
+    archive = transcript_dir(factory_root, EPIC, NODE, attempt)
+    archive.mkdir(parents=True, exist_ok=True)
+    (archive / STDOUT_LOG_NAME).write_text(text, encoding="utf-8")
+    body = factory_root / "landing" / EPIC / NODE / f"attempt-{attempt}.md"
+    body.parent.mkdir(parents=True, exist_ok=True)
+    body.write_text(text, encoding="utf-8")
+
+
+def _left_by_attempts(factory_root: Path) -> dict[str, str]:
+    """Every per-attempt file under the two trees, by path."""
+    return {
+        str(path.relative_to(factory_root)): path.read_text(encoding="utf-8")
+        for tree in ("transcripts", "landing")
+        for path in (factory_root / tree / EPIC / NODE).rglob("*")
+        if path.is_file() and not path.name.startswith(".")
+    }
+
+
+async def test_a_new_dispatch_keeps_the_last_ones_transcripts_and_landing_bodies(
+    repo: Path, factory_root: Path
+) -> None:
+    """Attempts are numbered from 1 again after a reset, and attempt 1's
+    transcript used to be written over the killed dispatch's."""
+    await prepare(_in_run("run-a"), repo)
+    _leave_attempt(factory_root, "first dispatch")
+    _leave_attempt(factory_root, "first dispatch, again", attempt=2)
+
+    await prepare(_in_run("run-b"), repo)
+    _leave_attempt(factory_root, "second dispatch")
+
+    transcripts, landing = f"transcripts/{EPIC}/{NODE}", f"landing/{EPIC}/{NODE}"
+    assert _left_by_attempts(factory_root) == {
+        f"{transcripts}/dispatch-run-a/attempt-1/{STDOUT_LOG_NAME}": "first dispatch",
+        f"{transcripts}/dispatch-run-a/attempt-2/{STDOUT_LOG_NAME}": (
+            "first dispatch, again"
+        ),
+        f"{transcripts}/attempt-1/{STDOUT_LOG_NAME}": "second dispatch",
+        f"{landing}/dispatch-run-a/attempt-1.md": "first dispatch",
+        f"{landing}/dispatch-run-a/attempt-2.md": "first dispatch, again",
+        f"{landing}/attempt-1.md": "second dispatch",
+    }
+
+
+async def test_preparing_again_within_one_dispatch_moves_nothing(
+    repo: Path, factory_root: Path
+) -> None:
+    """The control: a retried or repeated preparation is not a new dispatch."""
+    await prepare(_in_run("run-a"), repo)
+    _leave_attempt(factory_root, "this dispatch")
+    before = _left_by_attempts(factory_root)
+
+    await prepare(_in_run("run-a"), repo)
+
+    assert _left_by_attempts(factory_root) == before
+
+
+async def test_attempts_of_an_unrecorded_dispatch_are_set_aside_too(
+    repo: Path, factory_root: Path
+) -> None:
+    """What is on a host from before any of this has no record of its dispatch."""
+    _leave_attempt(factory_root, "who knows")
+
+    await prepare(_in_run("run-b"), repo)
+
+    left = _left_by_attempts(factory_root)
+    assert list(left.values()) == ["who knows", "who knows"]
+    assert all("/dispatch-unknown-" in path for path in left), left
+
+
+async def test_a_move_that_stopped_halfway_is_finished_without_overwriting(
+    repo: Path, factory_root: Path
+) -> None:
+    await prepare(_in_run("run-a"), repo)
+    _leave_attempt(factory_root, "left behind")
+    moved = factory_root / "landing" / EPIC / NODE / "dispatch-run-a" / "attempt-1.md"
+    moved.parent.mkdir()
+    moved.write_text("moved before", encoding="utf-8")
+
+    await prepare(_in_run("run-b"), repo)
+
+    left = _left_by_attempts(factory_root)
+    assert sorted(left.values()) == ["left behind", "left behind", "moved before"]
+    assert all("/dispatch-run-a" in path for path in left), left
+
+
+async def test_transcripts_that_cannot_be_moved_do_not_stop_a_dispatch(
+    repo: Path, factory_root: Path
+) -> None:
+    """A story is worth more than an older attempt's log."""
+    blocked = factory_root / "transcripts" / EPIC / NODE
+    blocked.parent.mkdir(parents=True)
+    blocked.write_text("a file where the directory belongs", encoding="utf-8")
+
+    prepared = await prepare(_in_run("run-b"), repo)
+
+    assert Path(prepared.path).is_dir()
+
+
 async def test_a_declared_standards_document_is_verified_in_the_worktree(
     env: ActivityEnvironment, repo: Path
 ) -> None:
@@ -881,6 +988,33 @@ async def test_a_repo_that_declares_no_standards_is_not_asked_for_one(
 
 
 # --- run_agent_attempt (the one place an agent runs) --------------------------
+
+
+async def test_a_nodes_home_is_made_under_the_runtime_root_the_worker_uses(
+    env: ActivityEnvironment,
+    context: Callable[..., AttemptContext],
+    worktree: Path,
+    factory_root: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The workflow sends `.ergane/homes/<epic>/<node>`, whatever root the worker
+    was given, and that was made in the directory the worker was started in: the
+    installed package's own, for a worker a wheel install supervises."""
+    started_in = tmp_path / "started-in"
+    started_in.mkdir()
+    monkeypatch.chdir(started_in)
+    home = home_path(factory_root, EPIC, NODE)
+    write_control(home, stdout="done")
+
+    result = await env.run(
+        run_agent_attempt,
+        context(home_path=str(home_path(DEFAULT_FACTORY_ROOT, EPIC, NODE))),
+    )
+
+    assert result.termination is Termination.COMPLETED
+    assert last_invocation(worktree).env["HOME"] == str(home)
+    assert list(started_in.iterdir()) == []
 
 
 async def test_run_agent_attempt_returns_the_termination_and_the_archive(
@@ -1050,7 +1184,11 @@ async def test_the_factory_root_defaults_to_the_documented_location(
 
     assert str(DEFAULT_FACTORY_ROOT) == str(DEFAULT_RUNTIME_ROOT)
     assert str(DEFAULT_RUNTIME_ROOT) == ".ergane"
-    expected = Path(DEFAULT_RUNTIME_ROOT) / "transcripts" / EPIC / NODE / f"attempt-{ATTEMPT}"
+    # Absolute: a reader with another working directory resolves the same path.
+    expected = (
+        tmp_path.resolve() / DEFAULT_RUNTIME_ROOT / "transcripts" / EPIC / NODE
+        / f"attempt-{ATTEMPT}"
+    )
     assert result.transcript_path == str(expected)
     assert (tmp_path / expected / STDOUT_LOG_NAME).is_file()
 
@@ -1347,6 +1485,86 @@ async def test_remove_worktree_is_idempotent_and_leaves_the_salvaged_branch(
     assert not worktree.exists()
     assert ref_exists(repo, f"refs/heads/{BRANCH}")
     assert head(repo, BRANCH) == sha
+
+
+@pytest.mark.parametrize("merged", [True, False], ids=["merged", "not-merged"])
+async def test_a_merged_nodes_branch_leaves_the_remote_with_its_worktree(
+    env: ActivityEnvironment, origin_repo: tuple[Path, Path], merged: bool
+) -> None:
+    """Every landed story used to leave its `factory/...` branch on origin."""
+    repo, bare = origin_repo
+    dirty(Path((await prepare(env, repo)).path))
+    sha = await env.run(
+        salvage_worktree,
+        SalvageWorktreeInput(
+            epic_id=EPIC, node_id=NODE, termination=Termination.COMPLETED, attempt=1
+        ),
+    )
+    assert head(bare, f"refs/heads/{BRANCH}") == sha
+    fields: dict[str, Any] = {"epic_id": EPIC, "node_id": NODE, "target_repo": str(repo)}
+    if merged:
+        fields["retire_branch"] = True
+    request = RemoveWorktreeInput(**fields)
+
+    await env.run(remove_worktree, request)
+    await env.run(remove_worktree, request)
+
+    archived = f"refs/heads/archive/{BRANCH}/{sha[:12]}"
+    assert ref_exists(bare, f"refs/heads/{BRANCH}") is not merged
+    assert ref_exists(bare, archived) is merged
+    if merged:
+        assert head(bare, archived) == sha
+
+
+async def test_what_a_merged_tree_still_held_stays_in_this_clone(
+    env: ActivityEnvironment, origin_repo: tuple[Path, Path]
+) -> None:
+    """Nobody reviewed it, and the remote is wherever the target publishes to."""
+    repo, bare = origin_repo
+    worktree = Path((await prepare(env, repo)).path)
+    dirty(worktree)
+    merged = await env.run(
+        salvage_worktree,
+        SalvageWorktreeInput(
+            epic_id=EPIC, node_id=NODE, termination=Termination.COMPLETED, attempt=1
+        ),
+    )
+    (worktree / "written-by-a-gate.txt").write_text("late\n", encoding="utf-8")
+
+    await env.run(
+        remove_worktree,
+        RemoveWorktreeInput(
+            epic_id=EPIC, node_id=NODE, target_repo=str(repo), retire_branch=True
+        ),
+    )
+
+    namespace = f"refs/heads/archive/{BRANCH}/"
+    [published] = git(
+        bare, "for-each-ref", "--format=%(objectname)", namespace
+    ).splitlines()
+    assert published == merged
+    assert not ref_exists(bare, f"refs/heads/{BRANCH}")
+    [kept] = git(repo, "for-each-ref", "--format=%(objectname)", namespace).splitlines()
+    assert git(repo, "show", f"{kept}:written-by-a-gate.txt") == "late\n"
+    assert git(repo, "rev-parse", f"{kept}^").strip() == merged
+
+
+async def test_a_remote_that_cannot_be_reached_does_not_fail_a_merged_removal(
+    env: ActivityEnvironment, origin_repo: tuple[Path, Path], tmp_path: Path
+) -> None:
+    """The merge is confirmed by then, and tidying a name may not undo it."""
+    repo, _bare = origin_repo
+    worktree = Path((await prepare(env, repo)).path)
+    git(repo, "remote", "set-url", "origin", str(tmp_path / "gone.git"))
+
+    await env.run(
+        remove_worktree,
+        RemoveWorktreeInput(
+            epic_id=EPIC, node_id=NODE, target_repo=str(repo), retire_branch=True
+        ),
+    )
+
+    assert not worktree.exists()
 
 
 async def test_removing_a_worktree_that_was_never_prepared_is_success(

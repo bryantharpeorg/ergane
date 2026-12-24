@@ -572,3 +572,65 @@ async def test_detector_reports_even_when_runtime_root_is_deleted(
     assert finding is not None, "expected a surviving finding after runtime root deletion"
     assert finding.severity is Severity.CRITICAL
     assert "runtime root" in finding.summary or "doctor.db" in finding.summary
+
+
+# --- a runtime root inside the target repository, which is the default one ---
+
+
+@pytest.fixture
+def root_in_repo(repo: Path) -> Path:
+    """`.ergane/` in the clone, ignored the way a joined repository ignores it."""
+    (repo / ".gitignore").write_text(".ergane/\n", encoding="utf-8")
+    git(repo, "add", ".gitignore")
+    git(repo, "commit", "--quiet", "-m", "ignore the runtime root")
+    root = repo / ".ergane"
+    root.mkdir()
+    return root
+
+
+def test_the_detectors_own_files_are_not_a_write_by_the_attempt(
+    context: Callable[..., AttemptContext], repo: Path, root_in_repo: Path
+) -> None:
+    """Its snapshot is written after the reading it holds, beside the root and so
+    in the working tree it compares: every attempt was charged for it."""
+    detector.capture_start(root_in_repo, repo, context())
+
+    assert detector.compare_and_report(root_in_repo, repo, context()) is None
+
+
+def test_an_earlier_finding_is_not_a_write_by_the_next_attempt(
+    context: Callable[..., AttemptContext], repo: Path, root_in_repo: Path
+) -> None:
+    detector.capture_start(root_in_repo, repo, context())
+    (repo / "stray.txt").write_text("written by the attempt\n", encoding="utf-8")
+    found = detector.compare_and_report(root_in_repo, repo, context())
+
+    assert found is not None
+    assert [ref for ref in found.refs if ref.startswith("target:")] == [
+        "target:stray.txt"
+    ]
+    assert "modified 1 path(s) in the target working tree" in found.summary
+    own = root_in_repo.with_name(".ergane-detector")
+    assert (own / "findings.json").is_file()
+
+    # A sibling's attempt files a finding while this one runs.
+    following = context(attempt=ATTEMPT + 1)
+    detector.capture_start(root_in_repo, repo, following)
+    (own / "findings.json").write_text("[]\n", encoding="utf-8")
+
+    assert detector.compare_and_report(root_in_repo, repo, following) is None
+
+
+def test_a_directory_named_like_the_detectors_is_still_watched(
+    context: Callable[..., AttemptContext], repo: Path, root_in_repo: Path
+) -> None:
+    """The control: one directory is left out, not everything that resembles it."""
+    detector.capture_start(root_in_repo, repo, context())
+    lookalike = repo / ".ergane-detector-notes" / "note.txt"
+    lookalike.parent.mkdir()
+    lookalike.write_text("written by the attempt\n", encoding="utf-8")
+
+    found = detector.compare_and_report(root_in_repo, repo, context())
+
+    assert found is not None
+    assert "target:.ergane-detector-notes/note.txt" in found.refs

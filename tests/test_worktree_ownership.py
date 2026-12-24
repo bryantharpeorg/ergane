@@ -56,14 +56,19 @@ from factory.activities.agent_activities import (
     WORKTREE_FAILED,
     WORKTREE_OWNERSHIP_MISMATCH,
     PrepareWorktreeInput,
+    SalvageWorktreeInput,
     prepare_worktree,
+    salvage_worktree,
 )
+from factory.usage.models import Termination
 from factory.workgraph.worktree import (
     PreparedWorktree,
     WorktreeError,
     WorktreeOwnershipError,
     _worktree_ownership,
     ensure,
+    reset,
+    salvage,
 )
 from tests.target_repo import git, git_env
 
@@ -484,3 +489,142 @@ async def test_prepare_worktree_still_retries_an_ordinary_worktree_failure(
     assert raised.value.type == WORKTREE_FAILED
     assert not raised.value.non_retryable
     assert str(not_a_repo) in str(raised.value)
+
+
+# --- salvage and reset never commit in somebody else's checkout ---------------
+#
+# On 2026-08-15 an agent destroyed its own worktree's `.git` file. The directory
+# was still there, inside the operator's clone, so `git add -A` run in it walked
+# up and committed 33 files of the operator's own work as that node's salvage.
+
+
+@pytest.fixture
+def operator_clone(repo_a: Path) -> Path:
+    """A clone holding its own runtime root, with work the operator has not committed."""
+    (repo_a / ".git" / "info" / "exclude").write_text(".ergane/\n", encoding="utf-8")
+    (repo_a / "operator-scratch.txt").write_text("mine\n", encoding="utf-8")
+    return repo_a
+
+
+def without_its_git_file(clone: Path) -> Path:
+    """The node's directory after an agent destroyed the `.git` file in it."""
+    prepared = ensure(clone, EPIC, NODE, factory_root=clone / ".ergane")
+    path = Path(prepared.path)
+    (path / "node.txt").write_text("agent work\n", encoding="utf-8")
+    (path / ".git").unlink()
+    return path
+
+
+def checkout_state(repo: Path) -> tuple[str, str]:
+    return head(repo), git(repo, "status", "--porcelain", "--untracked-files=all")
+
+
+def test_salvage_refuses_a_directory_that_lost_its_git_file(
+    operator_clone: Path,
+) -> None:
+    path = without_its_git_file(operator_clone)
+    before = checkout_state(operator_clone)
+    assert "operator-scratch.txt" in before[1]
+
+    with pytest.raises(WorktreeOwnershipError) as raised:
+        salvage(
+            EPIC, NODE, termination=Termination.AGENT_ERROR, attempt=4,
+            factory_root=operator_clone / ".ergane",
+        )
+
+    assert checkout_state(operator_clone) == before
+    assert str(path.resolve()) in str(raised.value)
+    assert str(operator_clone.resolve()) in str(raised.value)
+    assert (path / "node.txt").read_text(encoding="utf-8") == "agent work\n"
+
+
+def test_reset_leaves_a_directory_that_lost_its_git_file_and_says_so(
+    operator_clone: Path,
+) -> None:
+    """The branch is still archived; only the directory is nobody's to commit in."""
+    path = without_its_git_file(operator_clone)
+    root = operator_clone / ".ergane"
+    tip = head(operator_clone, BRANCH)
+    before = checkout_state(operator_clone)
+
+    actions = reset(operator_clone, EPIC, NODE, factory_root=root)
+
+    assert checkout_state(operator_clone) == before
+    assert (path / "node.txt").read_text(encoding="utf-8") == "agent work\n"
+    report = "; ".join(actions)
+    assert str(path.resolve()) in report
+    assert "removed worktree" not in actions
+    assert "committed dirty state" not in actions
+    assert head(operator_clone, f"archive/{BRANCH}/{tip[:12]}") == tip
+
+    # Saying it once is not enough: the directory is still in the way.
+    assert str(path.resolve()) in "; ".join(
+        reset(operator_clone, EPIC, NODE, factory_root=root)
+    )
+    with pytest.raises(WorktreeOwnershipError):
+        ensure(operator_clone, EPIC, NODE, factory_root=root)
+
+
+def test_reset_does_not_commit_in_another_clones_worktree(
+    repo_a: Path, repo_b: Path, factory_root: Path
+) -> None:
+    path = Path(ensure(repo_a, EPIC, NODE, factory_root=factory_root).path)
+    (path / "node.txt").write_text("agent work\n", encoding="utf-8")
+    before = checkout_state(path)
+    record = sidecar(factory_root).read_text(encoding="utf-8")
+
+    actions = reset(repo_b, EPIC, NODE, factory_root=factory_root)
+
+    assert checkout_state(path) == before
+    assert str(repo_a.resolve()) in "; ".join(actions)
+    assert registered_worktrees(repo_a) == [str(path.resolve())]
+    # The pin beside the directory is the owning clone's, not this one's to drop.
+    assert sidecar(factory_root).read_text(encoding="utf-8") == record
+
+
+def test_a_real_worktree_inside_the_clone_is_still_salvaged_and_archived(
+    operator_clone: Path,
+) -> None:
+    """The control: the check refuses a stray directory, never the node's own tree."""
+    root = operator_clone / ".ergane"
+    path = Path(ensure(operator_clone, EPIC, NODE, factory_root=root).path)
+    (path / "node.txt").write_text("agent work\n", encoding="utf-8")
+    before = checkout_state(operator_clone)
+
+    sha = salvage(
+        EPIC, NODE, termination=Termination.AGENT_ERROR, attempt=1, factory_root=root
+    )
+    (path / "later.txt").write_text("more work\n", encoding="utf-8")
+    actions = reset(operator_clone, EPIC, NODE, factory_root=root)
+
+    assert actions[:2] == ["committed dirty state", "removed worktree"]
+    assert not path.exists()
+    assert checkout_state(operator_clone) == before
+    [archive] = git(
+        operator_clone, "for-each-ref", "--format=%(refname)",
+        f"refs/heads/archive/{BRANCH}",
+    ).splitlines()
+    assert git(operator_clone, "show", f"{sha}:node.txt") == "agent work\n"
+    assert git(operator_clone, "show", f"{archive}:later.txt") == "more work\n"
+
+
+async def test_salvage_worktree_refuses_a_stray_directory_non_retryably(
+    operator_clone: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    without_its_git_file(operator_clone)
+    monkeypatch.setenv(ERGANE_ROOT_ENV, str(operator_clone / ".ergane"))
+    monkeypatch.delenv(FACTORY_ROOT_ENV, raising=False)
+    before = checkout_state(operator_clone)
+
+    with pytest.raises(ApplicationError) as raised:
+        await ActivityEnvironment().run(
+            salvage_worktree,
+            SalvageWorktreeInput(
+                epic_id=EPIC, node_id=NODE,
+                termination=Termination.AGENT_ERROR, attempt=4,
+            ),
+        )
+
+    assert raised.value.type == WORKTREE_OWNERSHIP_MISMATCH
+    assert raised.value.non_retryable is True
+    assert checkout_state(operator_clone) == before

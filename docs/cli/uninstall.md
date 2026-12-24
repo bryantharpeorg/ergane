@@ -10,7 +10,7 @@ ergane uninstall [--check] [--purge] [--scrub-refs]
 | --- | --- |
 | `--check` | print the plan a real run would follow and exit; **writes, removes, stops and signals nothing** |
 | `--purge` | also empty Ergane's state home, lock-file siblings included, and whatever else the engine container's project directory holds |
-| `--scrub-refs` | also remove the `factory/<epic>/<node>` branches and the refs under `refs/salvage/` that teardown otherwise only counts and names |
+| `--scrub-refs` | also remove the `factory/<epic>/<node>` branches, their archives under `archive/factory/`, and the refs under `refs/salvage/` that teardown otherwise only counts and names |
 
 ## The order is the feature
 
@@ -47,9 +47,11 @@ reinstalling an interview instead of a no-op.
 work, done deliberately. See [`ergane repo forget`](repo.md).
 
 **Git refs are counted and named, not removed**, unless `--scrub-refs`. Node
-branches and `refs/salvage/` refs are where unlanded work survives an epic that
-did not finish, and the default is to tell you they exist rather than to delete
-them. Read the count before passing the flag; [`ergane build salvage`](build.md)
+branches, their archives under `archive/factory/`, and `refs/salvage/` refs are
+where unlanded work survives an epic that did not finish, and the default is to
+tell you they exist rather than to delete them. A node's branch is archived when
+the node ends, landed or not, so most of what is counted there has landed. Only
+the refs in your clone are counted and removed, never the ones on `origin`. Read the count before passing the flag; [`ergane build salvage`](build.md)
 is how to see what is on them.
 
 **Retained skill evidence is the one state-purge exception.** Teardown removes

@@ -117,6 +117,7 @@ from factory.workgraph.models import (
 )
 from factory.workgraph.worktree import (
     PreparedWorktree,
+    archive_and_clear_remote_branch,
     branch_name,
     ensure,
     record_salvage_ref,
@@ -2195,6 +2196,94 @@ def test_the_verb_separates_a_branch_that_left_the_machine_from_one_that_did_not
     local = _line_starting(blocks[TERMINATED_LOCAL], "  off-machine ")
     assert pushed.startswith("  off-machine  on the remote (")
     assert local.startswith("  off-machine  not on the remote (")
+
+
+def test_the_verb_says_when_the_remote_holds_the_branch_at_another_commit(
+    run: Callable[..., Run],
+    tmp_path: Path,
+    target_repo: Callable[..., Path],
+) -> None:
+    """The name on the remote is not the commit on the remote.
+
+    The attempt that resolved a node's conflict was one commit past what had been
+    pushed, and the report called it "on the remote" on the line below its sha.
+    """
+    repo, bare, graph_path, shas = _make_salvage_target(
+        target_repo, tmp_path, remote=True, name="behind"
+    )
+    pushed_sha = shas[TERMINATED_PUSHED][-1]
+    worktree = tmp_path / "behind-root" / "worktrees" / EPIC_ID / TERMINATED_PUSHED
+    (worktree / "the_fix.py").write_text("VALUE = 3\n", encoding="utf-8")
+    local_sha = salvage(
+        EPIC_ID, TERMINATED_PUSHED, termination=Termination.KILLED, attempt=3,
+        factory_root=tmp_path / "behind-root",
+    )
+
+    result = run("build", "salvage", str(graph_path))
+
+    assert result.code == 0, result.stderr
+    line = _line_starting(_blocks(result.stdout)[TERMINATED_PUSHED], "  off-machine ")
+    assert not line.startswith("  off-machine  on the remote (")
+    assert pushed_sha[:12] in line
+    assert local_sha[:12] in line
+    assert "1 commit" in line
+
+    # A remote that moved past this clone still holds the work.
+    git(repo, "push", "--quiet", "origin", branch_name(EPIC_ID, TERMINATED_PUSHED))
+    git(worktree, "reset", "--quiet", "--hard", pushed_sha)
+    result = run("build", "salvage", str(graph_path))
+    line = _line_starting(_blocks(result.stdout)[TERMINATED_PUSHED], "  off-machine ")
+    assert line.startswith("  off-machine  on the remote (")
+
+
+def test_the_verb_finds_a_killed_node_under_its_archived_name(
+    run: Callable[..., Run],
+    tmp_path: Path,
+    target_repo: Callable[..., Path],
+) -> None:
+    """A kill renames the branch, so a report of the live name alone finds nothing."""
+    repo, _, graph_path, shas = _make_salvage_target(
+        target_repo, tmp_path, remote=True, name="archived"
+    )
+    root = tmp_path / "archived-root"
+    for node_id in (TERMINATED_PUSHED, TERMINATED_LOCAL):
+        archive_and_clear_remote_branch(repo, EPIC_ID, node_id, factory_root=root)
+
+    result = run("build", "salvage", str(graph_path))
+
+    assert result.code == 0, result.stderr
+    blocks = _blocks(result.stdout)
+    for node_id, where in (
+        (TERMINATED_PUSHED, "(on the remote)"),
+        (TERMINATED_LOCAL, "(not on the remote)"),
+    ):
+        sha = shas[node_id][-1]
+        name = f"archive/{branch_name(EPIC_ID, node_id)}/{sha[:12]}"
+        line = _line_starting(blocks[node_id], f"  {name} ")
+        assert sha in line
+        assert line.endswith(where)
+
+
+def test_a_completed_epic_names_the_stories_that_did_not_land() -> None:
+    """COMPLETED means every story ended, and an operator reads it as success."""
+
+    def epic_line(state: str, **nodes: str) -> str:
+        document = {
+            "epic_state": state,
+            "nodes": {
+                node_id: {"state": node_state, "attempt": 1, "branch": "b"}
+                for node_id, node_state in nodes.items()
+            },
+        }
+        return build_module.render_status(EPIC_ID, document, state).splitlines()[0]
+
+    landed = epic_line("COMPLETED", us1="MERGED", us2="MERGED")
+    assert landed == f"epic {EPIC_ID}  COMPLETED  execution COMPLETED"
+    assert epic_line("COMPLETED", us1="MERGED", us2="KILLED", us3="FAILED") == (
+        f"{landed}  2 of 3 stories did not land: us2 KILLED, us3 FAILED"
+    )
+    # Still running: what it has not landed yet is not news.
+    assert "did not land" not in epic_line("RUNNING", us1="KILLED", us2="RUNNING")
 
 
 def test_a_target_with_no_remote_leaves_the_off_machine_question_unanswered(

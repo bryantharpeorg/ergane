@@ -213,6 +213,8 @@ async def test_an_outage_past_the_bound_pages_once_and_ends_with_its_reason(env,
     assert script.dispatched == ["us1"]
     assert len(script.landing_requests) == len(script.enqueue_requests) == 1
     assert len(script.removals) == len(script.archive_requests) == 1
+    # Killed, not merged: the archive activity beside it clears this branch.
+    assert script.removals[0].retire_branch is False
     assert script.expirations == (script.escalation_ids if press is None or not delivered else [])
     print(node_line(status))
     print(node_line(status, "us2"))

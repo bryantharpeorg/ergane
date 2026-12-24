@@ -42,6 +42,7 @@ from factory.cli.errors import EXIT_OK
 from factory.cli.uninstall import (
     ACCOUNT_FOR_REFS,
     CLEAR_STATE,
+    LIST_ARCHIVES_COMMAND,
     LIST_BRANCHES_COMMAND,
     LIST_SALVAGE_COMMAND,
 )
@@ -52,7 +53,11 @@ from factory.env import (
     FACTORY_STATE_HOME_ENV,
 )
 from factory.locking import lock_path_for
-from factory.workgraph.worktree import branch_name, salvage_ref_name
+from factory.workgraph.worktree import (
+    archive_branch_prefix,
+    branch_name,
+    salvage_ref_name,
+)
 
 from tests.test_ergane_init_check import INSTALLED_CONTROL_PLANE
 from tests.test_teardown_owns_the_ordering import Host, Run, _host, drive
@@ -63,6 +68,7 @@ EPIC = "091-a-departing-host"
 CONFIG_TEXT = INSTALLED_CONTROL_PLANE
 SECRET_TEXT = "TELEGRAM_BOT_TOKEN=not-a-real-token\n"
 BRANCH_NAMESPACE = "refs/heads/factory/"
+ARCHIVE_NAMESPACE = "refs/heads/archive/factory/"
 SALVAGE_NAMESPACE = "refs/salvage/"
 
 
@@ -438,6 +444,27 @@ def test_scrub_refs_removes_the_refs_and_names_every_one(seeded: Seeded) -> None
     # listing commands are still printed for the operator who wants to check.
     assert plan_of(result, ACCOUNT_FOR_REFS).startswith("remove ")
     assert LIST_BRANCHES_COMMAND in block
+
+
+def test_the_branches_of_ended_nodes_are_counted_and_scrubbed_too(seeded: Seeded) -> None:
+    """Every node that has ended has its branch here, a landed one included."""
+    tip = git(seeded.repo, "rev-parse", "HEAD").strip()
+    archived = f"refs/heads/{archive_branch_prefix(EPIC, 'us1')}/{tip[:12]}"
+    git(seeded.repo, "branch", "-m", branch_name(EPIC, "us1"), archived.removeprefix("refs/heads/"))
+    mine = "refs/heads/archive/my-old-branch"
+    git(seeded.repo, "update-ref", mine, tip)
+
+    kept = drive(seeded.host.request(check=True))
+
+    assert f"1 archived branch(es) under {ARCHIVE_NAMESPACE}" in plan_of(kept, ACCOUNT_FOR_REFS)
+    assert LIST_ARCHIVES_COMMAND == f"git for-each-ref {ARCHIVE_NAMESPACE}"
+    assert LIST_ARCHIVES_COMMAND in block_of(kept, ACCOUNT_FOR_REFS)
+    assert refs_under(seeded.repo, ARCHIVE_NAMESPACE) == (archived,)
+
+    scrubbed = drive(seeded.host.request(scrub_refs=True))
+
+    assert removed_in(block_of(scrubbed, ACCOUNT_FOR_REFS), archived)
+    assert refs_under(seeded.repo, "refs/heads/archive/") == (mine,)
 
 
 def test_both_flags_are_on_the_verb_and_the_help_says_what_they_keep() -> None:

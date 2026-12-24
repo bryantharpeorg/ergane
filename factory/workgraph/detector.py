@@ -406,6 +406,23 @@ def _snapshot_dir(factory_root: Path) -> Path:
     return factory_root.parent / f"{factory_root.name}-detector"
 
 
+def _without_own_files(
+    changed: set[str], snapshot_dir: Path, target_repo: Path
+) -> set[str]:
+    """`changed`, less what this module wrote beside the runtime root itself.
+
+    The default runtime root is inside the target repository, so its neighbour is
+    too, and the start snapshot is written after the reading it holds. Every
+    attempt was charged with the detector's own files. Only that one directory is
+    left out.
+    """
+    try:
+        own = snapshot_dir.resolve().relative_to(target_repo.resolve())
+    except ValueError:
+        return changed
+    return {path for path in changed if not Path(path).is_relative_to(own)}
+
+
 def _write_snapshot(
     factory_root: Path,
     tracked: TrackedState | None,
@@ -474,8 +491,8 @@ def _build_finding(
 
     ``target_repo`` names the repository the finding is about (epic 130 US4,
     FR-008) — the value the start snapshot already captured.  Several target
-    repositories share one worker host, and a finding that says only "tracked
-    path X changed" leaves the reader to guess which one.
+    repositories share one worker host, and a finding that says only "path X
+    changed" leaves the reader to guess which one.
     """
     if not tracked_changes and not runtime_changes:
         return None
@@ -497,7 +514,7 @@ def _build_finding(
     notes_parts: list[str] = []
 
     if tracked_changes:
-        notes_parts.append("Tracked paths changed in target repository:")
+        notes_parts.append("Paths changed in the target working tree:")
         for path in kept_tracked:
             refs.append(f"target:{path}")
         if kept_tracked:
@@ -525,7 +542,7 @@ def _build_finding(
     about = f" in {target_repo}" if target_repo is not None else ""
     summary = (
         f"attempt {context.attempt} of {context.epic_id}/{context.node_id} "
-        f"modified {len(tracked_changes)} tracked path(s) and "
+        f"modified {len(tracked_changes)} path(s) in the target working tree and "
         f"removed or truncated {len(runtime_changes)} runtime-root path(s) "
         f"{about}: {evidence}"
     )
@@ -655,7 +672,7 @@ def compare_and_report(
             if end_tracked.blobs.get(path) != head_tree.blobs.get(path)
         }
 
-    tracked_changes = changed
+    tracked_changes = _without_own_files(changed, snapshot_dir, target_repo)
     runtime_changes = end_runtime.changes_since(start_runtime)
 
     finding = _build_finding(

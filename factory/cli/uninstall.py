@@ -40,7 +40,7 @@ secrets beside it are kept on every path there is. Both facts are reported the
 same way — one labelled line per path, kept and removed together in one block,
 so the two are told apart by their label rather than by one of them being
 absent (FR-013). The git refs an epic leaves behind are counted and named but
-never removed without `--scrub-refs`, and teardown prints the two `for-each-ref`
+never removed without `--scrub-refs`, and teardown prints the three `for-each-ref`
 incantations it used rather than pointing at `ergane build salvage`, which loads
 a compiled graph and answers a different question (FR-015).
 
@@ -136,7 +136,12 @@ from factory.supervision.units import (
     uninstall as uninstall_units,
 )
 from factory.verify.gates import scrubbed_env
-from factory.workgraph.worktree import GIT_TIMEOUT_S, SALVAGE_REF_ROOT, branch_name
+from factory.workgraph.worktree import (
+    GIT_TIMEOUT_S,
+    SALVAGE_REF_ROOT,
+    archive_branch_prefix,
+    branch_name,
+)
 
 #: The step names, in the order the spec declares them. Named constants
 #: because the report, the refusals and the tests all say them.
@@ -957,7 +962,13 @@ def _perform_skills(
 #: than spelled out, so a rename moves both together.
 FACTORY_BRANCH_ROOT = f"refs/heads/{branch_name('epic', 'node').split('/')[0]}"
 
-#: The two incantations teardown prints verbatim (FR-015), and the two it runs
+#: Where a node's branch goes once the node has ended, landed or not: the same
+#: derivation, from the function that names an archive.
+ARCHIVE_BRANCH_ROOT = "refs/heads/" + "/".join(
+    archive_branch_prefix("epic", "node").split("/")[:2]
+)
+
+#: The incantations teardown prints verbatim (FR-015), and the ones it runs
 #: to produce its counts — the same string on both sides, so an operator who
 #: pastes one gets the set that was counted. Deliberately *not*
 #: `ergane build salvage`: that verb loads a compiled graph
@@ -965,6 +976,7 @@ FACTORY_BRANCH_ROOT = f"refs/heads/{branch_name('epic', 'node').split('/')[0]}"
 #: answer what is on the host. Pointing at a command that will not list them is
 #: worse than leaving them unmentioned.
 LIST_BRANCHES_COMMAND = f"git for-each-ref {FACTORY_BRANCH_ROOT}/"
+LIST_ARCHIVES_COMMAND = f"git for-each-ref {ARCHIVE_BRANCH_ROOT}/"
 LIST_SALVAGE_COMMAND = f"git for-each-ref {SALVAGE_REF_ROOT}/"
 
 
@@ -998,36 +1010,54 @@ def _for_each_ref(repo: Path, namespace: str) -> tuple[str, ...]:
     return tuple(line for line in listing.splitlines() if line)
 
 
-def _count_refs(repositories: Sequence[Path]) -> tuple[tuple[Path, int, int], ...]:
-    """Per repository, how many node branches and how many salvage refs it holds."""
-    counted: list[tuple[Path, int, int]] = []
+#: Every namespace teardown accounts for, and what one ref in it is called in the
+#: report. One tuple, so what is counted is what `--scrub-refs` removes.
+_REF_NAMESPACES = (
+    (f"{FACTORY_BRANCH_ROOT}/", "branch(es)"),
+    (f"{ARCHIVE_BRANCH_ROOT}/", "archived branch(es)"),
+    (f"{SALVAGE_REF_ROOT}/", "ref(s)"),
+)
+
+
+def _listed(parts: Sequence[str]) -> str:
+    return f"{', '.join(parts[:-1])} and {parts[-1]}"
+
+
+def _count_refs(repositories: Sequence[Path]) -> tuple[tuple[Path, tuple[int, ...]], ...]:
+    """Per repository that holds any, how many refs it has in each namespace."""
+    counted: list[tuple[Path, tuple[int, ...]]] = []
     for repo in repositories:
-        branches = len(_for_each_ref(repo, f"{FACTORY_BRANCH_ROOT}/"))
-        salvage = len(_for_each_ref(repo, f"{SALVAGE_REF_ROOT}/"))
-        if branches or salvage:
-            counted.append((repo, branches, salvage))
+        found = tuple(
+            len(_for_each_ref(repo, namespace)) for namespace, _ in _REF_NAMESPACES
+        )
+        if any(found):
+            counted.append((repo, found))
     return tuple(counted)
 
 
 def _survey_refs(request: TeardownRequest) -> StepSurvey:
     repositories = request.repositories or ()
     counted = _count_refs(repositories)
-    branches = sum(found for _, found, _ in counted)
-    salvage = sum(found for _, _, found in counted)
-    tally = (
-        f"{branches} branch(es) under {FACTORY_BRANCH_ROOT}/ and "
-        f"{salvage} ref(s) under {SALVAGE_REF_ROOT}/"
+    tally = _listed(
+        [
+            f"{sum(found[index] for _, found in counted)} {called} under {namespace}"
+            for index, (namespace, called) in enumerate(_REF_NAMESPACES)
+        ]
     )
     # The commands print on every path, including the empty host: FR-015 asks
     # for the count and the incantation unconditionally, because "none here" is
     # an answer an operator can only trust if they can reproduce it.
     notes = tuple(
-        f"{repo}: {found_branches} under {FACTORY_BRANCH_ROOT}/, "
-        f"{found_salvage} under {SALVAGE_REF_ROOT}/"
-        for repo, found_branches, found_salvage in counted
+        f"{repo}: "
+        + ", ".join(
+            f"{many} under {namespace}"
+            for many, (namespace, _) in zip(found, _REF_NAMESPACES)
+        )
+        for repo, found in counted
     ) + (
         "list them yourself, one namespace each:",
         LIST_BRANCHES_COMMAND,
+        LIST_ARCHIVES_COMMAND,
         LIST_SALVAGE_COMMAND,
     )
     spread = (
@@ -1050,7 +1080,7 @@ def _survey_refs(request: TeardownRequest) -> StepSurvey:
         )
     return StepSurvey(
         plan=f"remove {tally}, {spread}",
-        subjects=tuple(str(repo) for repo, _, _ in counted),
+        subjects=tuple(str(repo) for repo, _ in counted),
         notes=notes,
     )
 
@@ -1065,7 +1095,7 @@ def _perform_refs(_request: TeardownRequest, survey: StepSurvey) -> tuple[str, .
     said: list[str] = []
     for subject in survey.subjects:
         repo = Path(subject)
-        for namespace in (f"{FACTORY_BRANCH_ROOT}/", f"{SALVAGE_REF_ROOT}/"):
+        for namespace, _ in _REF_NAMESPACES:
             for ref in _for_each_ref(repo, namespace):
                 code, _ = _git(repo, "update-ref", "-d", ref)
                 said.append(
@@ -1331,8 +1361,9 @@ def add_uninstall_parser(subparsers: Any) -> argparse.ArgumentParser:
     parser.add_argument(
         "--scrub-refs",
         action="store_true",
-        help="also remove the factory/<epic>/<node> branches and the refs under "
-        "refs/salvage/ that teardown otherwise only counts and names",
+        help="also remove the factory/<epic>/<node> branches, their archives under "
+        "archive/factory/, and the refs under refs/salvage/ that teardown otherwise "
+        "only counts and names",
     )
     parser.set_defaults(run=uninstall_command)
     return parser

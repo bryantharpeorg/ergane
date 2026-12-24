@@ -477,6 +477,30 @@ def test_reset_archives_survivors_when_the_workflow_is_gone_from_temporal(
         assert f"{node_id}: nothing to do" in again.stdout
 
 
+def test_reset_reads_the_legacy_root_the_worker_reads(
+    run: Callable[..., Run],
+    tmp_path: Path,
+    target_repo: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With only `.factory/` on this host, the worker works there, so reset does.
+
+    It assumed `.ergane/` whatever was on disk, found no worktree, and renamed
+    the branch out from under the one it had not looked for.
+    """
+    target = _plant(target_repo, tmp_path, monkeypatch)
+    monkeypatch.delenv(ERGANE_ROOT_ENV)
+    monkeypatch.chdir(tmp_path)
+    assert target.factory_root == tmp_path / ".factory"
+    _patch_client(monkeypatch, AbsentFromTemporal())
+
+    result = run("build", "reset", EPIC_ID, "--specs-root", str(target.specs_root))
+
+    _assert_reset(target, result)
+    assert "removed worktree" in result.stdout
+    assert not (tmp_path / ".ergane").exists()
+
+
 # --- an epic the roadmap dispatched has a spec and no compiled graph -------------
 #
 # The roadmap compiles its graph in memory and writes nothing back, so for every

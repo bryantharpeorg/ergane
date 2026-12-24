@@ -661,19 +661,23 @@ class BwrapBackend(AgentBackendBase):
         binds.append(("--ro-bind", str(worktree.parent), str(worktree.parent)))
         binds.append(("--bind", str(worktree), str(worktree)))
 
-        # The factory-owned per-node home is the only writable home. The runtime
-        # root that contains it is read-only so stores and sibling worktrees
-        # cannot be altered, and the home leaf is writable inside it (trap 9,
-        # US3-S4). The runtime root is the parent of the `homes/` directory,
-        # i.e. three levels above the node home.
+        # The factory-owned per-node home is the only writable home. Everything
+        # else under the runtime root is hidden behind an empty mount: it holds
+        # the stores, every other node's home and every transcript, and the target
+        # clone bound below may contain it. The worktree and the home are deeper,
+        # so they are mounted on top (trap 9, US3-S4). The runtime root is the
+        # parent of the `homes/` directory, i.e. three levels above the node home.
         runtime_root_candidates = [home.parent, home.parent.parent, home.parent.parent.parent]
         runtime_root = next(
             (candidate for candidate in reversed(runtime_root_candidates)
              if candidate.is_dir() and candidate.name == "homes"),
             home.parent.parent.parent,
         ).parent
-        if runtime_root.is_dir() and runtime_root not in (Path("/"), worktree.parent):
-            binds.append(("--ro-bind", str(runtime_root), str(runtime_root)))
+        hides_root = (runtime_root / "homes").is_dir() and runtime_root not in (
+            Path("/"), Path("/tmp"), worktree.parent
+        )
+        if hides_root:
+            binds.append(("--tmpfs", "", str(runtime_root)))
         binds.append(("--bind", str(home), str(home)))
 
         # Git plumbing: writable stores over disposable configuration, with
@@ -783,6 +787,11 @@ class BwrapBackend(AgentBackendBase):
         ):
             if name in env:
                 argv.extend(["--setenv", name, env[name]])
+
+        # Sealed after the last mount, because bwrap makes the mount points in it.
+        # Left writable, it would take a write and lose it with the sandbox.
+        if hides_root:
+            argv.extend(["--remount-ro", str(runtime_root)])
 
         # Process/signal boundary (trap 2).
         argv.extend(["--unshare-pid", "--die-with-parent"])

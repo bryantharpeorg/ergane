@@ -271,7 +271,7 @@ def test_modified_tracked_path_still_files_a_finding(
     assert finding.severity is Severity.CRITICAL
     assert f"target:{TRACKED_FILE}" in finding.refs
     assert finding.notes is not None
-    assert "Tracked paths changed in target repository:" in finding.notes
+    assert "Paths changed in the target working tree:" in finding.notes
     # Nothing under the runtime root was lost, so the finding is the tracked
     # half alone — the two halves are reported independently.
     assert not [ref for ref in finding.refs if ref.startswith("runtime:")]

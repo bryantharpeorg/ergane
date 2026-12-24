@@ -342,6 +342,71 @@ def test_a_pin_behind_by_exactly_the_tolerance_is_returned_untouched(
     assert all_local_refs(repo) == before_refs
 
 
+# --- the commits between changed this epic's own documents ---------------------
+#
+# Distance is not the whole of currency. A killed epic's spec was reworded in one
+# commit and the epic relaunched: the pin was one behind, so the old tree was
+# handed back with the old spec in it, and the node died at attempt 0 because
+# its copy was not the one the dispatch had read.
+
+
+def land_file(repo: Path, relative: str, text: str) -> str:
+    """Land one commit that writes exactly this file."""
+    (repo / relative).parent.mkdir(parents=True, exist_ok=True)
+    (repo / relative).write_text(text, encoding="utf-8")
+    git(repo, "add", relative)
+    git(repo, "commit", "--quiet", "-m", f"land {relative}")
+    git(repo, "push", "--quiet", "origin", "main")
+    return head(repo, "refs/remotes/origin/main")
+
+
+@pytest.mark.parametrize("document", ["spec.md", "plan.md", "tasks.md"])
+@pytest.mark.parametrize("directory", ["kept", "swept"])
+def test_a_landing_that_changed_the_epics_own_document_rebuilds(
+    origin_repo: tuple[Path, Path], factory_root: Path, document: str, directory: str
+) -> None:
+    """One landing, inside the tolerance, and the tree would hold the old text."""
+    repo, _bare = origin_repo
+    relative = f"specs/{EPIC}/{document}"
+    land_file(repo, relative, "as first dispatched\n")
+    first = ensure(repo, EPIC, NODE, factory_root=factory_root)
+    if directory == "kept":
+        dirty(Path(first.path))
+    else:
+        git(repo, "worktree", "remove", "--force", first.path)
+    new_head = land_file(repo, relative, "reworded\n")
+    assert commits_behind(repo, first.base_ref, new_head) <= STALE_BASE_TOLERANCE_COMMITS
+
+    second = ensure(repo, EPIC, NODE, factory_root=factory_root)
+
+    assert second.base_ref == new_head
+    assert (Path(second.path) / relative).read_text(encoding="utf-8") == "reworded\n"
+    [archived] = archive_refs(repo)
+    assert is_ancestor(repo, first.base_ref, archived)
+    if directory == "kept":
+        # What the last attempt had not committed went into the archive with it.
+        assert git(repo, "show", f"{archived}:{NEW_FILE}") == "VALUE = 1\n"
+
+
+@pytest.mark.parametrize(
+    "relative",
+    [f"specs/{EPIC}/evidence/us2.md", "specs/119-another-epic/spec.md"],
+    ids=["a sibling story's evidence", "another epic's spec"],
+)
+def test_a_landing_beside_the_epics_documents_still_reuses_the_tree(
+    origin_repo: tuple[Path, Path], factory_root: Path, relative: str
+) -> None:
+    repo, _bare = origin_repo
+    land_file(repo, f"specs/{EPIC}/spec.md", "as first dispatched\n")
+    first = ensure(repo, EPIC, NODE, factory_root=factory_root)
+    dirty(Path(first.path))
+    land_file(repo, relative, "landed\n")
+
+    assert ensure(repo, EPIC, NODE, factory_root=factory_root) == first
+    assert (Path(first.path) / NEW_FILE).is_file()
+    assert archive_refs(repo) == []
+
+
 # --- US1-S3: not an ancestor → rebuilt exactly as today (T003) ----------------
 
 

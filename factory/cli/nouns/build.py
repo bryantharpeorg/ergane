@@ -71,11 +71,7 @@ from factory.cli.errors import (
 )
 from factory.build_identity import code_identity, is_packaged
 from factory.cli.expiry import expiry_phrase
-from factory.env import (
-    ERGANE_ROOT_ENV,
-    FACTORY_ROOT_ENV,
-    resolve_env_path,
-)
+from factory.env import FACTORY_ROOT_ENV
 from factory.cli.landing import (
     LANDING_DIAL_FLAGS,
     add_landing_dial_flags,
@@ -153,12 +149,7 @@ from factory.verify.store import (
     pending_escalations,
     pending_questions,
 )
-from factory.activities.agent_activities import (
-    DEFAULT_FACTORY_ROOT as DEFAULT_FACTORY_ROOT_PATH,
-    FACTORY_ROOT_ENV,
-)
 from factory.workgraph.adapter import transcript_dir
-from factory.workgraph.worktree import resolve_factory_root
 from factory.workgraph.models import (
     NodeState,
     WorkGraph,
@@ -205,9 +196,12 @@ from factory.workgraph.worktree import (
     branch_name,
     checkout_root,
     landing_branch,
+    node_branch_kept,
     read_node_salvage,
     reset as reset_worktree,
+    resolve_factory_root,
     same_clone,
+    select_factory_root,
     surviving_worktree,
     _has_remote as has_remote,
 )
@@ -543,7 +537,7 @@ def render_status(
 
     lines = [
         f"epic {epic_id}  {document['epic_state']}  "
-        f"execution {execution_status}"
+        f"execution {execution_status}{_not_landed_token(document)}"
     ]
     if nodes and all("depends_on" in node and "depends_on_merged" in node for node in nodes.values()):
         shape = shape_of_nodes(list(nodes), {
@@ -582,6 +576,25 @@ def render_status(
         lines.extend(_attempt_note_lines(node))
         lines.extend(_dead_landing_lines(epic_id, node_id, node))
     return "\n".join(lines)
+
+
+def _not_landed_token(document: Mapping[str, Any]) -> str:
+    """The stories a COMPLETED epic did not land, beside the word COMPLETED.
+
+    The state means every story ended, however it ended, and it is what an
+    operator reads before moving on to the next spec.
+    """
+    if document["epic_state"] != "COMPLETED":
+        return ""
+    nodes = document["nodes"]
+    ended = [
+        f"{node_id} {node['state']}"
+        for node_id, node in nodes.items()
+        if node["state"] in ("KILLED", "FAILED")
+    ]
+    if not ended:
+        return ""
+    return f"  {len(ended)} of {len(nodes)} stories did not land: {', '.join(ended)}"
 
 
 def _dead_landing_lines(
@@ -2269,9 +2282,8 @@ def render_why(
 
     A renderer, so it reads no store and no clock: the caller holds the rows
     and the query answer. The transcript directory is *composed* from the
-    factory root this process already resolves through `resolve_env_path` —
-    the declared root, never the working directory (constitution IX) — and
-    printed without being opened, listed or tailed (127 plan trap 11).
+    runtime root this host's worker uses (`select_factory_root`, which creates
+    nothing) and printed without being opened, listed or tailed (127 plan trap 11).
 
     What counts as a failure worth explaining is the node's own state read off
     the query answer — KILLED, FAILED, a landing that did not end MERGED, or
@@ -2285,9 +2297,7 @@ def render_why(
     gone. Rows of any other dispatch are headed as an earlier one's, and with no
     run to compare against that is every group but the newest.
     """
-    factory_root = resolve_env_path(
-        ERGANE_ROOT_ENV, FACTORY_ROOT_ENV, DEFAULT_FACTORY_ROOT_PATH
-    )
+    factory_root = select_factory_root().path
 
     statuses: Mapping[str, Mapping[str, Any]] = (
         {} if document is None else document.get("nodes", {})
@@ -2345,6 +2355,12 @@ def render_why(
             transcript = transcript_dir(
                 factory_root, epic_id, id_of_node, latest.attempt
             )
+            # Where preparing a later dispatch puts an earlier one's transcripts.
+            set_aside = (
+                transcript.parent / f"dispatch-{latest.dispatch}" / transcript.name
+            )
+            if set_aside.is_dir():
+                transcript = set_aside
             lines.append(f"  transcript: {transcript}")
         elif node_status is not None:
             transcript = transcript_dir(
@@ -2848,12 +2864,18 @@ def _forge_reset_lines(
     absent: NoForge | None,
     epic_id: str,
     node_id: str,
+    *,
+    kept: bool = False,
 ) -> list[str]:
     """One node's forge cleanup, as the operator reads it.
 
     Every line is prefixed `forge:`, and an undone one says `not done` and names
     the head, so FR-011's report is a remedy rather than a complaint: what is
     printed is enough to finish the job by hand.
+
+    `kept` is the local half's answer that the branch is in somebody's checkout.
+    Retiring the head on the forge would take from under them the branch the line
+    above has just said was left alone.
     """
     head = branch_name(epic_id, node_id)
     if forge is None:
@@ -2861,6 +2883,11 @@ def _forge_reset_lines(
         if not stated.undone:
             return [f"forge: nothing to do — {stated.reason}"]
         return [f"forge: not done for {head} — {stated.reason}"]
+    if kept:
+        return [
+            f"forge: not done for {head} — the branch was kept, so its pull request "
+            "and its head stay until the node is reset again"
+        ]
 
     result = reset_node_on_forge(
         forge, head=head, note=reset_note(epic_id, node_id)
@@ -3022,9 +3049,7 @@ async def _reset_epic(
             await _finished_epic_document(handle) if document is None else document,
         )
 
-    factory_root = resolve_env_path(
-        ERGANE_ROOT_ENV, FACTORY_ROOT_ENV, DEFAULT_FACTORY_ROOT_PATH
-    )
+    factory_root = select_factory_root().path
 
     elsewhere = _worktrees_elsewhere(graph, factory_root)
 
@@ -3044,7 +3069,8 @@ async def _reset_epic(
         )
         print(f"{node.id}: {', '.join(actions)}")
         for line in _forge_reset_lines(
-            resolved, absent, graph.epic_id, node.id
+            resolved, absent, graph.epic_id, node.id,
+            kept=node_branch_kept(graph.target_repo, graph.epic_id, node.id),
         ):
             print(f"  {line}")
 
@@ -3118,6 +3144,11 @@ def _salvage_block(report: NodeSalvage) -> str:
     lines.append(
         f"  off-machine  {report.off_machine.value} ({report.off_machine_detail})"
     )
+    lines += [
+        f"  {archive.branch}  {archive.sha}  {archive.subject}  "
+        f"({archive.off_machine.value})"
+        for archive in report.archives
+    ]
     if report.attempts:
         lines += [
             f"  {attempt.ref}  {attempt.sha}  {attempt.subject}"

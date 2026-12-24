@@ -19,6 +19,7 @@ __pycache__/
 
 # The defect detector's telemetry: 15 MB of findings JSON that no `.ergane/`
 # or `.factory/` rule matched, so one `git add -A` would have committed it.
+.ergane-detector/
 .factory-detector/
 
 # Compiled from spec.md by `ergane spec derive`, never authored (D-025, D-126).
