@@ -143,14 +143,19 @@ GH_TIMEOUT_S = 60
 #: than answers a question. Its caller allows ten minutes.
 GH_DOWNLOAD_TIMEOUT_S = 300
 
-#: What `gh` prints when a request got no answer: a 5xx from the server, or a
-#: connection that failed. `gh` states no such difference in its exit status, so
-#: this reads its text, and it decides one thing only: whether a read may be
-#: asked again. Text it does not recognise is a refusal, believed at once.
+#: What `gh` prints when a request got no answer: a 5xx from the server, the
+#: GraphQL endpoint's own form of one, or a connection that failed or was closed
+#: before the reply. `gh` states no such difference in its exit status, so this
+#: reads its text, and it decides one thing only: whether a read may be asked
+#: again. Text it does not recognise is a refusal, believed at once. No word here
+#: stands alone where a repository's name could supply it: `gh` quotes that too.
 _NO_ANSWER_RE = re.compile(
-    r"\bHTTP 5\d\d\b|error connecting to|\b(?:dial|read|write) tcp\b|no such host"
-    r"|connection re(?:fused|set)|TLS handshake|time(?:d )?out|unexpected EOF",
-    re.IGNORECASE,
+    r"\bHTTP 5\d\d\b|Something went wrong while executing your query"
+    r"|error connecting to|\b(?:dial|read|write) tcp\b|no such host"
+    r"|connection re(?:fused|set)|TLS handshake|timed out|i/o timeout"
+    r"|timeout awaiting|Client\.Timeout|context deadline|unexpected EOF|: EOF$"
+    r"|http2: (?:client connection lost|server sent GOAWAY)|stream error: stream ID",
+    re.IGNORECASE | re.MULTILINE,
 )
 
 #: How much of a refused command's stderr is kept for the escalation to quote.

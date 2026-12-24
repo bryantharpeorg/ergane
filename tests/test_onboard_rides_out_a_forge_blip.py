@@ -16,12 +16,15 @@ local server: the wording is that tool's to change.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import socket
+import socketserver
 import subprocess
+import tempfile
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any, Sequence
@@ -36,6 +39,7 @@ from factory.mergequeue.gh import GhClient, GhError, GhRunResult
 from factory.mergequeue.github_forge import GithubForge
 from factory.mergequeue.models import TargetRepoProfile
 from factory.workgraph import workflow
+from tests.target_repo import build_target_repo, git
 
 REPOSITORY = RepositoryDescription(
     address="acme/app", default_branch="main", visibility="PUBLIC"
@@ -265,6 +269,121 @@ def test_a_connection_nobody_accepts_is_no_answer(tmp_path: Path) -> None:
 @pytest.mark.parametrize("status", [403, 404, 422])
 def test_a_refused_request_is_an_answer(status: int, server: str, tmp_path: Path) -> None:
     assert not refusal_from_the_hosts_gh(f"{server}/{status}/x", tmp_path).unanswered
+
+
+@pytest.fixture
+def github(tmp_path: Path) -> Iterator[Callable[[bytes], GhClient]]:
+    """A client on the host's own `gh`, whose every request to GitHub reaches a
+    local socket and gets the given bytes back before the connection closes."""
+    if shutil.which("gh") is None:
+        pytest.skip("no gh on this host to ask")
+    reply = b""
+
+    class Handler(socketserver.StreamRequestHandler):
+        def handle(self) -> None:
+            # Read whole first: closing on unread bytes is a reset, not an end.
+            length = 0
+            while (line := self.rfile.readline()).strip():
+                name, _, value = line.partition(b":")
+                if name.lower() == b"content-length":
+                    length = int(value)
+            self.rfile.read(length)
+            self.wfile.write(reply)
+
+    def answering(answer: bytes) -> GhClient:
+        nonlocal reply
+        reply = answer
+        return GhClient(repo=str(clone), runner=host_gh)
+
+    def host_gh(argv: Sequence[str], cwd: str) -> GhRunResult:
+        done = subprocess.run(
+            ["gh", *argv], capture_output=True, text=True, cwd=cwd, env=env, timeout=30
+        )
+        return GhRunResult(done.stdout, done.stderr, done.returncode)
+
+    clone = build_target_repo(tmp_path / "target")
+    git(clone, "remote", "add", "origin", "https://github.com/acme/app.git")
+    # A socket's path has a short limit, which pytest's own folders can pass.
+    with tempfile.TemporaryDirectory() as home:
+        address = f"{home}/s"
+        Path(home, "config.yml").write_text(f"http_unix_socket: {address}\n")
+        env = {
+            "PATH": os.environ["PATH"], "HOME": home, "GH_CONFIG_DIR": home,
+            "GH_TOKEN": "not-a-credential",
+            # Nothing here may leave the host, whatever gh decides to try.
+            "HTTPS_PROXY": "http://127.0.0.1:1",
+        }
+        with socketserver.ThreadingUnixStreamServer(address, Handler) as server:
+            thread = threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True)
+            thread.start()
+            try:
+                yield answering
+            finally:
+                server.shutdown()
+                thread.join()
+
+
+def http(status: str, body: dict[str, Any]) -> bytes:
+    payload = json.dumps(body).encode()
+    return (
+        f"HTTP/1.1 {status}\r\nContent-Type: application/json\r\n"
+        f"Content-Length: {len(payload)}\r\nConnection: close\r\n\r\n"
+    ).encode() + payload
+
+
+def graphql_error(message: str) -> bytes:
+    return http("200 OK", {"data": None, "errors": [{"message": message}]})
+
+
+@pytest.mark.parametrize("read", [
+    lambda client: client.repo_view(),
+    lambda client: client.rules_for_branch("acme/app", "main"),
+], ids=["graphql", "rest"])
+def test_a_connection_closed_without_a_reply_is_no_answer(
+    read: Callable[[GhClient], Any], github: Callable[[bytes], GhClient]
+) -> None:
+    with pytest.raises(GhError) as refused:
+        read(github(b""))
+
+    assert refused.value.unanswered
+
+
+@pytest.mark.parametrize(
+    "reply,unanswered",
+    [
+        # A GraphQL request that breaks inside GitHub is answered `200`.
+        (graphql_error("Something went wrong while executing your query. Please include "
+                       "`0123:4567` when reporting this issue."), True),
+        (http("429 Too Many Requests", {"message": "slow down"}), False),
+        # `gh` quotes the repository's name, which may be made of these words.
+        (graphql_error("Could not read the repository 'acme/timeout-eof'."), False),
+    ],
+    ids=["broke-inside", "rate-limited", "named-like-an-outage"],
+)
+def test_what_github_said_decides_whether_it_answered(
+    reply: bytes, unanswered: bool, github: Callable[[bytes], GhClient]
+) -> None:
+    with pytest.raises(GhError) as refused:
+        github(reply).repo_view()
+
+    assert refused.value.unanswered is unanswered
+
+
+@pytest.mark.parametrize("words", [
+    "http2: client connection lost",
+    "http2: server sent GOAWAY and closed the connection; LastStreamID=1, ErrCode=NO_ERROR",
+    "stream error: stream ID 1; INTERNAL_ERROR; received from peer",
+])
+def test_a_dropped_http2_connection_is_no_answer(words: str) -> None:
+    """Scripted, unlike the rest: the local servers here speak HTTP/1.1, and these
+    are the words the HTTP library inside `gh` has for the same event."""
+    def runner(_argv: Sequence[str], _cwd: str) -> GhRunResult:
+        return GhRunResult("", f'Get "https://api.github.com/repos/acme/app": {words}\n', 1)
+
+    with pytest.raises(GhError) as refused:
+        GhClient(repo="/srv/target", runner=runner).merge_settings("acme/app")
+
+    assert refused.value.unanswered
 
 
 def test_a_missing_credential_is_an_answer(server: str, tmp_path: Path) -> None:
