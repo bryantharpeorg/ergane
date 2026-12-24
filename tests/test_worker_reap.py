@@ -45,6 +45,7 @@ from factory.supervision.units import (
     InstallLayout,
     worker_instance,
 )
+from factory.workgraph.detector import _snapshot_dir
 
 #: The version serving new work, and two that are not.
 CURRENT = "b683288"
@@ -306,6 +307,12 @@ def test_a_reap_keeps_the_records_its_checkout_held(layout: InstallLayout) -> No
             ".ergane/homes/e1/us1/.cache/blob": "bulk",
         },
     )
+    # The detector's own copy of a finding, beside each root: all there is of it
+    # when the findings store could not be written.
+    for root in (".ergane", ".factory"):
+        batch = _snapshot_dir(tree / root)
+        batch.mkdir()
+        (batch / "findings.json").write_text(f"found under {root}")
     directory = _drained()
 
     report = sweep(layout, deployments=directory, run=host)
@@ -317,6 +324,9 @@ def test_a_reap_keeps_the_records_its_checkout_held(layout: InstallLayout) -> No
         kept / ".factory/transcripts/e1/us1/attempt-1/out.log"
     ).read_text() == "what the agent said"
     assert (kept / ".ergane/ledger.db").read_text() == "usage"
+    for root in (".ergane", ".factory"):
+        batch = _snapshot_dir(kept / root) / "findings.json"
+        assert batch.read_text() == f"found under {root}"
     # Agent homes are gigabytes of cache, not a record of anything.
     assert not (kept / ".ergane/homes").exists()
     assert not tree.exists()

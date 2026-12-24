@@ -69,6 +69,12 @@ REAPED_EVIDENCE_DIRNAME = "reaped-evidence"
 #: a checkout that still holds one before it moves anything.
 _NOT_RECORDS = frozenset({"homes", "run", "landing", "worktrees"})
 
+#: What the worktree detector adds to a runtime root's name to get the directory
+#: beside it, where it keeps the findings that must survive losing the root.
+#: Spelled here rather than imported, because the detector pulls in the Temporal
+#: client and the probe that sweeps has to start without it.
+_DETECTOR_SUFFIX = "-detector"
+
 #: The sweep's patience for that lock, and it is deliberately near none: the
 #: sweep runs every couple of minutes from the probe, so a deploy holding the
 #: lock is a reason to come back rather than a reason to wait.
@@ -767,13 +773,15 @@ def _reap(
 
 
 def _runtime_roots(checkout: Path) -> tuple[Path, ...]:
-    """The runtime roots that are really inside this checkout.
+    """The runtime roots that are really inside this checkout, and the
+    detector's directory beside each.
 
     A root that is a link keeps its records at the other end of it, where
     removing the checkout does not reach."""
     return tuple(
         root
-        for root in (checkout / DEFAULT_RUNTIME_ROOT, checkout / LEGACY_FACTORY_ROOT)
+        for name in (DEFAULT_RUNTIME_ROOT.name, LEGACY_FACTORY_ROOT.name)
+        for root in (checkout / name, checkout / f"{name}{_DETECTOR_SUFFIX}")
         if root.is_dir() and not root.is_symlink()
     )
 
