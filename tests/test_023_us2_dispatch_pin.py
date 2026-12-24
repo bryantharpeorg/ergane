@@ -610,13 +610,13 @@ async def _run_roadmap(
         read_spec_text_activity,
         roadmap_workflow_id,
     )
-    from factory.activities.roadmap_activities import CloneResult, DeriveInput
+    from factory.activities.roadmap_activities import CloneResult, DeriveInput, spec_text_of
 
     specs_root = _build_roadmap_corpus(tmp_path, specs)
 
     def _derive_runner(request: DeriveInput) -> WorkGraph:
         return derive_workgraph(
-            request.spec_text,
+            spec_text_of(request, request.epic_id),
             epic_id=request.epic_id,
             feature=request.feature,
             specs_root=request.specs_root,
