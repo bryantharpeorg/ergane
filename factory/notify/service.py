@@ -62,6 +62,11 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Sequence
 
+from factory.env import (
+    ERGANE_VERIFICATION_DB_PATH_ENV,
+    FACTORY_VERIFICATION_DB_PATH_ENV,
+    resolve_env_path,
+)
 from factory.notify.adapter import (
     UNKNOWN_SENDER,
     DeliveryReceipt,
@@ -1026,14 +1031,26 @@ async def run_bridge(bridge: CallbackBridge, token: str) -> None:
             await application.stop()
 
 
+def _store_path() -> Path:
+    """The store the worker records to, resolved the way the worker resolves it.
+
+    A bridge that read a different file would answer every press and reply with
+    "no longer on record" while the workflow went on waiting. Absolute, so that
+    the startup log line names one file. A variable exported empty is unset.
+    """
+    from factory.activities.verify_activities import DEFAULT_VERIFICATION_DB_PATH
+
+    return resolve_env_path(
+        ERGANE_VERIFICATION_DB_PATH_ENV,
+        FACTORY_VERIFICATION_DB_PATH_ENV,
+        DEFAULT_VERIFICATION_DB_PATH,
+        env={name: value for name, value in os.environ.items() if value},
+    ).absolute()
+
+
 async def main() -> None:
     """Wire the store, a Temporal client and the bot together, then poll."""
     from temporalio.client import Client
-
-    from factory.activities.verify_activities import (
-        DEFAULT_VERIFICATION_DB_PATH,
-        VERIFICATION_DB_PATH_ENV,
-    )
 
     token = os.environ.get(BOT_TOKEN_ENV)
     if not token:
@@ -1046,9 +1063,8 @@ async def main() -> None:
 
     target = resolve_temporal_target()
     client = await Client.connect(target.address, namespace=target.namespace)
-    db_path = os.environ.get(VERIFICATION_DB_PATH_ENV) or DEFAULT_VERIFICATION_DB_PATH
 
-    await run_bridge(CallbackBridge(db_path=db_path, client=client), token)
+    await run_bridge(CallbackBridge(db_path=_store_path(), client=client), token)
 
 
 if __name__ == "__main__":  # pragma: no cover - process entry point

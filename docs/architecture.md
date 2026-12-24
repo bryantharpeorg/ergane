@@ -885,8 +885,8 @@ factory/
   master-key discipline, extended per D-022).
 - **Callback bridge** — `python -m factory.notify.service`, one long-polling process per
   deployment (`TELEGRAM_BOT_TOKEN`, `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`,
-  `FACTORY_VERIFICATION_DB_PATH`), stateless across restarts because every fact it needs is
-  in the escalation row. A press is parsed (`callback_data` = `esc:<12-hex>:<choice>`,
+  `ERGANE_VERIFICATION_DB_PATH`, which must name the store the worker writes), stateless
+  across restarts because every fact it needs is in the escalation row. A press is parsed (`callback_data` = `esc:<12-hex>:<choice>`,
   within Telegram's 64-byte limit), looked up, validated against the choices that row
   actually offered, **signalled** to the waiting workflow as
   `escalation_resolved(escalation_id, choice)`, and only then resolved in the store and
