@@ -87,6 +87,10 @@ class ProbeConfig:
     #: the deployments directory rather than a constant: `main` passes
     #: `_watched_units()`.
     units: tuple[str, ...] = (LEGACY_WORKER_UNIT, BRIDGE_UNIT, TEMPORAL_UNIT)
+    #: Worker versions a later deploy replaced, still here because an epic may be
+    #: pinned to them. One that failed is a note rather than a problem: the
+    #: versions serving new work are up, and nothing ends that state on its own.
+    superseded: tuple[str, ...] = ()
     slice_unit: str = SLICE_UNIT
     dial: tuple[tuple[str, int], ...] = ()
     mem_warn_gib: int = 16
@@ -224,6 +228,8 @@ class UnitReading:
     name: str
     active: bool
     down_for_s: float
+    #: systemd stopped trying to start it, as opposed to it being stopped.
+    failed: bool = False
 
 
 def read_unit(name: str, host: Host) -> UnitReading:
@@ -253,7 +259,7 @@ def read_unit(name: str, host: Host) -> UnitReading:
     down_for = 0.0
     if not active and since_us:
         down_for = max(0.0, host.uptime_s() - since_us / 1_000_000)
-    return UnitReading(name, active, down_for)
+    return UnitReading(name, active, down_for, failed=lines[:1] == ["failed"])
 
 
 @dataclasses.dataclass(frozen=True)
@@ -288,6 +294,11 @@ def assess(config: ProbeConfig, host: Host) -> Verdict:
     readings = [read_unit(name, host) for name in config.units]
     down = [reading for reading in readings if not reading.active]
     problems += [f"{reading.name} not active" for reading in down]
+    notes += [
+        f"{name} failed, so an epic still pinned to it has no worker"
+        for name in config.superseded
+        if read_unit(name, host).failed
+    ]
 
     available = _available_gib(host.meminfo())
     if available is not None and available < config.mem_crit_gib:
@@ -507,16 +518,18 @@ def _default_dial() -> tuple[tuple[str, int], ...]:
         return ()
 
 
-def _watched_units() -> tuple[str, ...]:
-    """The units that should be up on this host, worker first.
+def _watched_units() -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The units that should be up on this host, worker first, and the worker
+    versions a later deploy replaced.
 
-    The worker is the build `deployments/current` names. Only that one: an older
-    version is stopped once it drains, so its unit being down is the reaper's
-    business and not an outage. A host whose last deploy predates the link is
-    asked about every version it holds, and one with no deployments keeps the
-    unit it was installed with. Before this, a host with only versioned workers
-    read as degraded on every firing, so a real worker outage changed nothing
-    and paged nobody.
+    The worker is the build `deployments/current` names. An older version is
+    stopped and removed once it drains, so its unit being down is not by itself
+    an outage. Until then epics may be pinned to it, and this probe cannot ask
+    how many, so it is handed over separately for `assess` to note if it failed.
+    A host whose last deploy predates the link is asked about every version it
+    holds, and one with no deployments keeps the unit it was installed with.
+    Before this, a host with only versioned workers read as degraded on every
+    firing, so a real worker outage changed nothing and paged nobody.
 
     Imported here and swallowed for `_default_dial`'s reason: a probe that cannot
     read the deployments directory still has a host to watch.
@@ -531,21 +544,24 @@ def _watched_units() -> tuple[str, ...]:
         )
 
         layout = resolve_layout()
+        deployed = deployed_instances(layout)
         current = linked_build(layout)
-        workers = (
-            deployed_instances(layout) if current is None else (worker_instance(current),)
-        )
     except Exception:
-        return installed
+        return installed, ()
+    workers = deployed if current is None else (worker_instance(current),)
     if not workers:
-        return installed
-    return (*workers, *(unit for unit in installed if unit != LEGACY_WORKER_UNIT))
+        return installed, ()
+    return (
+        (*workers, *(unit for unit in installed if unit != LEGACY_WORKER_UNIT)),
+        tuple(unit for unit in deployed if unit not in workers),
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """`python3 -m factory.supervision.probe` — what the timer runs."""
+    units, superseded = _watched_units()
     run = run_probe(
-        ProbeConfig(units=_watched_units(), dial=_default_dial()),
+        ProbeConfig(units=units, superseded=superseded, dial=_default_dial()),
         real_host(),
         supervision_home(),
     )

@@ -84,8 +84,15 @@ PS_OUTPUT = """\
 class FakeSystemctl:
     """`show` and `is-active` for units this test decided the state of."""
 
-    def __init__(self, *, active: Sequence[str] = (), down_for_us: int = 0) -> None:
+    def __init__(
+        self,
+        *,
+        active: Sequence[str] = (),
+        failed: Sequence[str] = (),
+        down_for_us: int = 0,
+    ) -> None:
         self.active = set(active)
+        self.failed = set(failed)
         self.down_for_us = down_for_us
         self.calls: list[tuple[str, ...]] = []
 
@@ -97,7 +104,7 @@ class FakeSystemctl:
         if "show" in args:
             name = args[3]
             live = name in self.active
-            state = "active" if live else "inactive"
+            state = "active" if live else "failed" if name in self.failed else "inactive"
             return CommandResult(0, f"{state}\n{0 if live else self.down_for_us}")
         return CommandResult(0, "")
 
@@ -137,6 +144,7 @@ class RecordingAdapter:
 def host(
     *,
     active: Sequence[str] = (LEGACY_WORKER_UNIT, BRIDGE_UNIT, TEMPORAL_UNIT),
+    failed: Sequence[str] = (),
     processes: str = "",
     mem_available_kb: int = 64 * 1024 * 1024,
     uptime_s: float = 10_000.0,
@@ -146,7 +154,7 @@ def host(
 ) -> Host:
     """A machine that reads exactly the way this test says it does."""
     return Host(
-        systemctl=FakeSystemctl(active=active, down_for_us=down_for_us),
+        systemctl=FakeSystemctl(active=active, failed=failed, down_for_us=down_for_us),
         process_table=lambda: processes,
         meminfo=lambda: f"MemTotal: 134217728 kB\nMemAvailable: {mem_available_kb} kB\n",
         uptime_s=lambda: uptime_s,
@@ -770,9 +778,10 @@ def test_the_probe_prints_its_verdict_on_stdout(
 def machine(monkeypatch: pytest.MonkeyPatch, messenger: RecordingAdapter) -> Callable[..., None]:
     """The timer's own entry point, on a machine with these units up."""
 
-    def install(*active: str) -> None:
+    def install(*active: str, failed: Sequence[str] = ()) -> None:
         monkeypatch.setattr(
-            "factory.supervision.probe.real_host", lambda: host(active=active)
+            "factory.supervision.probe.real_host",
+            lambda: host(active=active, failed=failed),
         )
 
     return install
@@ -795,6 +804,38 @@ def test_the_timer_watches_the_deployed_version_not_the_retired_unit(
 
     assert main() == 0
     assert capsys.readouterr().out.startswith(f"{HEALTHY}:")
+
+
+def test_an_older_version_that_failed_is_noted_and_does_not_page(
+    machine: Callable[..., None],
+    messenger: RecordingAdapter,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Epics pinned to it are stuck, and the current version being up hides that."""
+    _deploy("abc1234", "0ld5678", current="abc1234")
+    machine(
+        worker_instance("abc1234"),
+        BRIDGE_UNIT,
+        TEMPORAL_UNIT,
+        failed=(worker_instance("0ld5678"),),
+    )
+
+    assert main() == 0
+    out = capsys.readouterr().out
+    assert out.startswith(f"{HEALTHY}:")
+    assert f"{worker_instance('0ld5678')} failed" in out
+    assert messenger.sent == []
+
+
+def test_an_older_version_that_was_only_stopped_is_not_noted(
+    machine: Callable[..., None], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The reaper stops a drained version before it removes the rest of it."""
+    _deploy("abc1234", "0ld5678", current="abc1234")
+    machine(worker_instance("abc1234"), BRIDGE_UNIT, TEMPORAL_UNIT)
+
+    assert main() == 0
+    assert "0ld5678" not in capsys.readouterr().out
 
 
 def test_a_deployed_worker_that_is_down_is_degraded_and_named(

@@ -30,7 +30,9 @@ Uninstall removes exactly what install wrote.
 
 The probe timer watches the worker version the last deploy made current, the
 bridge and Temporal. A host that has never deployed a version is watched through
-the `ergane-worker.service` unit `install` wrote.
+the `ergane-worker.service` unit `install` wrote. An older version whose unit
+has failed is named in the probe's line without making it degraded or sending a
+message, because an epic still pinned to that version has no worker.
 
 The slice matters more than it looks: bounding memory and tasks, and taking the
 whole process tree down together, is what stops a runaway agent or an orphaned
