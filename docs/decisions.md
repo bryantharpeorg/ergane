@@ -3455,3 +3455,65 @@ and it is wrong" for an unreachable judge and left this case out.
 
 **Number**: D-130 was reserved for this fix during the bug bash. D-125 to D-129
 are left for work already in flight.
+
+## D-135 · A `days:<n>` packet retention is a note, and Ergane never acts on it (decided)
+
+**Date**: 2026-12-23
+
+**Source**: Bryan, 2026-12-23, choosing the first of three options for the
+finding `attestation/retention-days-is-recorded-but-never-enforced`.
+
+**Decision**: `packet.retention` in a target's manifest takes `preserve` or
+`days:<n>`. Ergane writes the value on each attachment and does nothing else with
+it. No command, worker or schedule deletes an attachment because its days have
+passed. The value tells the people who look after the evidence how long they mean
+to keep it.
+
+**Not chosen**: a command an operator runs to remove the bytes of expired
+attachments, and refusing `days:<n>` in the manifest until something acts on it.
+Either one needs a new entry.
+
+**Why**: Spec 167's FR-009 says retention never silently deletes evidence, and
+acting on the value would mean deleting audit evidence. An attachment's row
+carries no date, so nothing could work out from the journal that its days had
+passed. The guide called the value a "retention intent", which left a reader to
+guess whether a cleanup would follow. Spec 274 had listed the question as open;
+this settles it.
+
+**Number**: D-135 was reserved for this decision during the 2026-12-23 bug bash.
+
+## D-140 · Builders keep sharing their target clone's git storage until each has a clone of its own (decided)
+
+**Date**: 2026-12-23
+
+**Source**: Bryan, 2026-12-23, answering the finding
+`hardening/a-node-can-plant-links-in-a-target-clones-shared-git-paths-that-others-git-writes-through`,
+in his words: "i'd rather risk it if we have to reduce the builders that
+drastically. i do not want longer builds."
+
+**Decision**: Every builder working on a target goes on sharing that target
+clone's git storage: its `objects`, `refs` and `logs`. As many run at once as the
+manifest and the roadmap declare. No setting and no code changes with this entry.
+- This replaces the interim rule of 2026-12-13, that one node runs at a time per
+  target clone until a follow-up spec lands (spec 291's plan, "Bryan's answers",
+  answer 1).
+- A clone of its own for each builder is a requirement of the move to containers.
+  The finding stays open until builders have one.
+
+**The risk accepted**: While a builder runs, it can put a symbolic link in one of
+those shared folders. Until Ergane removes the link, git run by anyone else in
+that clone can write through it, into any file the worker's account can write:
+another builder's salvage or sync merge, the worker's fetch, or the operator's
+own git. What gets written is git's own reflog text or objects, so a file can be
+damaged, and no way to run code was found. Ergane removes such links only when a
+sandbox starts or ends in one of the clone's worktrees. This has only been shown
+in a throwaway test, with a real sandbox and throwaway repositories, on
+2026-12-12.
+
+**Why**: The two concurrency settings multiply, so one node per clone means
+setting both `max_concurrent_epics` and `max_concurrent_nodes` to 1. Ergane
+declares 2 and 2, so its builders would go from four to one, and plate-solver
+declares more. No code held the interim rule and the declared settings
+contradicted it, so this entry makes the record say what the factory does.
+
+**Number**: D-140 was reserved for this decision during the 2026-12-23 bug bash.

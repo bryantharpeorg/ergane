@@ -35,9 +35,10 @@ covered: `branch` evidence alone does not stand in for the merge queue's
 `merge_group` run, so an export made before the story lands is refused.
 `max_attachment_bytes`
 and `max_total_attachment_bytes` are finite bounds. `retention: preserve` is
-the default; `days:<positive-integer>` records a retention intent instead of
-performing a blanket cleanup. Recovery reads retained evidence; it does not
-rerun coding, judging, landing, or reports.
+the default. `days:<positive-integer>` is a note for the people who look after
+the evidence: Ergane writes it on each attachment and never acts on it, so
+nothing is deleted when the days have passed (D-135). Recovery reads retained
+evidence; it does not rerun coding, judging, landing, or reports.
 
 ## Attach a local CI or audit report
 
@@ -131,8 +132,8 @@ GitHub, run logs and artifacts default to 90 days, with repository settings
 allowing 1–90 days for public repositories and 1–400 days for private ones,
 subject to organization policy. Per-artifact retention can be shorter; deleted
 runs or expired artifacts cannot be recovered by this command. Run back-fill
-while both sides' evidence still exists. Local `retention: preserve` or
-`days:<n>` records attachment retention intent; it does not extend CI storage.
+while both sides' evidence still exists. The local `retention` setting changes
+nothing in CI storage, and its `days:<n>` form is only a note (D-135).
 
 ## Export and publish
 

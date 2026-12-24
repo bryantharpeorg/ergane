@@ -280,6 +280,104 @@ Register the repository with the engine:
 ergane repo onboard <target-repo-path>
 ```
 
+## Writing gates that catch what you ship
+
+A gate passes when its command exits 0. Ergane does not know what the command
+checked, so a gate proves only what the command itself asserts.
+
+Two things apply to both examples below:
+
+- **They need `version: 2` in `ergane.yaml`.** `ergane init` writes `version: 1`
+  unless you answer otherwise, and that version allows only the gate names `test`,
+  `lint` and `typecheck` and refuses `artifacts:`. Change the number in place: the
+  rest of a version 1 manifest means the same in version 2.
+- **Your CI does not read the command from `ergane.yaml`.** It runs the copy in a
+  workflow file under `.github/workflows/`, such as the one `ergane init --wire`
+  writes. When you change a gate's command, change that copy too. A new gate also
+  needs a job with its name there, and a required check. `ergane init --wire` adds
+  the check when you run it again, but it never overwrites a workflow file, so add
+  the job yourself.
+  If your CI cannot run the gate, list it under `boundary_only_gates:` instead.
+  Ergane then runs it for every story, it needs no job and no check, and the merge
+  queue does not test it.
+
+### A gate that may be flaky
+
+Each gate runs once per attempt. A check that fails half the time passes half the
+time, and one pass is enough. When you doubt a gate, loop it inside its own
+command, which `bash` runs:
+
+```yaml
+version: 2
+gates:
+  smoke: 'for n in 1 2 3; do echo "smoke run $n"; ./smoke || exit 1; done'
+timeouts:
+  smoke: 1800
+```
+
+Every run must now pass, though a check that fails half the time still gets
+through three runs one time in eight. Until your CI workflow has the same loop,
+the merge queue still runs the check only once.
+
+To Ergane the loop is one gate. Its one `timeouts` value has to cover all the
+runs, every attempt pays for them, and a failing run is recorded as a plain FAIL,
+which costs the story an attempt. Nothing records that the runs disagreed. The
+`echo` is there so that the gate's output shows which run failed.
+
+### A gate for something people look at
+
+The judge reads the acceptance criteria, the diff and the gate results. It never
+opens the page and never sees a picture, so when your product draws on a screen,
+only a gate can tell a drawn screen from an empty one. Have that gate check three
+things:
+
+- **The browser reports the capability your main rendering path needs**, such as
+  WebGPU. Without it the page takes its fallback, every run is green, and the
+  path your users get has never run. Ask the page, and fail when the answer is
+  no. A gate's sandbox shows it no graphics device, even when the host has one,
+  so the browser needs a software renderer that offers the same capability. Do
+  not pass the page a flag that picks an easier path.
+- **The backend the page selected drew something.** Fail unless the selected
+  backend is the one you ship and its own draw count is above zero. A counter
+  that belongs to another backend can read zero on a good screen. When the
+  layout matters too, check that each component lies inside the viewport at the
+  widths you support.
+- **There is a screenshot, declared as an artifact**, so a person can look at
+  what the numbers describe. Have the command fail when it drew none: a missing
+  artifact is recorded, but it does not fail the gate.
+
+```yaml
+version: 2
+gates:
+  lint: "rm -f reports/first-screen.jpg && npm run lint"
+  visual: "npm run check:visual && test -s reports/first-screen.jpg"
+artifacts:
+  - {gate: visual, path: reports/first-screen.jpg, type: opaque}
+```
+
+The example also needs this line in `.gitignore`:
+
+```gitignore
+reports/first-screen.jpg
+```
+
+Two parts of it are easy to leave out:
+
+- **Git ignores the picture.** Ergane commits everything an attempt leaves behind
+  that git does not ignore. Without that line every story commits its own picture,
+  and two stories built side by side conflict over it. Ergane still keeps an
+  ignored artifact.
+- **An earlier gate deletes the old picture.** There often is one, because a retry
+  uses the same worktree and the builder may have run the check itself. When a file
+  is at the path as the gate starts and the gate replaces it, Ergane records the
+  artifact as `unstable`, without its bytes. Gates run in the order you list them,
+  so `lint` clears the path here, and `test -s` then passes only on a picture that
+  this run drew.
+
+Ergane keeps at most 64 KiB of an artifact and records a larger one without its
+bytes, so save a small image. An `opaque` artifact joins an audit packet only
+when you name it: see [gate artifacts](attestation-packets.md#gate-artifacts).
+
 ## Dispatching your first epic
 
 For the first supervised trial, validate and dispatch a prepared spec trio:
@@ -303,6 +401,11 @@ ergane build start <workgraph.json>
 
 Do not edit a compiled graph by hand or reuse one after changing its source
 trio; derive it again through the supported spec commands.
+
+When a later spec replaces what an earlier one describes, say so in the earlier
+spec's frontmatter with a YAML comment on a line of its own, such as
+`# superseded by NNN`, which the parser ignores: it tells the next reader and
+changes nothing Ergane reads. A `supersedes:` key would be refused as unknown.
 
 ## Asking the system about itself
 
