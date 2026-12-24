@@ -644,7 +644,8 @@ enqueue, then poll-until-terminal:
    --<merge_method>`, the method from `LandingConfig`. A refused enqueue (queue disabled
    mid-flight, the spec edge case) is returned as rejection data, never raised — the
    workflow routes it to escalation.
-6. **`poll_landing`** — one `gh pr view --json …` → `PrSnapshot`, fed to the classifier. The
+6. **`poll_landing`** — one `gh pr view --json …`, plus a GraphQL read when the arm is gone or
+   a check has failed (below), → `PrSnapshot`, fed to the classifier. The
    poll loop runs as a workflow background task (`asyncio.ensure_future`), so two sibling
    nodes can both be enqueued and the queue, not the factory, orders them (US1-S4).
 
@@ -768,37 +769,29 @@ sufficient:
    was computed against a possibly-stale base and proves little on its own — the
    merge-group build is the real gate.
 
-**Known limitation — a queue ejection is invisible to the poll surface we chose.**
-GitHub reports a queued PR as `autoMergeRequest: null`, open, and clean for its
-entire ride, and queue membership is absent from `gh pr view`'s fields (which is
-why the classifier decides nothing from auto-merge's absence, §7 above). A PR
-ejected because its merge group failed therefore looks identical to one still
-riding, and it does not surface as a failing required check either, because the
-poll reads `statusCheckRollup` on the PR head while a merge-group check attaches
-to the `gh-readonly-queue/…` ref. An ejection consequently falls through to the
-stall guard and surfaces as `STALLED` → escalation after `stall_after_s`
-(default 7200, SC-002's bound). Concurrency is thus safe for the branch and
-expensive for the node: the cost of an ejection is wasted wall clock plus an
-operator page, never a corrupted trunk. This path has never fired — every
-landing through 2026-08-07 was serial, and the queue has never held two entries.
+**What `gh pr view` cannot say, and where the poll reads it instead.** GitHub
+reports a queued PR as `autoMergeRequest: null`, open, and clean for its entire
+ride, and it keeps a merge group's failed check on the `gh-readonly-queue/…` ref
+rather than on the PR's head, so an ejected PR looks like one still riding. The
+`baseRefOid` it reports is the base the PR was opened on: GitHub refreshes it
+only when the PR's own head moves, so a sibling landing during the wait does not
+change it. `GhClient.poll_pr` therefore makes a second, GraphQL read of the PR
+when either fact is needed, which is when the PR is open and either has lost its
+auto-merge request or has a failed check. That read answers three questions:
 
-The limitation is **not** a GitHub API limit, and that matters for whoever fixes
-it. `gh pr view` cannot see the queue, but GraphQL can:
+- **Is it still in the queue?** An explicit no, with the latest removal event
+  since the enqueue, is an ejection, and the event's reason routes it (258). A
+  queue that was not asked, or did not answer, is never read as an ejection.
+- **Why was it removed?** `failed_checks` is `CHECKS_FAILED`, `manual` is
+  `DEQUEUED_BY_HUMAN`, and any other reason is quoted to the operator verbatim.
+- **Where is the base branch now?** `baseRef.target.oid` is its head. A
+  `CHECKS_FAILED` on a branch that has moved since the node was built is
+  `BASE_MOVED` and takes the free rebase (069); on one that has not, the node is
+  charged. A genuine defect that coincides with a sibling landing therefore gets
+  the free rebase first. `max_free_rebases` bounds how often.
 
-```graphql
-repository(owner:…, name:…) { mergeQueue(branch: "<default>") {
-  entries(first: 20) { nodes { position state enqueuedAt pullRequest { number } } } } }
-```
-
-`MergeQueueEntryState` is `QUEUED | AWAITING_CHECKS | MERGEABLE | UNMERGEABLE |
-LOCKED`, so `UNMERGEABLE` is a *positive* ejection signal and disappearance from
-`entries` without a `mergedAt` is a second one. Reading it would convert the
-two-hour stall guess into an immediate, correctly-classified outcome — the same
-shape of fix as 701a7f5, which removed a wrong inference rather than adding a
-timeout. Until then, an operator running concurrent nodes unattended can watch
-that query from outside the factory; there is no operator path to shorten
-`stall_after_s`, since `EpicInput.landing_config` is never set by `ergane build
-start` and the 7200 default is asserted by `tests/test_mergequeue_models.py`.
+A read that fails is a failed poll, not an answer: it opens the
+forge-unavailable window and charges nobody.
 
 ## 8. Agents: the adapter seam
 

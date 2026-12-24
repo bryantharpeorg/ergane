@@ -62,11 +62,11 @@ GH_REFUSED = "GH_REFUSED"
 GH_UNAVAILABLE = "GH_UNAVAILABLE"
 
 #: The `gh pr view` field set that `poll_landing` needs — exactly the classifier's
-#: inputs, nothing wider. `baseRefOid` is 069-US1's: the head this PR is offered
-#: against right now, which is what says whether a sibling landed under a tree
-#: the queue was already testing. Without it every rejection reads as the node's
-#: own fault and the free rebase never fires in production, however green the
-#: suite is.
+#: inputs, nothing wider. `baseRefOid` is 069-US1's: the base commit GitHub holds
+#: for this PR. GitHub refreshes it only when the PR's own head moves, so it does
+#: *not* say that a sibling landed while the PR waited; `_QUEUE_PR_QUERY` reads
+#: the branch's head for that, and this value stands in when the forge reports no
+#: branch.
 _VIEW_FIELDS = (
     "state,isDraft,mergedAt,mergeCommit,closedAt,mergeStateStatus,autoMergeRequest,"
     "statusCheckRollup,baseRefOid"
@@ -95,9 +95,13 @@ _REQUIRED_PR_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
   }
 }"""
 
+# What `gh pr view` cannot say about a waiting landing: whether the queue still
+# holds it, why it was removed, and where the base branch is now. `baseRef.target`
+# is the branch's head at this read; `baseRefOid` above is not.
 _QUEUE_PR_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
+      baseRef { target { oid } }
       isInMergeQueue
       mergeQueueEntry { state }
       timelineItems(last: 20, itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT, AUTO_MERGE_DISABLED_EVENT]) {
@@ -289,7 +293,13 @@ class GhClient:
         self._run("pr", "merge", str(pr_number), "--auto")
 
     def poll_pr(self, pr_number: int) -> PrSnapshot:
-        """Read the PR, resolving requiredness and an absent arm only as needed."""
+        """Read the PR, resolving requiredness and an absent arm only as needed.
+
+        Two landings need the second reading: one whose arm is gone, which may
+        have been ejected, and one with a failed check, whose cause depends on
+        where the base branch is now. A pull request that is armed and not
+        failing costs one call.
+        """
         payload = self._run_json("pr", "view", str(pr_number), "--json", _VIEW_FIELDS)
         rollup = payload.get("statusCheckRollup") or []
         # Terminal PR facts win without a second provider reading, just as
@@ -300,17 +310,27 @@ class GhClient:
         ):
             payload = self._required_pr_observation(pr_number)
         snapshot = PrSnapshot.from_gh_json(payload, observed_at=_now_utc())
+        unarmed = payload.get("autoMergeRequest") is None
         if (payload.get("state") == "OPEN" and payload.get("mergedAt") is None
-                and payload.get("autoMergeRequest") is None):
-            membership, entry_state, events = self._queue_pr_observation(pr_number)
-            snapshot = replace(snapshot, in_merge_queue=membership,
-                               queue_entry_state=entry_state, queue_removals=events)
+                and (unarmed or snapshot.failing_required_checks)):
+            membership, entry_state, events, base = self._queue_pr_observation(pr_number)
+            snapshot = replace(snapshot, base_sha=base or snapshot.base_sha)
+            if unarmed:
+                # Read only for an absent arm: an armed PR is not in the queue
+                # yet, and "not in the queue" is how an ejection is recognised.
+                snapshot = replace(snapshot, in_merge_queue=membership,
+                                   queue_entry_state=entry_state, queue_removals=events)
         return snapshot
 
     def _queue_pr_observation(
         self, pr_number: int
-    ) -> tuple[bool, str | None, tuple[QueueEvent, ...]]:
-        """One queue read. Partial or malformed evidence is a failed forge read."""
+    ) -> tuple[bool, str | None, tuple[QueueEvent, ...], str | None]:
+        """One queue read: membership, entry state, removals and the base's head.
+
+        Partial or malformed queue evidence is a failed forge read. The base's
+        head is `None` when the forge reports no branch, which leaves the caller
+        with the base `gh pr view` gave it.
+        """
         result = self._run_json(
             "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
             "-F", f"number={pr_number}", "-f", f"query={_QUEUE_PR_QUERY}",
@@ -348,7 +368,8 @@ class GhClient:
                 events.append(QueueEvent(kind, at, reason, code))
         except (KeyError, TypeError, ValueError) as error:
             raise GhError(GH_REFUSED, f"queue observation: {error}") from error
-        return membership, entry_state, tuple(events)
+        base = ((pr.get("baseRef") or {}).get("target") or {}).get("oid")
+        return membership, entry_state, tuple(events), None if base is None else str(base)
 
     def _required_pr_observation(self, pr_number: int) -> dict[str, Any]:
         """Read requiredness without trusting optional rollup entries or stale joins.

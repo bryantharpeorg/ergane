@@ -59,8 +59,10 @@ from typing import Any, AsyncIterator
 import pytest
 from temporalio.testing import WorkflowEnvironment
 
-from factory.mergequeue.gh import _VIEW_FIELDS
+from factory.mergequeue.classify import QueueDecision, classify
+from factory.mergequeue.gh import _VIEW_FIELDS, GhClient, GhError
 from factory.mergequeue.models import (
+    Landing,
     LandingConfig,
     LandingState,
     PrSnapshot,
@@ -76,6 +78,7 @@ from factory.verify.ladder import (
 from factory.verify.models import EscalationChoice, VerificationConfig
 from factory.workgraph.models import NodeState
 
+from tests.fake_gh import FakeGh
 from tests.test_interpreter import (
     ScriptedWorld,
     checks_failed_snapshot,
@@ -638,6 +641,132 @@ def test_the_forge_reports_the_base_the_queue_is_testing() -> None:
         observed_at="2026-08-19T10:00:00Z",
     )
     assert silent.base_sha is None
+
+
+# --- the live head of the base branch, read by the poll ------------------------
+#
+# `baseRefOid` is not that head. GitHub refreshes it only when the PR's own head
+# moves, so while a landing waits it keeps naming the base the PR was opened on,
+# and a sibling landing in the meantime changes nothing in it. The poll therefore
+# reads the branch itself (`baseRef.target.oid`) before a rejection is judged.
+
+
+def poll_a_rejected_pr(
+    *, armed: bool, base_ref: object = None, omit_base_ref: bool = False
+) -> tuple[PrSnapshot, FakeGh]:
+    """One poll of a PR opened on `NODE_BASE`, rejected for a failed check.
+
+    `armed` is a PR whose own check failed while auto-merge was still pending;
+    otherwise the merge queue built it, failed it and removed it. `base_ref` is
+    the branch as GitHub reports it now.
+    """
+    gh = FakeGh()
+    failed = [{"__typename": "CheckRun", "name": "test", "conclusion": "FAILURE"}]
+    gh.expect_json(
+        "pr", "view", "7",
+        payload=FakeGh.pr_view_payload(
+            auto_merge=armed, checks=failed if armed else []
+        ) | {"baseRefOid": NODE_BASE},
+    )
+    reading = {
+        "isInMergeQueue": False,
+        "mergeQueueEntry": None,
+        "timelineItems": {"nodes": [] if armed else [{
+            "__typename": "RemovedFromMergeQueueEvent",
+            "createdAt": "2026-08-19T10:05:00Z",
+            "reason": "failed_checks",
+        }]},
+    }
+    if not omit_base_ref:
+        reading["baseRef"] = base_ref
+    gh.expect_json(
+        "api", "graphql", payload={"data": {"repository": {"pullRequest": reading}}}
+    )
+    return GhClient(repo="/srv/target", runner=gh).poll_pr(7), gh
+
+
+def cause_of(snapshot: PrSnapshot) -> RejectionCause:
+    """What the workflow makes of that poll, by the same two calls it makes."""
+    landing = Landing(
+        "us1", "factory/069-x/us1",
+        enqueued_at="2026-08-19T10:00:00Z", enqueued_base=NODE_BASE,
+    )
+    read = classify(snapshot, landing, LandingConfig(), now=snapshot.observed_at)
+    outcome = read.outcome if isinstance(read, QueueDecision) else read
+    assert outcome == QueueOutcome.CHECKS_FAILED
+    return rejection_cause(
+        outcome,
+        enqueued_base=landing.enqueued_base,
+        observed_base=snapshot.base_sha,
+    )
+
+
+@pytest.mark.parametrize("armed", [False, True], ids=["ejected", "armed"])
+def test_a_sibling_that_landed_during_the_wait_is_a_moved_base(armed: bool) -> None:
+    """The case the free rebase exists for, with the payloads GitHub sends."""
+    snapshot, _ = poll_a_rejected_pr(
+        armed=armed, base_ref={"target": {"oid": SIBLING_LANDED}}
+    )
+
+    assert snapshot.base_sha == SIBLING_LANDED
+    assert cause_of(snapshot) == RejectionCause.BASE_MOVED
+
+
+@pytest.mark.parametrize("armed", [False, True], ids=["ejected", "armed"])
+def test_a_branch_that_did_not_move_still_charges_the_node(armed: bool) -> None:
+    snapshot, _ = poll_a_rejected_pr(
+        armed=armed, base_ref={"target": {"oid": NODE_BASE}}
+    )
+
+    assert snapshot.base_sha == NODE_BASE
+    assert cause_of(snapshot) == RejectionCause.NODE_CODE
+
+
+@pytest.mark.parametrize(
+    "reading", [{"omit_base_ref": True}, {"base_ref": None}, {"base_ref": {"target": None}}],
+    ids=["not-sent", "no-branch", "no-target"],
+)
+def test_a_branch_the_forge_does_not_report_leaves_the_prs_own_base(
+    reading: dict[str, Any],
+) -> None:
+    snapshot, _ = poll_a_rejected_pr(armed=False, **reading)
+
+    assert snapshot.base_sha == NODE_BASE
+
+
+def test_reading_the_base_of_an_armed_pr_says_nothing_about_the_queue() -> None:
+    """`in_merge_queue` stays unread for an armed PR, as it was before: a
+    negative there is what the classifier reads as an ejection."""
+    snapshot, _ = poll_a_rejected_pr(
+        armed=True, base_ref={"target": {"oid": SIBLING_LANDED}}
+    )
+
+    assert snapshot.auto_merge_requested is True
+    assert snapshot.in_merge_queue is None
+    assert snapshot.queue_entry_state is None
+    assert snapshot.queue_removals == ()
+
+
+def test_a_base_that_could_not_be_read_is_a_failed_poll_not_a_stale_base() -> None:
+    """Falling back here would charge the node for not having been able to ask."""
+    gh = FakeGh()
+    gh.expect_json("pr", "view", "7", payload=FakeGh.pr_view_payload(checks=[
+        {"__typename": "CheckRun", "name": "test", "conclusion": "FAILURE"},
+    ]) | {"baseRefOid": NODE_BASE})
+    gh.expect_error("api", "graphql")
+
+    with pytest.raises(GhError):
+        GhClient(repo="/srv/target", runner=gh).poll_pr(7)
+
+
+def test_an_armed_pr_with_nothing_failing_costs_one_read() -> None:
+    """The ordinary poll. The base decides nothing until something is rejected."""
+    gh = FakeGh()
+    gh.expect_json("pr", "view", "7", payload=FakeGh.view_pending())
+
+    GhClient(repo="/srv/target", runner=gh).poll_pr(7)
+
+    assert len(gh.calls) == 1
 
 
 # --- measured evidence (constitution VIII) ------------------------------------
