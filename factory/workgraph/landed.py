@@ -29,7 +29,8 @@ from typing import Mapping, Sequence
 
 import yaml
 
-from factory.verify.criteria import HEADER_RE, mask_fences, parse_spec, section_end
+from factory.verify.criteria import CriteriaParseError, HEADER_RE, mask_fences
+from factory.verify.criteria import parse_spec, section_end
 from factory.verify.models import RequirementKind
 from factory.workgraph.worktree import WorktreeError, _git, _has_remote
 
@@ -70,7 +71,6 @@ def rescue_trailer(*, epic_id: str, node_id: str, story_key: str) -> str:
     contract D-034 states for `_LANDING_RE` and `messages.pr_title`.
     """
     return f"Rescue: {epic_id}/{node_id}: {story_key}"
-
 
 #: How `git log` separates the body from its subject within one record (`%x1f`,
 #: the ASCII unit separator), and how it separates records from each other (`-z`,
@@ -719,9 +719,14 @@ def _story_parts(
             if isinstance(body, dict):
                 implements = body.get("implements", [])
 
-    implemented_bodies = {
-        key: body for key, body in functional.items() if key in implements
-    }
+    try:
+        implemented_bodies = {
+            key: body for key, body in functional.items() if key in implements
+        }
+    except TypeError as error:
+        raise CriteriaParseError(
+            story_key, f"its 'implements' must be a list of ids, got {implements!r}"
+        ) from error
     return [title, *scenarios], implemented_bodies, declaration
 
 
@@ -732,6 +737,10 @@ def _declaration_text(spec_text: str, story_key: str) -> str | None:
     content.  A change to which persona builds a landed story must not reopen
     it, so persona is stripped before the declaration text enters the
     fingerprint (US1-S7, trap 16).
+
+    A body that is not a mapping raises `CriteriaParseError`, like any other text
+    that cannot be read: the deriver refuses one, and a landing commit's text or
+    the branch's is read here without having been through it.
     """
     try:
         block = _work_graph_block(spec_text)
@@ -742,6 +751,11 @@ def _declaration_text(spec_text: str, story_key: str) -> str | None:
     body = block.get(story_key)
     if body is None:
         return None
+    if not isinstance(body, dict):
+        raise CriteriaParseError(
+            story_key,
+            f"its work-graph declaration must be a mapping, got {type(body).__name__}",
+        )
     # Routing is not part of what the story means; keep it out of the digest.
     filtered = {key: value for key, value in body.items() if key != "persona"}
     try:

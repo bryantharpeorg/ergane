@@ -128,9 +128,13 @@ def test_moving_a_requirement_off_a_landed_story_is_named(repo: Repository) -> N
     assert LAYER in report.checked
 
 
+US1_DECLARATION = "US1:\n  depends_on: []\n  implements: [FR-001, FR-003]\n"
+
+
 def test_a_landed_story_taken_out_of_the_spec_is_named(repo: Repository) -> None:
-    """Not a reopening: a delta of this spec is refused outright."""
-    repo.write(SPEC.replace("US1:\n  depends_on: []\n  implements: [FR-001, FR-003]\n", ""))
+    """Not a reopening: the graph compiles, and a delta of it is refused outright."""
+    before, _, rest = SPEC.partition("### User Story 1")
+    repo.write((before + rest[rest.index("### User Story 2"):]).replace(US1_DECLARATION, ""))
 
     [message] = _drift(repo.validate())
 
@@ -188,14 +192,62 @@ def test_a_landing_history_that_cannot_be_read_is_not_a_clean_bill(tmp_path: Pat
     assert LAYER not in report.checked
 
 
-def test_a_spec_that_does_not_parse_is_still_reported_on(repo: Repository) -> None:
-    """The other layers have a refusal to print; this one must not lose it."""
-    repo.write(SPEC.replace("- **FR-002**: The system", "- **FR-001**: The system"))
+#: Texts the deriver refuses. In all but the first US1 is still declared, or
+#: still meant to be, and in the last five its declaration is what is malformed.
+DOES_NOT_COMPILE = {
+    "requirement-declared-twice": SPEC.replace("- **FR-002**: The", "- **FR-001**: The"),
+    "bracket-left-open": SPEC.replace("[FR-002]", "[FR-002"),
+    "two-blocks": SPEC + "\n```yaml\nUS3: {}\n```\n",
+    "empty-declaration": SPEC.replace(US1_DECLARATION, "US1:\n"),
+    "scalar-declaration": SPEC.replace(US1_DECLARATION, "US1: nope\n"),
+    "list-declaration": SPEC.replace(US1_DECLARATION, "US1: [a]\n"),
+    "empty-implements": SPEC.replace("implements: [FR-001, FR-003]", "implements:"),
+    "scalar-implements": SPEC.replace("implements: [FR-001, FR-003]", "implements: 4"),
+}
+
+
+@pytest.mark.parametrize("text", DOES_NOT_COMPILE.values(), ids=DOES_NOT_COMPILE)
+def test_a_spec_that_does_not_compile_keeps_its_refusal_and_gets_no_advisory(
+    repo: Repository, text: str
+) -> None:
+    """The deriver's refusal is what the author needs. This layer must neither lose
+    it nor say, beside it, that a story with a typo was taken out of the spec."""
+    repo.write(text)
 
     report = repo.validate()
 
-    assert report.verdict == "fail"
+    assert [f.layer for f in report.refusals].count("workgraph") == 1
+    assert _drift(report) == []
     assert len(_not_checked(report)) == 1
+    assert LAYER not in report.checked
+
+
+@pytest.mark.parametrize("landed", DOES_NOT_COMPILE.values(), ids=DOES_NOT_COMPILE)
+def test_a_landed_text_that_does_not_compile_does_not_stop_the_report(
+    repo: Repository, landed: str
+) -> None:
+    """A landing commit's text has been through no check this layer can rely on.
+    Compared or not checked are both answers; losing the others' findings is not."""
+    repo.write(landed)
+    git(repo.root, "add", "-A")
+    git(repo.root, "commit", "--quiet", "-m", f"{EPIC}/us1: US1 (#2)")
+    repo.write(SPEC)
+
+    report = repo.validate()
+
+    assert "workgraph" not in [f.layer for f in report.refusals]
+    assert (LAYER in report.checked) != bool(_not_checked(report))
+
+
+def test_a_branch_text_that_yaml_cannot_read_does_not_stop_the_report(
+    repo: Repository,
+) -> None:
+    """A date no calendar has is a `ValueError` to YAML, and not a `YAMLError`."""
+    repo.write(SPEC.replace("state: ready\n", "state: ready\nsince: 2026-99-99\n"))
+    git(repo.root, "commit", "--quiet", "-am", "Date the demo spec")
+    repo.write(SPEC)
+
+    assert len(_not_checked(repo.validate())) == 1
 
 
 def test_a_spec_kept_outside_a_specs_folder_is_not_claimed(

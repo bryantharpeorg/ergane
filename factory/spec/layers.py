@@ -43,7 +43,7 @@ from factory.config import (
 from factory.doctor.store import connect_readonly, get_finding
 from factory.doctor.triage import _declaration
 from factory.roadmap.models import RoadmapError, _split_frontmatter, read_roadmap
-from factory.verify.criteria import CriteriaParseError, parse_spec
+from factory.verify.criteria import parse_spec
 from factory.verify.models import RequirementKind
 from factory.workgraph.cli import SPEC_NAME
 from factory.workgraph.landed import (
@@ -361,6 +361,11 @@ def _check_landed_drift(
     Only for a spec that can still be dispatched. A `landed` one is not until its
     state is changed, the roadmap shows it as `amended` meanwhile, and finding an
     attested landing walks the whole history: seconds a spec, to say it twice.
+
+    `spec_text` must compile, or every landed story of a text with one stray
+    bracket would be named as taken out of it. The landed text may be anything,
+    and whatever is wrong with it is a reason not to have checked: the refusals
+    the other layers found are waiting to be printed.
     """
     if _spec_state(spec_text) not in _DISPATCHABLE_STATES:
         return
@@ -388,12 +393,12 @@ def _check_landed_drift(
         current = {story_key: fingerprint_for(spec_text, story_key) for story_key in pinned}
     except SpecNotOnLandingBranch:
         return
-    except (WorktreeError, OSError, subprocess.SubprocessError) as error:
-        # The first line: git's own follows it, and a report's reason is one line.
-        skip(f"what has landed could not be read: {str(error).splitlines()[0]}")
-        return
-    except CriteriaParseError as error:
-        skip(f"a landed story could not be compared: {error}")
+    except (WorktreeError, OSError, subprocess.SubprocessError, ValueError) as error:
+        # `ValueError` is a landed text that does not parse, a history that does
+        # not decode, or a date no calendar has. The first line only: git's own
+        # follows it, and a report's reason is one line.
+        reason = str(error).partition("\n")[0]
+        skip(f"what has landed could not be read: {reason}")
         return
     if not facts:
         return

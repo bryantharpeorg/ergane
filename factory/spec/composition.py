@@ -301,7 +301,20 @@ def validate_spec(
     # An advisory with both ways out, said while the edit can still be undone.
     # The delta says it too, but after the fact and only to whoever derives by
     # hand: the roadmap derives, dispatches and prints nothing.
-    _check_landed_drift(spec_dir, spec_text, target_repo, findings, skipped, checked)
+    if graph is not None:
+        _check_landed_drift(
+            spec_dir, spec_text, target_repo, findings, skipped, checked
+        )
+    else:
+        skipped.append(
+            {
+                "layer": "landed_drift",
+                "reason": (
+                    "the work graph did not compile, so there are no stories to "
+                    "compare with what has landed"
+                ),
+            }
+        )
 
     # The typed report, assembled from the caller-owned lists — the one place
     # the four channels and the run-order list are filled together, so they
