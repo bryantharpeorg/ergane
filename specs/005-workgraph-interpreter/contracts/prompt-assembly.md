@@ -28,7 +28,9 @@ already in workflow state.
    slice is done or blocked. Stated as *fast feedback for you*.
 3. **The outer loop (authoritative)** — verification is independent: gates, output
    check, and judge run after you stop; your own assessment of success carries no
-   weight (FR-012). Do not weaken tests to pass gates.
+   weight (FR-012). Do not weaken tests to pass gates. Call something measured
+   only if this attempt ran it, with the command and its output committed beside
+   the claim; a command the sandbox lacks is recorded as not run.
 4. **What does not survive to gate time** (always, 101 FR-003) — the gate
    boundary's `HOME` is a fresh tmpfs distinct from the attempt's and only the
    worktree persists, with the runnable two-step remedy: install under the

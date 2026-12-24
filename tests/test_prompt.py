@@ -454,6 +454,27 @@ def test_outer_loop_is_stated_as_the_authoritative_verdict() -> None:
     assert "Do not weaken tests" in outer
 
 
+@pytest.mark.parametrize("landing_recovery", [False, True], ids=["first", "recovery"])
+def test_the_outer_loop_separates_what_was_run_from_what_was_not(
+    landing_recovery: bool,
+) -> None:
+    """A builder's "measured" is a claim the judge cannot check from the diff.
+
+    So the prompt asks for the difference to be visible in it: the command and
+    its output beside a claim that was run, and a plain "not run" where the
+    sandbox lacks the command, never the plan's expected output passed off as seen.
+    """
+    evidence = checks_failed_evidence() if landing_recovery else None
+    prompt = build(landing_evidence=evidence)
+    outer = " ".join(section_of(prompt, "## The outer loop (authoritative)").split())
+
+    assert "Only call something measured if you ran it in this attempt" in outer
+    assert "commit the command and the output that shows it" in outer
+    assert "does not have every command this story may mention" in outer
+    assert '"not run: <command> is not available here"' in outer
+    assert "do not copy expected output from the plan as if you had seen it" in outer
+
+
 def test_the_operator_question_contract_states_the_marker_and_the_bar() -> None:
     """008-US1: the standing instruction that lets an agent ask a blocking fork.
 
@@ -884,7 +905,13 @@ control, and judge evidence dependencies remain unchanged: a builder's report
 of success cannot substitute for a verdict.
 
 Do not weaken tests, skip gates, or narrow acceptance criteria to reach a green
-run. A diff that passes by deleting the check fails the outer loop."""
+run. A diff that passes by deleting the check fails the outer loop.
+
+Only call something measured if you ran it in this attempt, and commit the
+command and the output that shows it with the claim. Your sandbox does not have
+every command this story may mention. If one is missing, write
+"not run: <command> is not available here" where the claim would go, and do not
+copy expected output from the plan as if you had seen it."""
 
 _GATE_BOUNDARY = """## What does not survive to gate time
 
