@@ -1038,20 +1038,26 @@ def pytest_terminal_summary(
         terminalreporter.write_line(f"{name:<{width}}   {state}")
 
 
-# --- a hung async test fails by name ------------------------------------------
+# --- a hung test fails by name ------------------------------------------------
 
 #: Seconds one phase of an async test may take: its setup, its call or its
 #: teardown. The slowest whole module of async tests takes 97 s on a hosted
 #: runner, so a phase that gets here is not slow, it is stuck.
 ASYNC_PHASE_LIMIT_S = 300.0
 
-#: Lets a child session prove the limit without waiting five minutes for it.
-ASYNC_PHASE_LIMIT_ENV = "ERGANE_TEST_ASYNC_PHASE_LIMIT_S"
+#: The same for a synchronous test. The slowest takes 619 s on a hosted runner,
+#: and a whole gate usually takes less than this. It has to stay well under the
+#: 2,400 s a hosted worker gets, or that limit ends the partition first.
+SYNC_PHASE_LIMIT_S = 1500.0
+
+#: Replaces both limits: a child session proves them without the wait, and `0`
+#: turns them off for a debugger.
+PHASE_LIMIT_ENV = "ERGANE_TEST_PHASE_LIMIT_S"
 
 #: How often the alarm goes off again after the first. An alarm that lands in an
 #: event loop callback is logged and dropped by asyncio, and a phase can get
 #: stuck again on its way out, so one alarm is not enough to end it.
-ASYNC_PHASE_REPEAT_S = 10.0
+PHASE_REPEAT_S = 10.0
 
 
 def _is_async_item(item: pytest.Item) -> bool:
@@ -1077,27 +1083,34 @@ def _phase_limit(item: pytest.Item, phase: str) -> Iterator[None]:
     pytest-asyncio cancels and awaits that coroutine in the teardown, where
     leaving an `async with` can get stuck again.
 
-    Only async tests are covered. The slowest synchronous test runs for ten
-    minutes on purpose; `faulthandler_timeout` in `pyproject.toml` names those.
+    A synchronous test gets longer, because the slowest one takes ten minutes on
+    purpose. One that hung held a hosted partition for 42 minutes on 2026-11-20.
+    `faulthandler_timeout` in `pyproject.toml` prints where it is stuck first.
     Live tiers wait on real services and set their own limits.
     """
     live = any(marker.name.startswith(LIVE_MARKER_PREFIX) for marker in item.iter_markers())
     on_main_thread = threading.current_thread() is threading.main_thread()
-    if live or not on_main_thread or not _is_async_item(item):
+    if live or not on_main_thread:
         yield
         return
 
-    limit = float(os.environ.get(ASYNC_PHASE_LIMIT_ENV) or ASYNC_PHASE_LIMIT_S)
+    is_async = _is_async_item(item)
+    limit = float(
+        os.environ.get(PHASE_LIMIT_ENV)
+        or (ASYNC_PHASE_LIMIT_S if is_async else SYNC_PHASE_LIMIT_S)
+    )
+    likely = (
+        " A worker whose Temporal test server has died retries its polls "
+        "forever instead of failing; look for refused connections in the output."
+        if is_async
+        else ""
+    )
 
     def give_up(signum: int, frame: Any) -> None:
-        pytest.fail(
-            f"{item.nodeid}: its {phase} was still running after {limit:g} s. "
-            "A worker whose Temporal test server has died retries its polls "
-            "forever instead of failing; look for refused connections in the output."
-        )
+        pytest.fail(f"{item.nodeid}: its {phase} was still running after {limit:g} s.{likely}")
 
     previous = signal.signal(signal.SIGALRM, give_up)
-    timer = signal.setitimer(signal.ITIMER_REAL, limit, min(limit, ASYNC_PHASE_REPEAT_S))
+    timer = signal.setitimer(signal.ITIMER_REAL, limit, min(limit, PHASE_REPEAT_S))
     try:
         try:
             yield

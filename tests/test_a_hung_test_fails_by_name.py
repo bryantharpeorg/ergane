@@ -18,17 +18,18 @@ from xml.etree import ElementTree
 import pytest
 
 from tests import test_221_activation_patch as activation_patch
-from tests.conftest import ASYNC_PHASE_LIMIT_ENV
+from tests.conftest import ASYNC_PHASE_LIMIT_S, PHASE_LIMIT_ENV, SYNC_PHASE_LIMIT_S
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
-# --- an async test that never ends --------------------------------------------
+# --- a test that never ends ---------------------------------------------------
 
 #: One session, because each hang costs a whole limit.
 HANGING_SESSION = """\
 import asyncio
 import signal
+import subprocess
 
 import pytest
 
@@ -82,6 +83,16 @@ async def test_a_live_tier_sets_its_own_limits():
     assert signal.getitimer(signal.ITIMER_REAL) == (0.0, 0.0)
 
 
+def test_a_synchronous_wait_never_ends():
+    subprocess.run(["sleep", "60"], check=True)
+
+
+def test_after_a_synchronous_hang():
+    pass
+
+
+# A live tier is not timed, so this one sees what the tests before it left.
+@pytest.mark.live_epic
 def test_nothing_is_left_armed():
     assert signal.getitimer(signal.ITIMER_REAL) == (0.0, 0.0)
     assert signal.getsignal(signal.SIGALRM) is _outer_handler
@@ -93,6 +104,7 @@ HUNG = {
     "test_cannot_even_leave": ["call", "teardown"],
     "test_the_loop_drops_the_first_alarm": ["call"],
     "test_waits_in_an_async_fixture": ["setup"],
+    "test_a_synchronous_wait_never_ends": ["call"],
 }
 
 
@@ -107,7 +119,7 @@ def test_every_hung_phase_is_a_named_failure_and_the_session_goes_on(tmp_path: P
             f"--junitxml={report}", str(module),
         ],
         cwd=REPO_ROOT,
-        env={**os.environ, ASYNC_PHASE_LIMIT_ENV: "2"},
+        env={**os.environ, PHASE_LIMIT_ENV: "2"},
         capture_output=True,
         text=True,
         timeout=120,
@@ -166,8 +178,9 @@ def test_one_stalled_lock_is_tried_again(
 def test_a_stall_is_printed_before_the_ci_worker_is_stopped(
     pytestconfig: pytest.Config,
 ) -> None:
-    """pytest prints every thread's stack at this limit and lets the test go on."""
+    """First every thread's stack, then a failure by name, then the CI worker's limit."""
     printed_after = float(pytestconfig.getini("faulthandler_timeout") or 0)
     workflow = (REPO_ROOT / ".github/workflows/test.yml").read_text(encoding="utf-8")
     stopped_after = [int(value) for value in re.findall(r"--timeout-seconds (\d+)", workflow)]
-    assert stopped_after and 0 < printed_after < min(stopped_after)
+    assert stopped_after and 0 < printed_after < SYNC_PHASE_LIMIT_S < min(stopped_after)
+    assert ASYNC_PHASE_LIMIT_S < min(stopped_after)

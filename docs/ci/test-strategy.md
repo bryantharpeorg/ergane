@@ -85,13 +85,15 @@ as well as SIGKILL. Ctrl-C is not affected: pytest ends normally and cleans up.
 
 ## Tests that hang
 
-`tests/conftest.py` fails an async test by name when its setup, call or teardown
-is still running after 300 seconds, and the session goes on. A Temporal worker
-whose test server has died never raises, so without this one test held its whole
-partition until the worker limit. The `live_*` tiers set their own limits.
-Synchronous tests have no such limit, because one takes about ten minutes. For
-them `faulthandler_timeout` in `pyproject.toml` prints every thread's stack after
-900 seconds, before the hosted worker is stopped at 2,400.
+`tests/conftest.py` fails a test by name when its setup, call or teardown is
+still running after 300 seconds for an async test, or 1,500 for a synchronous
+one, and the session goes on. A Temporal worker whose test server has died never
+raises, so without this one test held its whole partition until the worker limit.
+Synchronous tests get longer because one takes about ten minutes. Before that,
+`faulthandler_timeout` in `pyproject.toml` prints every thread's stack after 900
+seconds. Both come before a hosted worker is stopped at 2,400, unless the hang
+starts late in its partition. The `live_*` tiers set their own limits. Set
+`ERGANE_TEST_PHASE_LIMIT_S=0` to turn the limits off while debugging.
 
 ## Planning-only required route
 
