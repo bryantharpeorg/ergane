@@ -183,7 +183,8 @@ wording a gate prints, so a gate that lists none has not shown that every test \
 ran. If other evidence shows the \
 scenario, score it on that. If the skipped test is the only evidence, the \
 scenario does not pass, and your feedback should say that the operator must run \
-it where its guard is open.
+it where its guard is open. Write that the test was skipped, never that the gate \
+failed or did not pass: the gate passed.
 
 Treat universal safety claims — including "sanitized", "never", "every" and \
 "unchanged" — as covering every externally controlled field and every \
@@ -601,7 +602,8 @@ def _skip_blocks(output_tail: str, diff_text: str) -> list[str]:
         return []
 
     changed = [section.path for section in _split_sections(diff_text)[1] if section.path]
-    named.sort(key=lambda line: not any(path in line for path in changed))
+    for group in (named, counts):
+        group.sort(key=lambda line: not any(path in line for path in changed))
 
     shown: list[str] = []
     room = GATE_OUTPUT_TAIL_LIMIT
@@ -613,7 +615,7 @@ def _skip_blocks(output_tail: str, diff_text: str) -> list[str]:
 
     note = "skipped tests this gate reported; a skipped test did not run"
     if not named:
-        note += ". The gate gave a count and named none of them"
+        note += ". The gate gave counts and named none of the tests"
     dropped = len(counts) + len(named) - len(shown)
     return [
         "",

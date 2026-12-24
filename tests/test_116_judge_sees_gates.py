@@ -570,7 +570,29 @@ def test_a_bare_skip_count_says_that_no_test_was_named() -> None:
 
     shown = content[content.index(SKIP_BLOCK) : content.index(DIFF_HEADING)]
     assert "11 passed, 1 skipped in 0.23s" in shown
-    assert "named none of them" in shown
+    assert "named none of the tests" in shown
+
+
+def test_a_changed_files_skip_count_is_shown_before_the_others() -> None:
+    """Some runners count skips a file at a time and name no test (vitest)."""
+    lines = [
+        f"✓ src/components/pkg{number}/thing.test.ts (3 tests | 1 skipped) 5ms"
+        for number in range(60)
+    ]
+    path = "src/components/pkg59/thing.test.ts"
+    diff = f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n-old\n+new\n"
+
+    content = passing_tail("\n".join(lines), diff)
+
+    shown = content[content.index(SKIP_BLOCK) : content.index(DIFF_HEADING)]
+    assert "more lines reporting skips not shown" in shown
+    assert "pkg59/thing.test.ts" in shown
+
+
+def test_the_judge_is_told_not_to_write_that_a_green_gate_failed() -> None:
+    """A finding that says a passing gate failed is struck out as a contradiction,
+    and the attempt could then pass on a test that never ran."""
+    assert "never that the gate failed or did not pass" in flattened_prompt()
 
 
 def test_pytest_skips_are_found_in_coloured_output(tmp_path: Path) -> None:
@@ -620,7 +642,7 @@ def test_other_runners_skips_are_found(line: str, named: bool) -> None:
 
     shown = content[content.index(SKIP_BLOCK) : content.index(DIFF_HEADING)]
     assert line in shown
-    assert ("named none of them" in shown) is not named
+    assert ("named none of the tests" in shown) is not named
     assert "starting" not in shown and "done" not in shown
 
 

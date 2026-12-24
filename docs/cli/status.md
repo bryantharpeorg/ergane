@@ -54,7 +54,9 @@ have not fetched, the queue is answering about the tree you have.
 
 **pace** — each epic's measured attempt wall-times. This is the only place the
 factory tells you how long things are actually taking, rather than how long they
-usually take.
+usually take. When the verification store cannot be read, a note names its path
+and the section says `attempts not read`; `--json` then carries
+`"attempts_read": false` beside the empty list.
 
 ## What it does not carry
 
@@ -78,3 +80,4 @@ speculative merge rather than the branch.
 - [`ergane build status`](build.md) — one epic in full detail
 - [`ergane roadmap status`](roadmap.md) — the scheduler alone
 - [`ergane escalations list`](escalations.md) — what is waiting on you
+- [`ergane questions list`](questions.md) — what agents have asked

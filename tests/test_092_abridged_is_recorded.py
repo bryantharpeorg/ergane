@@ -408,7 +408,7 @@ def test_an_attempt_no_judge_saw_does_not_claim_a_judge_input(
     run = invoke("build", "attempts", EPIC_ID)
 
     assert run.code == 0, run.stderr
-    assert "judge: not reached" in node_line(run.stdout, "us4")
+    assert "judge not run" in node_line(run.stdout, "us4")
     assert "judge input" not in node_line(run.stdout, "us4")
     assert "judge input: whole" in node_line(run.stdout, "us1")
 

@@ -74,15 +74,14 @@ from temporalio.client import WorkflowQueryFailedError, WorkflowQueryRejectedErr
 from temporalio.service import RPCError
 
 from factory.activities.roadmap_activities import _OPEN_EPIC_STATUS
-from factory.activities.verify_activities import DEFAULT_VERIFICATION_DB_PATH
 from factory.cli.errors import EXIT_OK, EXIT_TRANSPORT, OperatorError
+from factory.cli.verification_store import (
+    store_missing,
+    store_reading,
+    verification_store_path,
+)
 from factory.registry import resolve_state_home
 from factory.supervision.engine_identity import cli_version, engine_skew, read_identity
-from factory.env import (
-    ERGANE_VERIFICATION_DB_PATH_ENV,
-    FACTORY_VERIFICATION_DB_PATH_ENV,
-    resolve_env_path,
-)
 from factory.roadmap.discovery import (
     RoadmapOwner,
     RoadmapScheduleState,
@@ -232,12 +231,17 @@ class AttemptPace:
 
 @dataclass(frozen=True)
 class EpicPace:
-    """One epic's measured attempts and how many of its stories are still open."""
+    """One epic's measured attempts and how many of its stories are still open.
+
+    `attempts_read` is what tells an epic that has finished no attempt from a
+    store nobody could read: both leave `attempts` empty.
+    """
 
     epic_id: str
     attempts: list[AttemptPace]
     stories_total: int
     stories_remaining: int
+    attempts_read: bool = True
 
 
 @dataclass(frozen=True)
@@ -344,13 +348,19 @@ async def collect_floor(specs_root: Path) -> FloorStatus:
                 "have provided is missing from this report"
             )
 
+    pace = _pace(epics)
+    if any(not epic.attempts_read for epic in pace):
+        store = verification_store_path()
+        cause = f"cannot open {store}" if store.exists() else store_missing(store)
+        notes.append(f"{cause}; no attempt could be read for the pace section")
+
     return FloorStatus(
         specs_root=str(specs_root),
         roadmap=disposition,
         epics=epics,
         queue=queue,
         drafts=drafts,
-        pace=_pace(epics),
+        pace=pace,
         readiness_basis=basis,
         notes=notes,
         degraded=degraded,
@@ -744,7 +754,7 @@ def _pace(epics: Sequence[EpicView]) -> list[EpicPace]:
     measurable = [epic for epic in epics if epic.refusal is None]
     if not measurable:
         return []
-    conn = open_store_readonly(_verification_store_path())
+    conn = open_store_readonly(verification_store_path())
     try:
         return [_epic_pace(conn, epic) for epic in measurable]
     finally:
@@ -771,6 +781,7 @@ def _epic_pace(conn: sqlite3.Connection | None, epic: EpicView) -> EpicPace:
             for node in epic.nodes.values()
             if str(node.get("state")) not in _TERMINAL_NODE_STATES
         ),
+        attempts_read=conn is not None,
     )
 
 
@@ -796,14 +807,6 @@ def open_store_readonly(path: str | Path) -> sqlite3.Connection | None:
         return connect_readonly(location)
     except sqlite3.Error:
         return None
-
-
-def _verification_store_path() -> Path:
-    return resolve_env_path(
-        ERGANE_VERIFICATION_DB_PATH_ENV,
-        FACTORY_VERIFICATION_DB_PATH_ENV,
-        DEFAULT_VERIFICATION_DB_PATH,
-    )
 
 
 def _seconds_between(started_at: str, finished_at: str) -> int | None:
@@ -957,8 +960,13 @@ def _pace_lines(floor: FloorStatus) -> list[str]:
     lines: list[str] = []
     for epic in floor.pace:
         lines.append(epic.epic_id)
-        if not epic.attempts:
-            lines.append("  no attempt recorded for this epic yet")
+        if not epic.attempts_read:
+            lines.append("  attempts not read (see note)")
+        elif not epic.attempts:
+            lines.append(
+                "  no attempt recorded for this epic yet "
+                f"({store_reading(verification_store_path())})"
+            )
         for attempt in epic.attempts:
             lines.append(
                 f"  {attempt.node_id}  attempt {attempt.attempt}  "
