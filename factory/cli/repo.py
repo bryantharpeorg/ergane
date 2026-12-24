@@ -79,9 +79,24 @@ RUNTIME_ROOT_TEST_ISOLATION_FINDING = "hardening/test-suite-empties-a-live-runti
 
 
 async def _open_client() -> Client:
-    """Connect to the operator's Temporal for the capacity read."""
+    """Connect to the operator's Temporal, or refuse and say why.
+
+    Refuses under pytest, as `factory/roadmap/schedule.py`'s default client
+    does: a test that forgot the seam below would otherwise take its verdict
+    from whichever epics the operator's factory had open at that moment.
+    """
     target = resolve_temporal_target()
     address, namespace = target.address, target.namespace
+
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        raise OperatorError(
+            f"refusing to reach the control plane at {address} (namespace "
+            f"'{namespace}') while PYTEST_CURRENT_TEST is set: the open epics are "
+            "the operator's, so a test must bind "
+            "factory.cli.repo._temporal_client_factory instead",
+            EXIT_TRANSPORT,
+        )
+
     try:
         return await Client.connect(address, namespace=namespace)
     # `ValueError` is an address the client cannot parse. Not `Exception`: a

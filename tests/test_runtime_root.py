@@ -129,13 +129,15 @@ def test_running_epic_ids_default_factory_raises_transport_not_nameerror(
 
     With TEMPORAL_ADDRESS aimed at a closed port, the default seam must raise
     OperatorError naming the address and carrying EXIT_TRANSPORT, not NameError.
-    This test intentionally does not rebind _temporal_client_factory.
+    This test intentionally does not rebind _temporal_client_factory, and clears
+    the marker that would refuse the connection: the address is a closed port.
     """
     import factory.cli.repo as repo_module
     from factory.cli.errors import EXIT_TRANSPORT, OperatorError
     from factory.notify.service import TEMPORAL_ADDRESS_ENV
 
     monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
     monkeypatch.delenv(TEMPORAL_ADDRESS_ENV, raising=False)
     monkeypatch.setenv(TEMPORAL_ADDRESS_ENV, "127.0.0.1:1")
 
@@ -145,6 +147,38 @@ def test_running_epic_ids_default_factory_raises_transport_not_nameerror(
     error = excinfo.value
     assert error.code == EXIT_TRANSPORT
     assert "127.0.0.1:1" in str(error)
+
+
+def test_running_epic_ids_refuses_to_leave_a_test_that_bound_no_seam(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A test that forgets the seam is told which one, and nothing is dialled.
+
+    Without the refusal the read answered from whatever Temporal the host was
+    running, so a verdict could depend on which epics were open at the time.
+    """
+    import factory.cli.repo as repo_module
+    from factory.cli.errors import EXIT_TRANSPORT, OperatorError
+    from factory.notify.service import TEMPORAL_ADDRESS_ENV
+
+    dialled: list[str] = []
+
+    async def connect(address: str, **_kwargs: object) -> None:
+        dialled.append(address)
+        raise RuntimeError("a connection was attempted")
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(TEMPORAL_ADDRESS_ENV, "127.0.0.1:1")
+    monkeypatch.setattr(repo_module.Client, "connect", connect)
+
+    with pytest.raises(OperatorError) as excinfo:
+        asyncio.run(repo_module._running_epic_ids())
+
+    assert dialled == []
+    assert excinfo.value.code == EXIT_TRANSPORT
+    assert "factory.cli.repo._temporal_client_factory" in str(excinfo.value)
+    assert "127.0.0.1:1" in str(excinfo.value)
 
 
 def test_running_epic_ids_names_an_address_the_client_cannot_parse(
@@ -160,6 +194,7 @@ def test_running_epic_ids_names_an_address_the_client_cannot_parse(
     from factory.notify.service import TEMPORAL_ADDRESS_ENV
 
     monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
     monkeypatch.setenv(TEMPORAL_ADDRESS_ENV, "127.0.0.1:not-a-port")
 
     with pytest.raises(OperatorError) as excinfo:
