@@ -358,7 +358,9 @@ def test_prs_count_all_open_rows_and_mark_the_listing_limit(brief, count):
     body = brief["live_sources"]["pull_requests"]()
     number = "200+" if count == 200 else str(count)
     assert body.splitlines()[0] == (
-        f"{number} open; all: gh pr list --state open --limit 1000. "
+        f"{number} open; all: gh pr list --state open --limit 1000 "
+        "--json number,title,isCrossRepository "
+        "--jq '.[]|select(.isCrossRepository==false)|[.number,.title]|@tsv'. "
         "Touched in the last 30 days, newest first:"
     )
     assert len(body.splitlines()[1:]) == min(count, 10)

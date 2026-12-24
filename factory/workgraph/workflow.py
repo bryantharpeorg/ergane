@@ -5850,12 +5850,20 @@ class EpicWorkflow:
                         branch=record.branch,
                         title=title,
                         body_file=body_file,
+                        # Clearing a stale ref, which is what a grant answers,
+                        # closes the pull request on it. That is not a withdrawal.
+                        earlier_pr=(
+                            None if grants or record.landing is None
+                            else record.landing.pr_number
+                        ),
                     ),
                     **_GIT,
                 )
                 record.forge_unavailable_since = None
                 record.forge_unavailable_reason = None
-                return opened
+                if opened.ended is None:
+                    return opened
+                break
             except ActivityError as exc:
                 if not _is_ref_conflict(exc):
                     cause = exc.cause
@@ -5893,6 +5901,31 @@ class EpicWorkflow:
                 if not granted:
                     return None
                 grants += 1
+        await self._end_unoffered_landing(graph, node, record, opened.ended)
+        return None
+
+    async def _end_unoffered_landing(
+        self, graph: WorkGraph, node: WorkNode, record: NodeRecord, ended: PrSnapshot
+    ) -> None:
+        """End a re-offer whose pull request was closed or merged during recovery.
+
+        No ride was watching, so the open read it. A merge is this landing's. A
+        close is an operator kill, as it is for a ride. No marker: a history from
+        before the open could report this never holds an `ended`.
+        """
+        if ended.merged_at is not None:
+            await self._settle_unridden_merge(graph, record, ended)
+            return
+        record.terminal_reason = (
+            f"PR #{record.landing.pr_number} was closed without merging after its "
+            "rejection, so this story was not offered again"
+        )
+        await self._end_landing(
+            graph, node, record, EscalationChoice.KILL.value,
+            unanswered=ObservedOutcome(
+                at=_now(), outcome=QueueOutcome.DEQUEUED_BY_HUMAN, base_sha=ended.base_sha
+            ),
+        )
 
     async def _escalate_ref_conflict(
         self,
@@ -8110,8 +8143,8 @@ class EpicWorkflow:
 
         record.landing = replace(
             record.landing,
-            # The one just armed, which is a new one if the old was closed or was
-            # offered to a branch this repository no longer lands on.
+            # The one just armed, which is a new one if the old was offered to a
+            # branch this repository no longer lands on, or its ref was cleared.
             pr_number=opened.number,
             pr_url=opened.url,
             enqueued_at=_now(),

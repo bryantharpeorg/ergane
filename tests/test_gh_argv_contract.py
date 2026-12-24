@@ -47,7 +47,6 @@ a test, because pinning one re-creates the defect this story removes.
 from __future__ import annotations
 
 import atexit
-import contextlib
 import functools
 import inspect
 import os
@@ -64,7 +63,6 @@ from factory.mergequeue.gh import (
     _VERSION_SENSITIVE_VIEW_FIELDS,
     _VIEW_FIELDS,
     GhClient,
-    GhError,
 )
 
 TARGET_CLONE = "/srv/target"
@@ -119,8 +117,6 @@ def _extract_argvs(method_name: str) -> list[list[str]]:
             )
         if argv[0] == "api" and "/rules/branches/" in argv[-1]:
             return _FakeCompleted(stdout="[]", stderr="", returncode=0)
-        if "--match-head-commit" in argv:
-            return _FakeCompleted(stdout="", stderr="refused (scripted)", returncode=1)
         if argv[:2] == ["pr", "create"]:
             return _FakeCompleted(
                 stdout="https://github.com/owner/repo/pull/1\n",
@@ -145,9 +141,7 @@ def _extract_argvs(method_name: str) -> list[list[str]]:
             method(base="main", head="feature", title="title", body_file=body_file)
         elif method_name == "enqueue_pr":
             method(7, merge_method="squash")
-            # A refused request for a named commit asks what the PR holds.
-            with contextlib.suppress(GhError):
-                method(7, merge_method="squash", head_sha="0123456789abcdef0123456789abcdef01234567")
+            method(7, merge_method="squash", head_sha="0123456789abcdef0123456789abcdef01234567")
         elif method_name == "poll_pr":
             method(7)
         elif method_name == "disable_auto_merge":

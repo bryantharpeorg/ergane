@@ -164,6 +164,9 @@ class OpenLandingPrInput:
     window. A value that arrives is **ignored and logged, never refused** (plan
     R7) — refusing it would kill exactly the ordinary pre-upgrade payload this
     spec exists to stop losing.
+
+    `earlier_pr` is the PR a re-offered landing rode before. `None` is a first
+    landing, or a re-offer whose PR the operator was asked to close.
     """
 
     epic_id: str
@@ -173,6 +176,7 @@ class OpenLandingPrInput:
     title: str
     body_file: str
     base: str = ""
+    earlier_pr: int | None = None
 
 
 @dataclass(frozen=True)
@@ -191,6 +195,9 @@ class OpenLandingPrResult:
     Both travel in the result rather than only in a log line because a fallback
     that nobody can see is a silent reinstatement of the defect (FR-007). Empty
     defaults keep pre-107 histories replayable.
+
+    `ended`, when set, is what `earlier_pr` was found to be: closed or merged. No
+    PR was opened, `number` is that one, and there is nothing to enqueue.
     """
 
     number: int
@@ -198,6 +205,7 @@ class OpenLandingPrResult:
     pushed_sha: str | None = None
     base: str = ""
     base_source: str = ""
+    ended: PrSnapshot | None = None
 
 
 @dataclass(frozen=True)
@@ -493,6 +501,12 @@ async def open_landing_pr(request: OpenLandingPrInput) -> OpenLandingPrResult:
     unrecorded success does not open a second PR for one head. A stranger's PR from
     a fork's branch of the same name is not it.
 
+    A re-offer that finds nothing to reuse asks what became of the PR it rode
+    before. One that somebody closed, or that merged, is the answer, and a second
+    is not opened behind it. One that is still open was offered to a branch this
+    repository no longer lands on. Its merge request is taken back first, or the
+    push above could land there as well.
+
     The base is resolved *here*, from the dispatched target repository's own
     declaration, and never taken from the request (107 FR-006). Open time rather
     than prepare time is the whole point: a node prepared before this fix carries
@@ -546,24 +560,31 @@ async def open_landing_pr(request: OpenLandingPrInput) -> OpenLandingPrResult:
             ) from exc
         raise ApplicationError(str(exc), type=PUSH_FAILED) from exc
 
-    def _find_or_open() -> Proposal:
+    def _find_or_open() -> tuple[Proposal, PrSnapshot | None]:
         forge = _forge(repo_path=request.target_repo)
-        return forge.find_proposal(
-            request.branch, base=resolved.branch
-        ) or forge.open_proposal(
+        found = forge.find_proposal(request.branch, base=resolved.branch)
+        earlier = request.earlier_pr
+        if earlier is not None and (found is None or found.number != earlier):
+            if found is None:
+                became = forge.observe_proposal(earlier)
+                if became.merged_at is not None or became.state == "CLOSED":
+                    return Proposal(earlier, ""), became
+            forge.withdraw_landing(earlier)
+        return found or forge.open_proposal(
             base=resolved.branch,
             head=request.branch,
             title=request.title,
             body_file=request.body_file,
-        )
+        ), None
 
-    proposal = await asyncio.to_thread(_find_or_open)
+    proposal, ended = await asyncio.to_thread(_find_or_open)
     return OpenLandingPrResult(
         number=proposal.number,
         url=proposal.url,
         pushed_sha=pushed_sha,
         base=resolved.branch,
         base_source=resolved.source,
+        ended=ended,
     )
 
 

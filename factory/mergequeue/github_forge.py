@@ -26,6 +26,7 @@ visibility (FR-007) — as does `landing_title_remedy`.
 from __future__ import annotations
 
 import time
+from contextlib import suppress
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -44,10 +45,10 @@ from factory.mergequeue.forge import (
     register_forge,
 )
 from factory.mergequeue.gh import (
-    GH_HEAD_DIFFERS,
     GH_NOT_FOUND,
     GhClient,
     GhError,
+    HeldPr,
     PrCheckEntry,
     _FAILED_LOG_TOTAL_LIMIT,
     _parse_job_id,
@@ -86,10 +87,16 @@ EVIDENCE_WAITS_S = (5, 15, 25)
 #: may run for a minute, and the activity that asks is allowed two.
 EVIDENCE_LAST_READ_S = 55
 
-#: How long to wait before asking again for a landing GitHub refused because the
-#: pull request holds another commit. A re-offer pushes to a pull request that is
-#: already open, and GitHub moves its head a moment after it accepts the push.
+#: How long to wait before asking again for a landing that was refused for a named
+#: commit. A re-offer pushes to a pull request that is already open, and GitHub
+#: moves its head a moment after it accepts the push. Every such refusal is asked
+#: again, because reading the head afterwards cannot rule that cause out: it may
+#: have moved in between.
 HEAD_SYNC_WAITS_S = (2, 5)
+
+#: No `gh` command of one landing request starts later than this into it, for the
+#: reason `EVIDENCE_LAST_READ_S` gives: that activity is allowed two minutes too.
+REQUEST_LAST_CALL_S = 55
 
 #: The states that mean a check passed, so its run holds no failure to quote.
 _PASSED_STATES = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
@@ -338,19 +345,40 @@ class GithubForge:
         <branch> is set by the merge queue"), so the operator's declared intent
         is something their configuration must agree with, not a flag sent.
         `head_revision` is one: `--match-head-commit`, asked again while GitHub may
-        still be catching up with the push."""
-        waits = iter(HEAD_SYNC_WAITS_S)
-        while True:
+        still be catching up with the push. An outage is not asked again here: the
+        request may have arrived, and the next poll reads the pull request first."""
+        last_call = self._clock() + REQUEST_LAST_CALL_S
+        for wait in (*HEAD_SYNC_WAITS_S, None):
             try:
                 self.client.enqueue_pr(
                     proposal, merge_method=declared_method, head_sha=head_revision
                 )
                 return
             except GhError as error:
-                wait = next(waits, None) if error.kind == GH_HEAD_DIFFERS else None
-                if wait is None:
-                    raise _refused(error) from error
+                refused = error
+            if head_revision is None or refused.unanswered:
+                raise _refused(refused) from refused
+            if wait is None or self._clock() + wait > last_call:
+                break
             self._sleep(wait)
+        held: HeldPr | None = None
+        if self._clock() <= last_call:
+            with suppress(GhError):
+                held = self.client.held_pr(proposal)
+        if held is not None and (held.armed or held.queued):
+            # GitHub means to merge it already. Only somebody who can push here can
+            # ask for that, so where it holds another commit a person chose to land
+            # that one, and a refusal on every poll would page them about it.
+            return
+        if held is None or held.head_sha in ("", head_revision):
+            raise _refused(refused) from refused
+        said = (
+            f"PR #{proposal} holds commit {held.head_sha}, not {head_revision}, the "
+            "commit the factory pushed, so the factory did not ask for its merge. If "
+            "the other commit is meant to land, ask for the merge by hand, then answer "
+            f"RETRY if a page is open. gh said: {refused.stderr_tail}"
+        )
+        raise ForgeError(refused.kind, said, said) from refused
 
     def observe_proposal(self, proposal: int) -> PrSnapshot:
         """One `gh pr view`. `from_gh_json` is GitHub's own payload reader and the

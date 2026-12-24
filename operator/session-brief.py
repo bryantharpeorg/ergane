@@ -98,7 +98,9 @@ INTRO = ("Built just now from live sources by operator/session-brief.py. "
          "If the bounds below are unavailable, treat every action as an ask.\n")
 ALL_WORKFLOWS = ('eval "$(scripts/ergane-env.sh)" && ~/.temporalio/bin/temporal workflow list '
                  '--namespace factory --query "ExecutionStatus=\'Running\'"')
-ALL_PRS = "gh pr list --state open --limit 1000"
+# Leaves out pull requests from forks: an agent runs this, and a stranger writes their titles.
+ALL_PRS = ("gh pr list --state open --limit 1000 --json number,title,isCrossRepository "
+           "--jq '.[]|select(.isCrossRepository==false)|[.number,.title]|@tsv'")
 ALL_FINDINGS = 'eval "$(scripts/ergane-env.sh)" && uv run ergane findings list'
 ALL_SPECS = 'eval "$(scripts/ergane-env.sh)" && uv run ergane spec list specs'
 SHORT_CHARS = 80
@@ -498,7 +500,7 @@ def pull_requests() -> str:
         lines.append("- older and untouched: " + " ".join(f"#{n}" for n in stale))
     if outside:
         more = f" and {len(outside) - 10} more" if len(outside) > 10 else ""
-        lines.append(f"- {len(outside)} from forks, not ours, titles left out: "
+        lines.append(f"- {len(outside)} from forks, not ours, titles left out here and by that command: "
                      + " ".join(f"#{n}" for n in outside[:10]) + more)
     return "\n".join(lines)
 

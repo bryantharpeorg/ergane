@@ -11,7 +11,7 @@ happened (D-011: polling-only reconciliation).
 The `gh` CLI is the one subprocess boundary: it runs against the target clone
 with a gate's scrubbed environment (constitution V) plus the forge's own token,
 when the worker holds one, and its failures come back as data — `GH_AUTH`, `GH_NOT_FOUND`, `GH_REFUSED`,
-`GH_UNAVAILABLE`, `GH_HEAD_DIFFERS` — never as crashes an interpreter has to read prose from.
+`GH_UNAVAILABLE` — never as crashes an interpreter has to read prose from.
 
 Determinism core (constitution IV): classification is a pure function of a
 polled `PrSnapshot`, the `Landing` record, the `LandingConfig`, and the clock.

@@ -63,7 +63,7 @@ none pending
 0 in the last 14 days, newest first; all: ls -lt @TMP@/ops/plate-solver
 
 ## Open PRs
-0 open; all: gh pr list --state open --limit 1000. Touched in the last 30 days, newest first:
+0 open; all: gh pr list --state open --limit 1000 --json number,title,isCrossRepository --jq '.[]|select(.isCrossRepository==false)|[.number,.title]|@tsv'. Touched in the last 30 days, newest first:
 
 ## Findings
 1 open: 1 warning; all: eval "$(scripts/ergane-env.sh)" && uv run ergane findings list

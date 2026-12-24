@@ -755,14 +755,19 @@ enqueue, then poll-until-terminal:
    never duplicated (the queue holds one PR per head). GitHub finds a PR by its branch's name
    alone, and on a repository anyone can fork that includes a stranger's PR from a branch of
    the same name, so one whose head is in another repository, or that is offered to another
-   base, is passed over. Never `--draft` — a draft does not enter the queue. The body is
-   passed via `--body-file` so its quoting needs no shell care.
+   base, is passed over. A re-offer that finds none asks what became of the PR it rode before.
+   If somebody closed it, the node ends KILLED and no second PR is opened; if it merged, the
+   node ends MERGED. If it is still open, the repository now lands on another branch: its merge
+   request is withdrawn and a new PR is opened. Never `--draft` — a draft does not enter the
+   queue. The body is passed via `--body-file` so its quoting needs no shell care.
 5. **`enqueue_landing`** — the factory's **only** merge invocation: `gh pr merge <n> --auto
    --match-head-commit <sha>`, where the commit is the one step 2 pushed. A refused enqueue
    (queue disabled mid-flight, the spec edge case) is returned as rejection data, never raised.
    The request is made again on each poll, and a page asks the operator once the outage window
    has passed. A PR that holds any other commit is refused the same way, and the reason names
-   both commits.
+   both commits. GitHub can take a moment to register a push, so a refused request is made
+   again after two and then five seconds. A PR that GitHub already means to merge counts as
+   asked for, whatever it holds: only somebody with write access can have asked.
 6. **`poll_landing`** — one `gh pr view --json …`, plus a GraphQL read when the arm is gone or
    a check has failed (below), → `PrSnapshot`, fed to the classifier. The
    poll loop runs as a workflow background task (`asyncio.ensure_future`), so two sibling
@@ -793,7 +798,8 @@ more expensive kind of idle. One cycle:
    so a missing one is asked for again for up to 45 seconds, and the prompt says so if it
    never comes.
 3. **Re-enqueue on PASS** — salvage, re-render the body, re-push, and re-enqueue the *same*
-   PR (`open_landing_pr` reuses it), starting a fresh poll; `recovery_cycles += 1`.
+   PR (`open_landing_pr` reuses it, with the exceptions above), starting a fresh poll;
+   `recovery_cycles += 1`.
 4. **Exhaustion** — a cycle that fails again, `recovery_cycles >= max_recovery_cycles`, a
    refused sync, or a refused re-enqueue → a landing escalation (§9) with the queue history
    rendered (FR-007). The offer is `[KILL | PAUSE_EPIC | KILL_EPIC]`, with `RETRY` in front
@@ -892,10 +898,11 @@ appear (public repo — §10): the renderer takes the secrets as inputs to prove
 `squash`, the operator's stated intent and never sent: a branch with a merge queue owns its
 method, and `gh` refuses the flag), `poll_interval_s` (default 60), `stall_after_s` (default
 7200 — SC-002's bound), `forge_unavailable_after_s` (default 1800), `max_recovery_cycles`
-(default 1, FR-006 — exercised by US2) and `max_free_rebases` (default 3). Each comes from the default, then the
-target manifest's `landing:` block, then a flag typed on `build start` or `roadmap start`. The
-manifest is read at every dispatch, so a scheduled roadmap's epics get its dials too; an epic
-keeps the ones it was dispatched with, and `ergane build status` marks each `set` or `default`.
+(default 1, FR-006 — exercised by US2) and `max_free_rebases` (default 3). Each comes from
+the default, then the target manifest's `landing:` block, then a flag typed on `build start`
+or `roadmap start`. The manifest is read at every dispatch, so a scheduled roadmap's epics
+get its dials too; an epic keeps the ones it was dispatched with, and `ergane build status`
+marks each `set` or `default`.
 
 **Structural guards** — the merge surface never removes a branch (FR-008: the branch is the
 queue's to land, and the `--delete-branch` string must never appear in its command surface),
@@ -920,9 +927,10 @@ still merge it: someone merges it by hand, or the red check was not a required o
 request is read again before a recovery starts, after a recovery's attempt, before an answer
 ends the landing, and every minute (or every `poll_interval_s`, if longer) while a landing page
 is open. Only a merge counts; a closed or red pull request, or a read that fails, leaves things
-as they were. A merge closes the page and ends the node `MERGED`, whatever was pressed, and
-`KILL_EPIC` or `PAUSE_EPIC` still applies to the epic. Recovery work newer than the merged tree
-is committed to the node's branch first, and the housekeeping report names it.
+as they were, and a closed one ends the story when it is next offered. A merge closes the page
+and ends the node `MERGED`, whatever was pressed, and `KILL_EPIC` or `PAUSE_EPIC` still applies
+to the epic. Recovery work newer than the merged tree is committed to the node's branch first,
+and the housekeeping report names it.
 
 The interpreter's landing phase and the poll/classify loop are exercised end-to-end under
 time skipping (US1's interpreter tests); the four activities are proven against a `FakeGh`

@@ -257,7 +257,9 @@ class Forge(Protocol):
         its method ignores it.
 
         `head_revision` is the commit the factory pushed. A proposal that holds any
-        other is refused, and the error names both."""
+        other is refused, and the error names both, unless the forge already has a
+        standing request to land it: only a person with write access can have made
+        that one, and it is theirs."""
         ...
 
     def observe_proposal(self, proposal: int) -> PrSnapshot:
