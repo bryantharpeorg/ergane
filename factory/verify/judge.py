@@ -957,6 +957,22 @@ async def run_judge(
     return _reask_on_contradiction(verdict, gate_results or (), judge_attempt=judge_attempt, max_judge_retries=max_judge_retries)
 
 
+def scoring_evaluation_id(
+    invocation_id: str, scoring_job_id: str, status: str, judge_attempt: int
+) -> str:
+    """The journal identity of one evaluation: one row per ask, per dispatch.
+
+    The journal upserts on this, so it has to differ wherever the evidence does.
+    A scoring job is named for its node and attempt alone (`us1:1:score`), and
+    every epic has a us1: named after the job, one epic's evaluation replaced
+    another's. The invocation carries the run id as well as the node, attempt
+    and rescore or fallback suffix, so a second dispatch gets its own row while
+    a redelivered activity still lands on the row it already wrote. A caller
+    that names no invocation keeps the job's name.
+    """
+    return f"{invocation_id or scoring_job_id}:{status}:{judge_attempt}"
+
+
 def _evaluation(
     criteria: CriteriaSet, *, model_alias: str, judge_attempt: int, verdict: JudgeVerdict | None,
     completion: Completion, scoring_job_id: str, invocation_id: str, tested_revision: str,
@@ -966,7 +982,8 @@ def _evaluation(
     reasoning_effort: str | None = None,
 ) -> JudgeEvaluationRecord:
     return JudgeEvaluationRecord(
-        evaluation_id=f"{scoring_job_id}:{status}:{judge_attempt}", scoring_job_id=scoring_job_id,
+        evaluation_id=scoring_evaluation_id(invocation_id, scoring_job_id, status, judge_attempt),
+        scoring_job_id=scoring_job_id,
         scoring_call_ordinal=judge_attempt, invocation_id=invocation_id, key_alias=key_alias,
         criteria_fingerprint=criteria.source_sha256, tested_revision=tested_revision,
         status=status, model_alias=model_alias,
@@ -979,6 +996,8 @@ def _evaluation(
         truncated_input=verdict.truncated_input if verdict is not None else truncated_input,
         gates_shown=verdict.gates_shown if verdict is not None else gates_shown,
     )
+
+
 def _reask_on_contradiction(
     verdict: JudgeVerdict,
     gate_results: Sequence[GateResult],

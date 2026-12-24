@@ -1166,7 +1166,12 @@ def _unavailable_scoring_evaluation(
     reason: str,
 ) -> Any:
     return JudgeEvaluationRecord(
-        evaluation_id=f"{request.scoring_job_id}:readiness_unavailable:{request.judge_attempt}",
+        evaluation_id=judge.scoring_evaluation_id(
+            request.invocation_id,
+            request.scoring_job_id,
+            "readiness_unavailable",
+            request.judge_attempt,
+        ),
         scoring_job_id=request.scoring_job_id,
         scoring_call_ordinal=request.judge_attempt,
         invocation_id=request.invocation_id,

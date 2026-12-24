@@ -1,5 +1,6 @@
 """US2-S1/S2: every evaluation and one job total survives."""
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable
 import pytest
@@ -129,3 +130,75 @@ async def test_activity_persists_an_unavailable_failure(tmp_path: Path, monkeypa
     assert [item.status for item in record.deliveries] == ["transport_error"] * 3
     assert all(item.error for item in record.deliveries)
     assert record.feedback and proxy.virtual_key not in record.feedback
+
+
+# --- one row per dispatch, not one per job name ------------------------------
+#
+# A scoring job is named for its node and attempt (`us1:1:score`), and every
+# epic has a us1. The row's identity therefore has to come from the invocation,
+# which carries the run id, or the next epic's scoring replaces this one's.
+
+#: Two epics' invocations of the job both of them call `us1:1:score`.
+FIRST_DISPATCH = "run-a:us1:judge:score:1"
+SECOND_DISPATCH = "run-b:us1:judge:score:1"
+
+
+async def test_two_dispatches_of_one_job_name_keep_two_evaluations(
+    tmp_path: Path, monkeypatch
+) -> None:
+    journal = tmp_path / "attestation.db"
+    monkeypatch.setenv("ERGANE_ATTESTATION_DB", str(journal))
+    proxy = FakeJudgeProxy()
+    for invocation in (FIRST_DISPATCH, SECOND_DISPATCH):
+        proxy.reply(verdict_json(scenarios=(("US2-S1", True), ("US2-S2", True))))
+        await judge_activity(
+            monkeypatch, proxy, replace(judge_run(proxy), invocation_id=invocation)
+        )
+
+    records = read_scoring_evaluations(journal)
+
+    assert {record.scoring_job_id for record in records} == {JOB}
+    assert {(record.status, record.scoring_call_ordinal) for record in records} == {("valid", 1)}
+    assert sorted(record.invocation_id for record in records) == [FIRST_DISPATCH, SECOND_DISPATCH]
+    assert len({record.evaluation_id for record in records}) == 2
+
+
+async def test_a_redelivered_scoring_still_writes_one_row(tmp_path: Path, monkeypatch) -> None:
+    journal = tmp_path / "attestation.db"
+    monkeypatch.setenv("ERGANE_ATTESTATION_DB", str(journal))
+    proxy = FakeJudgeProxy()
+    for _delivery in range(2):
+        proxy.reply(verdict_json(scenarios=(("US2-S1", True), ("US2-S2", True))))
+        await judge_activity(monkeypatch, proxy, judge_run(proxy))
+
+    assert [record.invocation_id for record in read_scoring_evaluations(journal)] == [INV]
+
+
+def test_a_refused_scorer_keeps_one_row_per_dispatch(tmp_path: Path, monkeypatch) -> None:
+    journal = tmp_path / "attestation.db"
+    monkeypatch.setenv("ERGANE_ATTESTATION_DB", str(journal))
+    run = judge_run(FakeJudgeProxy())
+    for invocation in (FIRST_DISPATCH, SECOND_DISPATCH, SECOND_DISPATCH):
+        verify_activities._record_unavailable_scoring_evaluation(
+            replace(run, invocation_id=invocation), "scorer readiness mismatch"
+        )
+
+    records = read_scoring_evaluations(journal)
+
+    assert sorted(record.invocation_id for record in records) == [FIRST_DISPATCH, SECOND_DISPATCH]
+    assert {record.status for record in records} == {"readiness_unavailable"}
+
+
+async def test_an_evaluation_with_no_invocation_is_named_for_its_job() -> None:
+    """The library's own callers may name no invocation; the job name still serves."""
+    proxy = FakeJudgeProxy()
+    proxy.reply(verdict_json(scenarios=(("US2-S1", True), ("US2-S2", True))))
+    records: list[Any] = []
+
+    await run_judge(
+        CRITERIA, "diff", scoring_job_id=JOB, proxy_url=proxy.base_url,
+        virtual_key=proxy.virtual_key, model_alias=MODEL, transport=proxy.transport,
+        evaluation_sink=records.append,
+    )
+
+    assert [record.evaluation_id for record in records] == [f"{JOB}:valid:1"]
