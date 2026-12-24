@@ -242,15 +242,19 @@ def test_a_passing_gate_names_the_tests_that_did_not_run(tmp_path):
         '@pytest.mark.skipif(True, reason="never here")\n'
         'def test_guarded(): raise AssertionError\n'
         '@pytest.mark.xfail(reason="known")\n'
-        'def test_expected_failure(): raise AssertionError\n')
+        'def test_expected_failure(): raise AssertionError\n'
+        '@pytest.mark.xfail\n'
+        'def test_bare_expected_failure(): raise AssertionError\n'
+        'def test_imperative_expected_failure(): pytest.xfail()\n')
     process = subprocess.run([sys.executable, '-m', 'scripts.ci_evidence.parallel_gate',
         '--repo', str(root), '--timeout', '30', '--scaled'], capture_output=True, text=True)
     assert process.returncode == 0, process.stdout + process.stderr
     lines = process.stdout.splitlines()
     assert [line for line in lines if line.startswith('SKIPPED ')] == ['SKIPPED tests/test_0.py::test_guarded']
     assert '1 skipped: these tests did not run' in lines
-    # An expected failure ran, and the machine-read verdict stays the last line.
-    assert 'test_expected_failure' not in process.stdout
+    # An expected failure ran, with or without a reason, and the machine-read
+    # verdict stays the last line.
+    assert 'expected_failure' not in process.stdout
     assert json.loads(lines[-1]) == {'status': 'PASS', 'errors': []}
 
 
