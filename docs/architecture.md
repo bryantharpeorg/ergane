@@ -736,6 +736,15 @@ it. An armed request is disarmed; a queued one is taken out with GitHub's
 leaves it queued. A withdrawal that fails does not stop the ending: the node's housekeeping
 report says the pull request may still merge.
 
+**A merge nobody was watching.** A ride stops when its pull request is rejected, but GitHub can
+still merge it: someone merges it by hand, or the red check was not a required one. So the pull
+request is read again before a recovery starts, after a recovery's attempt, before an answer
+ends the landing, and every minute (or every `poll_interval_s`, if longer) while a landing page
+is open. Only a merge counts; a closed or red pull request, or a read that fails, leaves things
+as they were. A merge closes the page and ends the node `MERGED`, whatever was pressed, and
+`KILL_EPIC` or `PAUSE_EPIC` still applies to the epic. Recovery work newer than the merged tree
+is committed to the node's branch first, and the housekeeping report names it.
+
 The interpreter's landing phase and the poll/classify loop are exercised end-to-end under
 time skipping (US1's interpreter tests); the four activities are proven against a `FakeGh`
 and a scratch repo, and a `@pytest.mark.live_merge` smoke drives one real branch of the D-010

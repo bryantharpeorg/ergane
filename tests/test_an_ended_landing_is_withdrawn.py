@@ -96,8 +96,10 @@ class WithdrawingWorld(PollingWorld):
 
 
 def after_the_page(world: PollingWorld, node: str = "us1") -> list[str]:
+    """What acting on an answer did, past the read that found nothing had merged."""
     calls = world.sequence(node)
-    return calls[calls.index("send_escalation") + 1:]
+    assert calls[calls.index("send_escalation") + 1] == "poll_landing"
+    return calls[calls.index("send_escalation") + 2:]
 
 
 def withdrawn(world: PollingWorld) -> list[int]:

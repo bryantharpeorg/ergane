@@ -198,7 +198,8 @@ async def test_rejected_enqueue_retries_after_reads_without_spending_recovery(en
 async def test_merged_read_ends_an_unconfirmed_enqueue_without_another_request(env, requeue):
     world = world_for(env, seam="enqueue", requeue=requeue, forever=True)
     world.answers["poll"]["us1"] = (
-        [replace(checks_failed_snapshot(), base_sha=MOVED)] if requeue else []
+        # Read by the ride, then by the recovery before it rebases.
+        [replace(checks_failed_snapshot(), base_sha=MOVED)] * 2 if requeue else []
     ) + [merged_snapshot()]
     status = await run(env, world)
     assert status.nodes["us1"].state == NodeState.MERGED

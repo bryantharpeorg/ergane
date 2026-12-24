@@ -224,8 +224,10 @@ async def test_old_activity_payloads_keep_actual_workflow_commands_and_replay(en
     else:
         snap = checks_failed_snapshot() if legacy == "failure" else conflict_snapshot()
     assert snap.required_check_failures == ()
-    script = ScriptedWorld({"us1": [passing(), passing()]}, client=env.client)
-    script.script_landing("us1", snap, merged_snapshot())
+    script = ScriptedWorld({"us1": [passing(), passing()]}, client=env.client, press="KILL")
+    # A stall is read by the ride, then by the answer that ends it.
+    script.script_landing(
+        "us1", *[snap] * (2 if legacy == "cancelled-was-pending" else 1), merged_snapshot())
     script.script_sync("us1", clean=True, base_ref="9" * 40)
     status = await asyncio.wait_for(run_epic(env, script, graph=one_node(), landing_config=CONFIG), 60)
     node = status.nodes["us1"]
