@@ -28,7 +28,11 @@ from pathlib import Path
 from typing import Any, Callable, Protocol
 
 import httpx
-from factory.config import EXAMPLE_ALIAS_PREFIXES, is_example_alias
+from factory.config import (
+    is_example_alias,
+    operator_registry_path,
+    registry_edit_instruction,
+)
 from factory.controlplane.config import ControlPlaneConfig
 from factory.controlplane.resolve import (
     ControlPlaneResolutionError,
@@ -173,10 +177,8 @@ def _load_personas_for_probe() -> dict[str, Any]:
 
 
 def _resolve_registry_path_for_probe() -> Path:
-    """Return the resolved registry path for LLM probe diagnostics."""
-    from factory.config import resolve_default_registry_path
-
-    return resolve_default_registry_path()
+    """The registry the LLM probe's diagnostics tell the operator to change."""
+    return operator_registry_path()
 
 
 def _llm_client_factory(config: ControlPlaneConfig.LLM) -> LiteLLMClient:
@@ -509,7 +511,8 @@ class LLMProbe:
                 results=(),
                 detail=(
                     f"persona registry has not been configured yet: "
-                    f"edit {registry_path} and replace the example/ placeholder aliases"
+                    f"{registry_edit_instruction(registry_path)} and replace the "
+                    f"example/ placeholder aliases"
                 ),
             )
 

@@ -62,18 +62,12 @@ def _scan_command(args: argparse.Namespace) -> int:
 def _requirements_command(_args: argparse.Namespace) -> int:
     """Print what the gateway must serve, derived from the persona registry.
 
-    Read-only: mints no key and issues no completion. A registry that is
-    entirely example aliases is reported as unconfigured, naming the path and
-    the resolution order.
+    Read-only: mints no key and issues no completion. A registry with no alias
+    to serve is reported as unconfigured, naming the file to change and the
+    resolution order — after printing the requirements that do not depend on it,
+    because an operator choosing a gateway asks this before configuring one.
     """
-    from factory.config import (
-        DEFAULT_REGISTRY_REL,
-        DETERMINISTIC_AGENT,
-        ERGANE_PERSONAS_PATH_ENV,
-        FACTORY_PERSONAS_PATH_ENV,
-        load_personas,
-        resolve_default_registry_path,
-    )
+    from factory.config import load_personas
     from factory.controlplane.verify import gather_gateway_aliases
 
     try:
@@ -86,26 +80,15 @@ def _requirements_command(_args: argparse.Namespace) -> int:
 
     alias_to_personas = gather_gateway_aliases(registry)
     if not alias_to_personas:
-        registry_path = resolve_default_registry_path()
-        raise OperatorError(
-            f"persona registry has not been configured yet: "
-            f"edit {registry_path} and declare at least one persona with a gateway model alias; "
-            f"the registry is resolved from "
-            f"{ERGANE_PERSONAS_PATH_ENV}, then {FACTORY_PERSONAS_PATH_ENV}, then "
-            f"$XDG_CONFIG_HOME/{DEFAULT_REGISTRY_REL} (or ~/.config/ergane/{DEFAULT_REGISTRY_REL}), then the packaged default",
-            code=EXIT_USER,
-        ) from None
-
+        _print_persona_needs()
+        _print_key_management_endpoints()
+        raise _unconfigured_registry(
+            "declare at least one persona with a gateway model alias"
+        )
     if all(is_example_alias(alias) for alias in alias_to_personas):
-        registry_path = resolve_default_registry_path()
-        raise OperatorError(
-            f"persona registry has not been configured yet: "
-            f"edit {registry_path} and replace the example/ placeholder aliases; "
-            f"the registry is resolved from "
-            f"{ERGANE_PERSONAS_PATH_ENV}, then {FACTORY_PERSONAS_PATH_ENV}, then "
-            f"$XDG_CONFIG_HOME/{DEFAULT_REGISTRY_REL} (or ~/.config/ergane/{DEFAULT_REGISTRY_REL}), then the packaged default",
-            code=EXIT_USER,
-        ) from None
+        _print_persona_needs()
+        _print_key_management_endpoints()
+        raise _unconfigured_registry("replace the example/ placeholder aliases")
 
     aliases = sorted(alias_to_personas)
     print("The gateway must serve every distinct model and fallback alias:")
@@ -113,11 +96,47 @@ def _requirements_command(_args: argparse.Namespace) -> int:
         personas = ", ".join(sorted(alias_to_personas[alias]))
         print(f"  {alias}  (personas: {personas})")
     print("")
+    _print_key_management_endpoints()
+    return EXIT_OK
+
+
+def _print_key_management_endpoints() -> None:
+    """The gateway API every attempt depends on, whatever the registry says."""
     print("The gateway must answer these key-management endpoints:")
     print("  POST /key/generate")
     print("  GET /key/info")
     print("  GET /spend/logs/v2")
-    return EXIT_OK
+
+
+def _print_persona_needs() -> None:
+    """What each persona's model must support, for a registry that names none yet."""
+    from factory.discovery.proposal import PERSONA_REQUIREMENTS
+
+    print("Each gateway persona needs a model alias that offers:")
+    for name, requirement in PERSONA_REQUIREMENTS.items():
+        print(f"  {name}: {requirement.description}")
+    print("")
+
+
+def _unconfigured_registry(change: str) -> OperatorError:
+    """The refusal for a registry that names no alias, and the file to change."""
+    from factory.config import (
+        DEFAULT_REGISTRY_REL,
+        ERGANE_PERSONAS_PATH_ENV,
+        FACTORY_PERSONAS_PATH_ENV,
+        operator_registry_path,
+        registry_edit_instruction,
+    )
+
+    return OperatorError(
+        f"persona registry has not been configured yet: "
+        f"{registry_edit_instruction(operator_registry_path())} and {change}; "
+        f"the registry is resolved from "
+        f"{ERGANE_PERSONAS_PATH_ENV}, then {FACTORY_PERSONAS_PATH_ENV}, then "
+        f"$XDG_CONFIG_HOME/{DEFAULT_REGISTRY_REL} "
+        f"(or ~/.config/{DEFAULT_REGISTRY_REL}), then the packaged default",
+        code=EXIT_USER,
+    )
 
 
 def add_parser(subparsers: Any) -> None:

@@ -15,8 +15,10 @@ from typing import Any
 import pytest
 
 import factory.cli.main as main_module
+import factory.config as config_module
 import factory.controlplane.verify as verify_module
 from factory.config import DETERMINISTIC_AGENT, Persona, WriteScope
+from factory.discovery.proposal import PERSONA_REQUIREMENTS
 
 
 #: A small fixture registry with distinct models, fallbacks, and one deterministic
@@ -272,6 +274,103 @@ def test_requirements_with_example_registry_prints_configuration_guidance(
     assert "FACTORY_PERSONAS_PATH" in output
     assert "XDG_CONFIG_HOME" in output
     assert str(example_path) in output
+
+
+# ---------------------------------------------------------------------------
+# A fresh install: the refusal names a file the operator may write, and still
+# prints what the gateway needs
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def fresh_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+    """No operator registry, and a packaged example that resolves in its place.
+
+    Returns the operator's registry path (absent) and the packaged one.
+    """
+    packaged = tmp_path / "site-packages" / "factory" / "personas.yaml"
+    packaged.parent.mkdir(parents=True)
+    packaged.write_text(config_module.shipped_registry_text(), encoding="utf-8")
+    monkeypatch.setattr(config_module, "_resolve_default_registry_path", lambda: packaged)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    monkeypatch.delenv("ERGANE_PERSONAS_PATH", raising=False)
+    monkeypatch.delenv("FACTORY_PERSONAS_PATH", raising=False)
+    return tmp_path / "xdg" / "ergane" / "personas.yaml", packaged
+
+
+#: A registry with no persona that runs a model at all.
+_NO_ALIAS = (
+    "verifier:\n"
+    "  agent: none\n"
+    "  model: null\n"
+    "  fallback: null\n"
+    "  skills: []\n"
+    "  write_scope: read\n"
+    "  needs_worktree: true\n"
+)
+
+
+@pytest.mark.parametrize("packaged_text", [None, _NO_ALIAS], ids=["example", "no-alias"])
+def test_requirements_on_a_fresh_install_names_the_operators_file(
+    fresh_host: tuple[Path, Path], packaged_text: str | None
+) -> None:
+    """The refusal told the operator to edit the file inside the tool's own venv,
+    printed the default path with `ergane/` doubled, and withheld the endpoints."""
+    operator_path, packaged = fresh_host
+    if packaged_text is not None:
+        packaged.write_text(packaged_text, encoding="utf-8")
+
+    code, stdout, stderr = _invoke(["install", "--requirements"])
+
+    assert code == 1
+    assert f"create {operator_path}" in stderr
+    assert "`ergane install` seeds it" in stderr
+    assert "~/.config/ergane/personas.yaml" in stderr
+    assert "ergane/ergane" not in stderr
+    assert str(packaged) not in stdout + stderr
+    # What is known without a registry is printed before the refusal.
+    for endpoint in ("POST /key/generate", "GET /key/info", "GET /spend/logs/v2"):
+        assert endpoint in stdout
+    for name, requirement in PERSONA_REQUIREMENTS.items():
+        assert name in stdout
+        assert requirement.description in stdout
+
+
+def test_requirements_says_edit_once_the_operators_file_exists(
+    fresh_host: tuple[Path, Path],
+) -> None:
+    operator_path, _packaged = fresh_host
+    operator_path.parent.mkdir(parents=True)
+    operator_path.write_text(config_module.shipped_registry_text(), encoding="utf-8")
+
+    code, _stdout, stderr = _invoke(["install", "--requirements"])
+
+    assert code == 1
+    assert f"edit {operator_path}" in stderr
+    assert "create " not in stderr
+
+
+def test_requirements_names_the_overriding_registry(
+    fresh_host: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the override exported, that file is the one that decides."""
+    chosen = tmp_path / "chosen.yaml"
+    chosen.write_text(config_module.shipped_registry_text(), encoding="utf-8")
+    monkeypatch.setenv("ERGANE_PERSONAS_PATH", str(chosen))
+
+    code, _stdout, stderr = _invoke(["install", "--requirements"])
+
+    assert code == 1
+    assert f"edit {chosen}" in stderr
+
+
+def test_verify_names_the_same_file_on_a_fresh_install(
+    fresh_host: tuple[Path, Path],
+) -> None:
+    operator_path, packaged = fresh_host
+
+    assert verify_module._resolve_registry_path_for_probe() == operator_path
+    assert verify_module._resolve_registry_path_for_probe() != packaged
 
 
 # ---------------------------------------------------------------------------

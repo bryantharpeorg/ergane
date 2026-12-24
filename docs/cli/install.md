@@ -40,7 +40,10 @@ one to run after changing anything upstream of Ergane.
 
 **`--requirements`** — prints what the gateway must serve: the model aliases and
 the key-management endpoints. Read this *before* configuring a gateway rather
-than after, and hand it to whoever operates the gateway.
+than after, and hand it to whoever operates the gateway. While the persona
+registry still holds its placeholders it prints the endpoints and what each
+persona's model must support, then exits non-zero naming the registry file to
+create or edit.
 
 **`--scan`** — read-only discovery. Lists reachable LLM endpoints and what they
 can do. `--address` points it somewhere other than the loopback candidates.

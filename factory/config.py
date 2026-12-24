@@ -134,6 +134,28 @@ def resolve_default_registry_path() -> Path:
     return _resolve_default_registry_path()
 
 
+def operator_registry_path() -> Path:
+    """The registry file an operator creates or edits, whether or not it exists.
+
+    `resolve_default_registry_path` answers a different question — which file is
+    *read* — and on a fresh install that is the packaged example inside the
+    tool's own environment, where an edit is lost at the next upgrade. A message
+    telling an operator what to change must name this path instead.
+    """
+    return resolve_env_path(
+        ERGANE_PERSONAS_PATH_ENV,
+        FACTORY_PERSONAS_PATH_ENV,
+        _xdg_config_home() / DEFAULT_REGISTRY_REL,
+    )
+
+
+def registry_edit_instruction(path: Path) -> str:
+    """`edit <path>`, or how to create it when there is nothing there to edit."""
+    if path.is_file():
+        return f"edit {path}"
+    return f"create {path} (`ergane install` seeds it)"
+
+
 #: The shipped registry. A module-level constant because it is also the seam
 #: tests rebind (`monkeypatch.setattr(factory.config, "DEFAULT_REGISTRY_PATH", …)`)
 #: to point a whole activity at a fixture registry.
