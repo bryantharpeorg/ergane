@@ -91,6 +91,19 @@ quietly inventing a landing branch.
 
 ## After it
 
+`init` writes no `CLAUDE.md`, installs no skill and adds no hook. It ends by
+naming the commands that do, and that write a first spec:
+
+```bash
+ergane skills install
+ergane operator install <path> --by NAME
+ergane spec new <slug> --target-repo <path>
+```
+
+Code in the paths your gates check should arrive through a spec, not by hand.
+That is advice: nothing `init` writes stops you, or an agent working with you,
+from editing the same files.
+
 The repository is not yet registered until its manifest is committed;
 [`ergane repo list`](repo.md) reports the manifest's status, and
 [`ergane repo rebuild`](repo.md) adopts it.

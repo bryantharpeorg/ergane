@@ -1350,6 +1350,13 @@ def init_command(args: argparse.Namespace) -> int:
     print(f"  git -C {repo_root.resolve()} commit -m \"join ergane\"")
     for line in wiring_follow_up:
         print(f"  {line}")
+    # What init does not do for this repository, said where the operator is
+    # reading what to do next: nobody working here has the skills or the session
+    # context yet, and `specs/` is empty.
+    print("  ergane skills install")
+    print(f"  ergane operator install {repo_root.resolve()} --by NAME")
+    print(f"  ergane spec new <slug> --target-repo {repo_root.resolve()}")
+    print("code in the paths your gates check should arrive through a spec, not by hand")
 
     # FR-010: a full init ends by executing the check, so readiness is judged at
     # the operator's terminal rather than discovered by the factory's first
