@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Mapping
 
 from factory.activities.attestation_activities import FinalizeAttemptPacketInput, finalize_attempt_packet
-from factory.attestation.journal import read_packet, read_packets
+from factory.attestation.journal import read_packet, read_packet_evidence, read_packets
 from factory.attestation.rollup import (
     RollupError,
     SpecRollup,
@@ -91,7 +91,11 @@ def add_attestation_parser(subparsers: argparse._SubParsersAction) -> argparse.A
     export.add_argument("--root", type=Path, required=True)
     export.add_argument("--subject", required=True)
     export.add_argument("--output", type=Path, required=True)
-    export.add_argument("--selector", action="append", default=[], metavar="GATE:PATH:DISPATCH:CAPTURE")
+    export.add_argument(
+        "--selector", action="append", default=[], metavar="GATE:PATH:DISPATCH:CAPTURE",
+        help="carry only the gate artifacts named this way; without it, every one the newest verified attempt "
+        "declared except the opaque ones",
+    )
     export.add_argument("--strict", action="store_true")
     export.add_argument("--policy", type=Path)
     export.set_defaults(run=_export_command)
@@ -312,7 +316,7 @@ def _export_command(args: argparse.Namespace) -> int:
             args.root,
             args.subject,
             output=args.output,
-            selectors=selectors,
+            selectors=selectors or None,
             required_categories=policy.categories if policy and policy.require_complete else (),
             required_relationships=promised_evidence(policy) if policy and policy.require_complete else (),
             strict=args.strict or bool(policy and policy.require_complete),
@@ -345,8 +349,10 @@ def _finalize_command(args: argparse.Namespace) -> int:
     if record.status == "completed" or record.node_id == "_epic":
         print(json.dumps(record.__dict__, indent=2, sort_keys=True))
         return EXIT_OK
+    evidence = read_packet_evidence(args.root / "attestation.db", record.evidence_id)
+    # Without evidence there is no attempt to name, and finalizing reports exactly that gap.
     request = FinalizeAttemptPacketInput(record.packet_id, record.evidence_id, record.target, record.epic_id,
-        record.node_id, 1, record.outcome, record.reason, root=str(args.root))
+        record.node_id, evidence.attempt if evidence else 1, record.outcome, record.reason, root=str(args.root))
     published = asyncio.run(finalize_attempt_packet(request))
     record = published.record or record
     print(json.dumps(record.__dict__, indent=2, sort_keys=True))

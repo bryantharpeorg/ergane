@@ -150,6 +150,23 @@ explicitly. The resulting archive has a stable content revision; a new
 attachment creates a successor packet and leaves the previous archive bytes
 unchanged.
 
+### Gate artifacts
+
+When the target's manifest declares `artifacts:`, a story packet carries the
+files the gates produced, byte for byte, under `attachments/`: the ones the
+finalized attempt's own verdict lists, or the newest verified attempt's when a
+packet is made later by intake or by `export`. An `opaque` artifact is never
+taken this way; name it with `--selector GATE:PATH:DISPATCH:CAPTURE`, which also
+replaces the automatic selection with exactly what you name. An artifact that is
+missing, oversized or unsafe stays listed under `completeness` as not included,
+which leaves a finalized packet publishable and makes a strict export refuse.
+
+The bytes are read from `artifacts/` beside the journal or under the factory
+root the gates write to, and the verdicts from `verification.db` beside the
+journal or from `ERGANE_VERIFICATION_DB_PATH`. Declare a type other than
+`opaque` only for a report you are content to publish as written: a coverage
+report can name absolute paths, and artifact bytes are not redacted.
+
 Upload is your CI's own step and destination. For example, after export, a CI
 job can upload `/secure/team-artifacts/US1-packet.zip` to an existing private
 artifact store under the run's naming policy. The command above names the

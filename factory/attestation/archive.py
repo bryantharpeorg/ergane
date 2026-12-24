@@ -29,7 +29,13 @@ from factory.attestation.journal import (
 )
 from factory.attestation.attachments import read_attachment_content, read_attachment_events
 from factory.attestation.usage import read_usage_evidence
-from factory.env import FACTORY_LEDGER_PATH_ENV, ERGANE_LEDGER_PATH_ENV, resolve_env_path
+from factory.env import (
+    ERGANE_LEDGER_PATH_ENV,
+    ERGANE_VERIFICATION_DB_PATH_ENV,
+    FACTORY_LEDGER_PATH_ENV,
+    FACTORY_VERIFICATION_DB_PATH_ENV,
+    resolve_env_path,
+)
 from factory.supervision.readiness_receipt import (
     ReceiptValidationError,
     project_receipt,
@@ -38,6 +44,7 @@ from factory.supervision.readiness_receipt import (
 from factory.verify.models import ArtifactType, GateArtifact, VerificationResult
 from factory.verify.store import connect_readonly, node_history
 from factory.attestation.rollup import SpecRollup, RollupError
+from factory.workgraph.worktree import select_factory_root
 
 FORMAT = "ergane-attestation-story"
 SPEC_FORMAT = "ergane-attestation-spec"
@@ -155,8 +162,12 @@ def _canonical(value: object) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
 
 
+def _is_safe_component(value: str) -> bool:
+    return re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", value) is not None and value not in {".", ".."}
+
+
 def _safe_component(value: str, label: str) -> str:
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", value) or value in {".", ".."}:
+    if not _is_safe_component(value):
         raise PacketError(f"unsafe {label}")
     return value
 
@@ -277,13 +288,17 @@ def show_subject(root: Path, subject: str, revision: str | None = None) -> dict[
     }
 
 
+def _identity(artifact: GateArtifact) -> Identity:
+    return Identity(artifact.gate, artifact.path, artifact.dispatch, artifact.capture_id)
+
+
 def _find_artifacts(results: Sequence[VerificationResult], identity: Identity) -> tuple[GateArtifact, ...]:
     found = [
         artifact
         for result in results
         for gate in result.gate_results
         for artifact in gate.artifacts
-        if Identity(artifact.gate, artifact.path, artifact.dispatch, artifact.capture_id) == identity
+        if _identity(artifact) == identity
     ]
     unique = {repr(dataclasses.asdict(item)) for item in found}
     if len(unique) > 1:
@@ -291,11 +306,44 @@ def _find_artifacts(results: Sequence[VerificationResult], identity: Identity) -
     return tuple(found)
 
 
-def _artifact_root(root: Path) -> Path:
-    path = root / "artifacts"
-    if not path.is_dir():
+def _own_verdict(
+    results: Sequence[VerificationResult], run: str, attempt: int | None
+) -> Sequence[VerificationResult]:
+    """The one verdict whose artifacts a packet takes when nobody selects any.
+
+    The newest of the epic run that launched the subject last, or that run's
+    verdict on `attempt`. Rows are kept per epic and node, so without the run a
+    rebuilt story, or another target's story of the same name, would answer.
+    """
+    return [result for result in results if result.dispatch == run and attempt in (None, result.attempt)][-1:]
+
+
+def _verification_store(root: Path) -> Path:
+    """The verdicts beside the evidence root's journal; otherwise the store the operator names."""
+    beside = root / "verification.db"
+    if beside.is_file():
+        return beside
+    return resolve_env_path(ERGANE_VERIFICATION_DB_PATH_ENV, FACTORY_VERIFICATION_DB_PATH_ENV, beside)
+
+
+def _artifact_root(root: Path, source: Path) -> Path:
+    """The store to read `source` from: beside the journal, or under the factory root gates write to."""
+    stores = [
+        store for store in (root / "artifacts", select_factory_root().path / "artifacts") if store.is_dir()
+    ]
+    if not stores:
         raise PacketError("missing artifact store")
-    return path
+    return next((store for store in stores if source.is_relative_to(store)), stores[0])
+
+
+def _archive_name(artifact: GateArtifact, used_names: set[str]) -> str:
+    """The artifact's own file name, behind its capture when that name is taken or not a safe one."""
+    name = Path(artifact.path).name
+    if not _is_safe_component(name) or ATTACHMENT_PREFIX + name in used_names:
+        name = _safe_component(f"{artifact.capture_id}-{name}", "artifact name")
+    if ATTACHMENT_PREFIX + name in used_names:
+        raise PacketError(f"duplicate archive name: {ATTACHMENT_PREFIX + name}")
+    return ATTACHMENT_PREFIX + name
 
 
 def _open_bounded(source: Path, artifact_root: Path, limits: ArchiveLimits) -> bytes:
@@ -363,10 +411,14 @@ def _source_status(root: Path, artifact: GateArtifact, limits: ArchiveLimits) ->
         return "refused", "raw CLI transcripts are excluded", None
     source = Path(artifact.stored_path)
     try:
-        data = _open_bounded(source, _artifact_root(root), limits)
+        data = _open_bounded(source, _artifact_root(root, source), limits)
     except PacketError as error:
         message = str(error)
         return ("oversized", message, None) if "too large for max_artifact_bytes" in message else ("refused", message, None)
+    except FileNotFoundError:
+        return "missing", "retained artifact bytes are gone", None
+    except OSError as error:
+        return "refused", f"artifact source could not be read: {error.strerror}", None
     if artifact.digest and artifact.digest != hashlib.sha256(data).hexdigest():
         return "refused", "stored artifact digest does not match retained bytes", None
     return "included", "retained declared artifact", data
@@ -472,18 +524,27 @@ def export_packet(
     subject: str,
     *,
     output: Path | None = None,
-    selectors: Sequence[Identity | tuple[str, str, str, str]] = (),
+    selectors: Sequence[Identity | tuple[str, str, str, str]] | None = None,
+    attempt: int | None = None,
     required_categories: Sequence[str] = (),
     required_relationships: Sequence[tuple[str, str]] = (),
     limits: ArchiveLimits | None = None,
     strict: bool = False,
 ) -> ExportResult:
+    """Write one story's packet from the evidence kept for it.
+
+    `selectors` names the gate artifacts to carry. Without it the packet takes
+    every one the story's own verdict declared, except the opaque ones, which
+    must be asked for by name. Every packet of a story comes through here, so
+    one made later holds what the one before it held. `attempt` pins the
+    verdict; the newest answers otherwise.
+    """
     parsed = parse_subject(subject)
     bounds = limits or ArchiveLimits()
     if not root.is_dir():
         raise PacketError(f"missing evidence root: {root}")
     journal = _require_file(root / "attestation.db", "attestation journal")
-    verification_path = root / "verification.db"
+    verification_path = _verification_store(root)
     launches = read_launches(journal)
     selected_launches = _selected_launches(launches, parsed)
     if not selected_launches:
@@ -505,7 +566,16 @@ def export_packet(
 
     records = read_scoring_evaluations(journal)
     evaluations = _selected_evaluations(records, selected_launches)
-    identities = tuple(Identity(*selector) for selector in selectors)
+    if selectors is None:
+        results_searched = _own_verdict(results, subject_launch.epic_run_id, attempt)
+        identities = tuple(dict.fromkeys(
+            _identity(artifact)
+            for result in results_searched for gate in result.gate_results for artifact in gate.artifacts
+            if artifact.type != ArtifactType.OPAQUE
+        ))
+    else:
+        results_searched = results
+        identities = tuple(Identity(*selector) for selector in selectors)
     if len(set(identities)) != len(identities):
         raise PacketError("duplicate artifact selection")
     items: list[Item] = []
@@ -526,7 +596,7 @@ def export_packet(
             f"unattributed evaluations: {unattributed}",
         ))
     for identity in identities:
-        found = _find_artifacts(results, identity)
+        found = _find_artifacts(results_searched, identity)
         artifact = found[0] if found else None
         if artifact is None:
             item = Item(identity, "missing", "no matching captured artifact")
@@ -536,13 +606,14 @@ def export_packet(
             if data is None:
                 item = Item(identity, status, reason, sensitivity)
             else:
-                name = ATTACHMENT_PREFIX + _safe_component(Path(artifact.path).name, "artifact name")
-                if name in used_names:
-                    name = ATTACHMENT_PREFIX + _safe_component(
-                        f"{identity.capture_id}-{Path(artifact.path).name}", "artifact name"
-                    )
-                if name in used_names:
-                    raise PacketError(f"duplicate archive name: {name}")
+                try:
+                    name = _archive_name(artifact, used_names)
+                except PacketError as error:
+                    if selectors is not None:
+                        raise
+                    # Nobody asked for this one by name, so it costs itself and not the packet.
+                    items.append(Item(identity, "refused", str(error), sensitivity))
+                    continue
                 total += len(data)
                 if total > bounds.max_total_bytes:
                     item = Item(identity, "oversized", "selected artifacts are too large for max_total_bytes", sensitivity)

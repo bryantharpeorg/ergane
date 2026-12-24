@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import hashlib
+import json
+from contextlib import closing
 from pathlib import Path
 import zipfile
 from typing import Any
@@ -22,7 +25,12 @@ from tests.test_usage_activities import ledger_rows
 
 
 from factory.activities.attestation_activities import CollectPacketEvidenceInput, CollectPacketEvidenceOutput, FinalizeAttemptPacketInput, collect_packet_evidence, finalize_attempt_packet, finalize_epic_packet
-from factory.verify.models import PacketPolicy, VerificationConfig
+from factory.activities import verify_activities
+from factory.cli.main import main
+from factory.verify.gates import publish_artifact_capture
+from factory.verify.models import (ArtifactType, GateArtifact, GateResult, GateStatus, OutputCheck, OverallVerdict, PacketPolicy,
+    VerificationConfig, VerificationForm, VerificationResult)
+from factory.verify.store import connect as connect_verification, upsert_result
 from tests.test_interpreter import KILL_SIGNAL, ScriptedWorld, make_graph, make_node, passing, failing, run_epic, start_epic, states, wait_for_status
 from factory.workgraph.models import EpicState, NodeState
 from factory.workgraph.workflow import EpicWorkflow
@@ -61,8 +69,120 @@ def seed_launch(journal: Path, target: str, epic_id: str, node_id: str, invocati
         attempt, attempt, "builder", "attempt", None, None, None, "alias", None, RungSelection(), (), "test"))
 
 
-def seed_evidence(journal: Path, evidence_id: str) -> None:
-    record_packet_evidence(journal, PacketEvidence(evidence_id, "example", "167", "US1", 1, "failed", "retained", (), "retained", True))
+def seed_evidence(journal: Path, evidence_id: str, attempt: int = 1) -> None:
+    record_packet_evidence(journal, PacketEvidence(evidence_id, "example", "167", "US1", attempt, "failed", "retained", (), "retained", True))
+
+
+@pytest.fixture
+def relocated_stores(evidence_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A worker whose journal, verdicts and gate artifacts each live in a folder of their own."""
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    for prefix in ("ERGANE", "FACTORY"):
+        monkeypatch.setenv(f"{prefix}_ROOT", str(runtime))
+        monkeypatch.setenv(f"{prefix}_VERIFICATION_DB_PATH", str(tmp_path / "verdicts" / "verification.db"))
+    return evidence_root
+
+
+def seed_artifacts(epic_id: str, node_id: str, artifacts: dict[str, tuple[ArtifactType, bytes]], *,
+                   attempt: int = 1, dispatch: str = "run") -> list[GateArtifact]:
+    """Store one attempt's gate artifacts, and the verdict naming them, where the worker's own activities do."""
+    request = verify_activities.RunGatesInput(worktree_path="", epic_id=epic_id, node_id=node_id, attempt=attempt, dispatch=dispatch)
+    captured = [publish_artifact_capture(
+        verify_activities._artifact_destination(request), dispatch=dispatch, gate="test", path=path, artifact_type=kind,
+        capture_id=hashlib.sha256(f"{dispatch}:{attempt}:{path}".encode()).hexdigest(), payload=payload,
+    ) for path, (kind, payload) in artifacts.items()]
+    with closing(connect_verification(verify_activities._store_path())) as connection:
+        upsert_result(connection, VerificationResult(
+            epic_id=epic_id, node_id=node_id, attempt=attempt, form=VerificationForm.PHASE, dispatch=dispatch,
+            gate_results=(GateResult(name="test", command="true", status=GateStatus.PASS, exit_code=0, duration_s=0.1,
+                output_tail="", artifacts=tuple(captured)),),
+            output_check=OutputCheck(write_scope="worktree", has_diff=True, expected_artifacts=[], artifacts_present=True, passed=True),
+            judge=None, judge_unavailable=False, criteria_drift=False, verdict=OverallVerdict.PASS, criteria_sha256="c" * 64,
+            spec_ref=f"{epic_id}/{node_id}", started_at="2026-01-01T00:00:00Z", finished_at="2026-01-01T00:01:00Z"))
+    return captured
+
+
+def packet_files(path: Path) -> dict[str, bytes]:
+    """The gate artifacts one packet carries, by archive name."""
+    with zipfile.ZipFile(path) as archive:
+        return {name.removeprefix("attachments/"): archive.read(name) for name in archive.namelist() if name.startswith("attachments/")}
+
+
+async def finalize_story(root: Path, *, attempt: int = 1, **fields: Any) -> PacketRecord:
+    """Finalize 167/US1's packet the way the workflow asks for it."""
+    journal = root / "attestation.db"
+    seed_launch(journal, "org/repo", "167", "US1", "invocation", attempt)
+    seed_evidence(journal, "evidence", attempt)
+    published = await ActivityEnvironment().run(finalize_attempt_packet, FinalizeAttemptPacketInput(
+        "packet", "evidence", "org/repo", "167", "US1", attempt, "merged", **fields))
+    assert (published.record.status, published.record.error) == ("completed", None)
+    return published.record
+
+
+SBOM = b'{"bomFormat": "CycloneDX", "components": []}\n'
+
+
+async def test_a_finalized_packet_carries_the_attempts_gate_artifacts_byte_for_byte(relocated_stores: Path) -> None:
+    coverage = b"covered line\n" * 400  # larger than the evidence listing's own bound below
+    seed_artifacts("167", "US1", {"reports/sbom.json": (ArtifactType.SBOM, SBOM), ".coverage": (ArtifactType.COVERAGE, coverage),
+        "blob.bin": (ArtifactType.OPAQUE, b"opaque")})
+    seed_artifacts("167", "US1", {"other-dispatch.json": (ArtifactType.SBOM, SBOM)}, dispatch="another-run")
+    seed_artifacts("167", "US1", {"other-attempt.json": (ArtifactType.SBOM, SBOM)}, attempt=2)
+
+    record = await finalize_story(relocated_stores, max_evidence_bytes=1024)
+
+    archive = relocated_stores / record.archive_path
+    files = packet_files(archive)
+    assert sorted(files.values()) == sorted([SBOM, coverage])
+    assert files["sbom.json"] == SBOM
+    manifest = read_manifest(archive)
+    assert {item["status"] for item in manifest["completeness"].values()} == {"included"}
+
+
+async def test_an_export_that_selects_nothing_keeps_what_the_finalized_packet_held(relocated_stores: Path, tmp_path: Path,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    seed_artifacts("167", "US1", {"sbom.json": (ArtifactType.SBOM, SBOM)})
+    record = await finalize_story(relocated_stores)
+
+    assert main(["attestation", "export", "--root", str(relocated_stores), "--subject", "org/repo:167/US1",
+        "--output", str(tmp_path / "copy.zip")]) == 0
+
+    assert json.loads(capsys.readouterr().out)["revision"] == record.revision
+    assert packet_files(tmp_path / "copy.zip") == {"sbom.json": SBOM}
+
+
+async def test_a_target_that_declares_no_artifacts_gets_the_packet_it_always_got(relocated_stores: Path) -> None:
+    seed_artifacts("167", "US1", {})
+    record = await finalize_story(relocated_stores)
+    manifest = read_manifest(relocated_stores / record.archive_path)
+    assert set(manifest["entries"]) == {"report.md"} and manifest["completeness"] == {}
+
+
+async def test_a_gate_artifact_whose_bytes_are_gone_is_named_not_fatal(relocated_stores: Path) -> None:
+    lost, kept = seed_artifacts("167", "US1", {"sbom.json": (ArtifactType.SBOM, SBOM), "scan.json": (ArtifactType.SCAN, b"[]")})
+    Path(lost.stored_path).unlink()
+
+    record = await finalize_story(relocated_stores)
+
+    archive = relocated_stores / record.archive_path
+    assert packet_files(archive) == {"scan.json": b"[]"}
+    completeness = read_manifest(archive)["completeness"]
+    assert {key.split("|")[1]: item["status"] for key, item in completeness.items()} == {"sbom.json": "missing", "scan.json": "included"}
+
+
+def test_an_explicit_finalize_uses_the_attempt_the_evidence_was_kept_for(relocated_stores: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    for attempt in (1, 2, 3):
+        seed_artifacts("167", "US1", {"sbom.json": (ArtifactType.SBOM, b"attempt %d" % attempt)}, attempt=attempt)
+    journal = relocated_stores / "attestation.db"
+    seed_launch(journal, "org/repo", "167", "US1", "invocation", 2)
+    seed_evidence(journal, "evidence", 2)
+    record_packet_intent(journal, PacketRecord("packet", "org/repo", "167", "US1", "org/repo:167/US1", "merged", "failed", "evidence", "retry me"))
+
+    assert main(["attestation", "finalize", "--root", str(relocated_stores), "--packet-id", "packet"]) == 0
+
+    record = json.loads(capsys.readouterr().out)
+    assert packet_files(relocated_stores / record["archive_path"]) == {"sbom.json": b"attempt 2"}
 
 
 def lifecycle_activities(script: ScriptedWorld) -> list[Any]:

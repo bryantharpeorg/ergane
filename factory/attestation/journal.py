@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 from factory.attestation.models import (AttemptGitEvidence, GitFileChange, JudgeDelivery, JudgeEvaluationRecord,
-    LaunchRecord, PacketEvidence, PacketRecord, RungSelection)
+    LaunchRecord, PacketEvidence, PacketFile, PacketRecord, RungSelection)
 from factory.env import resolve_env_path
 from factory.supervision.action_journal import ACTION_SCHEMA
 from factory.attestation.usage import UsageObservation
@@ -699,6 +699,15 @@ def read_attempt_evidence(path: str | Path) -> tuple[AttemptGitEvidence, ...]:
 
 def record_packet_evidence(path: str | Path, record: PacketEvidence) -> PacketEvidence:
     _record(path, record, record.evidence_id); return record
+
+
+def read_packet_evidence(path: str | Path, evidence_id: str) -> PacketEvidence | None:
+    with closing(connect_readonly(path)) as connection:
+        row = connection.execute("SELECT payload FROM evidence_records WHERE evidence_id = ?", (evidence_id,)).fetchone()
+    if row is None:
+        return None
+    data = json.loads(row[0])
+    return PacketEvidence(**{**data, "files": tuple(PacketFile(**item) for item in data["files"])})
 
 
 def record_packet_intent(path: str | Path, record: PacketRecord) -> PacketRecord:
