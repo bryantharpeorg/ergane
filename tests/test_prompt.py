@@ -62,7 +62,7 @@ from typing import Any
 import pytest
 
 from factory.usage.models import Termination
-from factory.verify.gates import BwrapGateExecutor
+from factory.verify.gates import SCRUBBED_ENV_ALLOWLIST, BwrapGateExecutor
 from factory.verify.models import (
     GateResult,
     GateStatus,
@@ -607,7 +607,7 @@ def _attempt(gates: list[GateResult], judge: JudgeVerdict | None = None) -> Atte
     )
 
 
-def _run_like_the_gate(command: str, tmp_path: Path) -> str:
+def _run_like_the_gate(command: str, tmp_path: Path, **exported: str) -> str:
     """Run `command` through the line the prompt shows, as a builder would."""
     prompt = build(prior_attempts=[_attempt([make_gate()])])
     block = prompt[prompt.index(ELSEWHERE) :].split("```bash\n", 1)[1].split("```", 1)[0]
@@ -615,8 +615,18 @@ def _run_like_the_gate(command: str, tmp_path: Path) -> str:
     return subprocess.run(
         ["bash", "-c", block.replace("<the failing test>", command)],
         cwd=tmp_path, check=True, capture_output=True, text=True,
-        env={"PATH": os.environ["PATH"], "HOME": "/builder", "TMPDIR": str(tmp_path)},
+        env={
+            "PATH": os.environ["PATH"],
+            "HOME": "/builder",
+            "TMPDIR": str(tmp_path),
+            **exported,
+        },
     ).stdout
+
+
+def _environment_like_the_gate(tmp_path: Path, **exported: str) -> dict[str, str]:
+    shown = _run_like_the_gate("env", tmp_path, **exported)
+    return dict(line.split("=", 1) for line in shown.splitlines())
 
 
 def test_a_failed_gate_is_the_builders_to_fix_even_when_it_passes_here() -> None:
@@ -627,22 +637,67 @@ def test_a_failed_gate_is_the_builders_to_fix_even_when_it_passes_here() -> None
     told = " ".join(prompt[prompt.index(ELSEWHERE) :].split())
     assert "`HOME` is empty" in told
     assert "change the code or the test so that it passes in both" in told
-    assert "Returning the tree unchanged fails the same gate again" in told
+    assert "Do not decide by yourself to return the tree unchanged" in told
     assert "`## OPERATOR QUESTION`" in told
     # 276: the factory runs the complete gates, so this asks for one test.
     assert "not the whole gate" in told
 
 
+def test_a_failure_that_may_come_and_go_elsewhere_is_the_operators_call() -> None:
+    """D-044: a person decides that a red check was a flake, not the builder.
+
+    Without this a retry was told to change a test its story never touched.
+    """
+    prompt = build(prior_attempts=[_attempt([make_gate()])])
+    told = " ".join(prompt[prompt.index(ELSEWHERE) :].split())
+
+    outside = told.index("not part of this story")
+    assert "passes with the line above" in told[outside:]
+    assert "do not edit it" in told[outside:]
+    assert "`## OPERATOR QUESTION`" in told[outside:]
+
+
 def test_the_line_shown_really_sets_what_the_gate_sets(tmp_path: Path) -> None:
     """Asked of the gate, so the two cannot drift apart unnoticed."""
-    ran = dict(
-        line.split("=", 1) for line in _run_like_the_gate("env", tmp_path).splitlines()
-    )
+    ran = _environment_like_the_gate(tmp_path)
 
     identity = BwrapGateExecutor()._identity_env()
     assert identity and {name: ran.get(name) for name in identity} == identity
+    assert ran["PATH"] == os.environ["PATH"]
     assert ran["HOME"] != "/builder"
     assert list(Path(ran["HOME"]).iterdir()) == []
+
+
+def test_the_line_shown_drops_what_the_gate_drops(tmp_path: Path) -> None:
+    """A variable the builder exported must not make the line pass (101).
+
+    The gate would still fail without it, and the builder would call that the
+    host's fault again. The gate's own allowlist says which names may be there.
+    """
+    exported = {
+        "PLAYWRIGHT_BROWSERS_PATH": "/builder/browsers",
+        "GIT_CONFIG_GLOBAL": "/builder/.gitconfig",
+        "ANTHROPIC_BASE_URL": "http://127.0.0.1:4000",
+    }
+    assert not set(exported) & set(SCRUBBED_ENV_ALLOWLIST)
+    kept = {"LANG": "C.UTF-8", "UV_CACHE_DIR": "/builder/uv cache"}
+
+    ran = _environment_like_the_gate(tmp_path, **exported, **kept)
+
+    # `UV_CACHE_DIR` is set by the gate beside the cache it binds. The last three
+    # are bash's own.
+    assert set(ran) <= {
+        *SCRUBBED_ENV_ALLOWLIST,
+        *BwrapGateExecutor()._identity_env(),
+        "UV_CACHE_DIR",
+        "PWD", "SHLVL", "_",
+    }
+    assert {name: ran[name] for name in kept} == kept
+    # A declared cache's variable is in the gate too, and no fixed line can name it.
+    told = build(prior_attempts=[_attempt([make_gate()])]).split(ELSEWHERE, 1)[1]
+    assert "each variable the manifest already names under `caches:`" in told
+    # Unset stays unset: an empty value is not the same thing to every tool.
+    assert not set(kept) & set(_environment_like_the_gate(tmp_path))
 
 
 def test_the_line_shown_reproduces_the_failure_that_was_called_environmental(
@@ -670,17 +725,21 @@ def test_a_gate_that_did_not_run_to_a_failure_gets_no_such_advice(
     assert ELSEWHERE not in prompt
 
 
-def test_the_advice_follows_the_latest_attempts_gates_only() -> None:
+def test_the_advice_follows_the_latest_attempt_that_was_verified() -> None:
     failed = _attempt([make_gate()])
     passing = make_gate(status=GateStatus.PASS, exit_code=0)
     judged = _attempt([passing], judge=make_judge(JUDGE_FEEDBACK))
-    unmeasured = AttemptEvidence(termination=Termination.TIMEOUT, result=None)
+    # What the workflow records when the agent never started: no agent has read
+    # the evidence before it, and the tree is as it was.
+    not_launched = AttemptEvidence(termination=Termination.AGENT_ERROR, result=None)
 
     assert ELSEWHERE not in build()
+    assert ELSEWHERE not in build(prior_attempts=[not_launched])
     assert ELSEWHERE not in build(prior_attempts=[judged])
     assert ELSEWHERE not in build(prior_attempts=[failed, judged])
-    assert ELSEWHERE not in build(prior_attempts=[failed, unmeasured])
+    assert ELSEWHERE not in build(prior_attempts=[failed, judged, not_launched])
     assert ELSEWHERE in build(prior_attempts=[judged, failed])
+    assert ELSEWHERE in build(prior_attempts=[failed, not_launched])
 
 
 # --- loud failures ------------------------------------------------------------

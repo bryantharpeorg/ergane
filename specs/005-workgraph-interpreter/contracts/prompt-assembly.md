@@ -46,9 +46,12 @@ already in workflow state.
 8. **Your task slice** — the tasks.md slice, verbatim.
 9. **Prior attempt evidence** (retries only) — per prior attempt: termination
    class, each failed gate's `output_tail`, judge feedback; all verbatim, newest
-   last. When a gate of the latest attempt ran and failed, a closing block says
-   what the gate's environment sets, gives a line that sets the same, and says a
-   failure that does not happen in the builder's sandbox is still the node's to fix.
+   last. When a gate of the latest verified attempt ran and failed, a closing block
+   says what the gate's environment sets, gives a line that runs one test in the
+   same environment, and says a failure that does not happen in the builder's
+   sandbox is still the node's to fix. A test outside the story that passes with
+   that line is a question for the operator (D-044). An attempt whose agent never
+   launched does not count as the latest: nobody has answered the failure yet.
 
 ## Rules
 

@@ -467,13 +467,22 @@ _NOTHING_FAILED_LOUDLY = (
     "attempt."
 )
 
-#: Closes the evidence when the latest attempt's gate ran and failed. A retry that
-#: could not reproduce such a failure called it a fault of the host, returned the
-#: tree unchanged, and spent its attempt on the same failure. The gate sets a git
-#: identity (`BwrapGateExecutor._identity_env`) that no builder can see from its
-#: own sandbox, so the text carries a line that sets the same things, for the
-#: reason `_GATE_BOUNDARY` does: a described mechanism is worse than silence.
-#: `tests/test_prompt.py` runs the line and compares it with what the gate sets.
+#: Closes the evidence when a gate of the last verified attempt ran and failed. A
+#: retry that could not reproduce such a failure called it a fault of the host,
+#: returned the tree unchanged, and spent its attempt on the same failure. The gate
+#: sets a git identity (`BwrapGateExecutor._identity_env`) that no builder can see
+#: from its own sandbox, so the text carries a line that sets the same things, for
+#: the reason `_GATE_BOUNDARY` does: a described mechanism is worse than silence.
+#: The line starts from an empty environment because the gate drops every name
+#: outside `SCRUBBED_ENV_ALLOWLIST`: a variable the builder exported would make the
+#: test pass here and leave it failing there. It puts back `PATH`, `LANG` and the uv
+#: cache, which both sandboxes have; a declared cache's variable is in both too, but
+#: only the manifest knows its name. `tests/test_prompt.py` runs the line and
+#: compares it with the gate.
+#:
+#: A failure in a test the story does not own may be one that comes and goes, and
+#: D-044 leaves that call to a person, so there the text says to ask.
+#:
 #: Only for `FAIL`. After a gate that never started, a manifest that would not
 #: parse or a gate that wrote into the worktree, this would be the wrong advice.
 _GATE_FAILURE_NOT_SEEN_HERE = """### If the gate failure does not happen here
@@ -483,16 +492,24 @@ nothing you exported exists, and the git identity variables are set, which outra
 any `git config user.name`. Run the failing test, not the whole gate, the same way:
 
 ```bash
-env HOME="$(mktemp -d)" \\
+env -i PATH="$PATH" ${LANG:+LANG="$LANG"} ${UV_CACHE_DIR:+UV_CACHE_DIR="$UV_CACHE_DIR"} \\
+  HOME="$(mktemp -d)" \\
   GIT_AUTHOR_NAME="Ergane Gate" GIT_AUTHOR_EMAIL=gate@ergane.local \\
   GIT_COMMITTER_NAME="Ergane Gate" GIT_COMMITTER_EMAIL=gate@ergane.local \\
   bash -c '<the failing test>'
 ```
 
-A test that passes here and failed there depends on something that differs between
-the two. That is this node's to fix, not a fault of the host to set aside: change
-the code or the test so that it passes in both. Returning the tree unchanged fails
-the same gate again and spends this attempt. If it cannot be made to pass in both,
+The gate also sets each variable the manifest already names under `caches:`. If
+there is one, add it to the line as `NAME="$NAME"`.
+
+If a test passes here and failed there, look for what differs between the two.
+That is this node's to fix, not a fault of the host to set aside: change the code
+or the test so that it passes in both. Do not decide by yourself to return the
+tree unchanged: the same gate runs on the same code again, and that spends this
+attempt. If it cannot be made to pass in both, ask under `## OPERATOR QUESTION`.
+
+If the failing test is not part of this story and passes with the line above, do
+not edit it. It may fail only some of the time, and that is the operator's call:
 ask under `## OPERATOR QUESTION`."""
 
 #: 045-US3: why an output-check failure comes with neither a failing gate nor
@@ -1034,9 +1051,11 @@ def _evidence_section(prior_attempts: Sequence[AttemptEvidence]) -> str:
         _attempt_block(position, evidence)
         for position, evidence in enumerate(prior_attempts, start=1)
     ]
-    latest = prior_attempts[-1].result
-    if latest is not None and any(
-        gate.status is GateStatus.FAIL for gate in latest.gate_results
+    # Not simply the last entry: one with no result is a launch that never reached
+    # an agent (`_LaunchFailed`), so the failure before it is still unanswered.
+    verified = [e.result for e in prior_attempts if e.result is not None]
+    if verified and any(
+        gate.status is GateStatus.FAIL for gate in verified[-1].gate_results
     ):
         blocks.append(_GATE_FAILURE_NOT_SEEN_HERE)
     return "\n\n".join([_EVIDENCE_HEADING, _EVIDENCE_PREAMBLE, *blocks])
