@@ -982,6 +982,131 @@ async def test_a_requested_test_message_that_does_not_arrive_fails(
     assert "not enough rights" in finding.detail
 
 
+def _network_error(cause: Exception) -> Exception:
+    """What python-telegram-bot raises for an httpx failure, cause attached."""
+    from telegram.error import NetworkError
+
+    error = NetworkError(f"httpx.{type(cause).__name__}: {cause}")
+    error.__cause__ = cause
+    return error
+
+
+@pytest.fixture
+def no_pause(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Retry without waiting: what is asserted is the count, not the clock."""
+    monkeypatch.setattr(verify_module, "_TELEGRAM_RETRY_PAUSE_S", 0.0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["get_me", "get_chat", "send_message"])
+async def test_one_failed_connection_does_not_fail_the_channel(
+    monkeypatch: pytest.MonkeyPatch, no_pause: None, method: str
+) -> None:
+    """A connection that never opened carried no request, so asking again is safe."""
+    bot = _FakeTelegramBot({method: [_network_error(httpx.ConnectError(""))]})
+
+    finding, exit_code = await _escalation_finding(
+        monkeypatch, bot, send_test_message=True
+    )
+
+    assert finding.passed is True, finding.detail
+    assert exit_code == 0
+    assert bot.attempts.count(method) == 2
+    assert len(bot.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_channel_that_cannot_be_reached_fails_and_says_it_may_pass_later(
+    monkeypatch: pytest.MonkeyPatch, no_pause: None
+) -> None:
+    """The report read `NetworkError: httpx.ConnectError:` and then nothing."""
+    bot = _FakeTelegramBot(
+        {"get_me": [_network_error(httpx.ConnectError("")) for _ in range(9)]}
+    )
+
+    finding, exit_code = await _escalation_finding(monkeypatch, bot)
+
+    assert finding.passed is False
+    assert exit_code == 1
+    assert bot.attempts == ["get_me"] * 3
+    assert "api.telegram.org" in finding.detail
+    assert "3 attempts" in finding.detail
+    assert "transient" in finding.detail
+    assert "`ergane install --verify`" in finding.detail
+    assert "ConnectError: no detail given" in finding.detail
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "cause",
+    [httpx.ReadError(""), httpx.RemoteProtocolError("cut"), httpx.ReadTimeout("")],
+    ids=lambda cause: type(cause).__name__,
+)
+async def test_a_message_that_may_have_been_delivered_is_not_sent_again(
+    monkeypatch: pytest.MonkeyPatch, no_pause: None, cause: Exception
+) -> None:
+    """The connection was open: Telegram may have accepted it and lost the answer."""
+    bot = _FakeTelegramBot({"send_message": [_network_error(cause)]})
+
+    finding, _exit_code = await _escalation_finding(
+        monkeypatch, bot, send_test_message=True
+    )
+
+    assert finding.passed is False
+    assert bot.attempts.count("send_message") == 1
+
+
+def _raised_from(error: Exception, cause: Exception | None) -> Exception:
+    error.__cause__ = cause
+    return error
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (RuntimeError("no route"), "RuntimeError: no route"),
+        (
+            _raised_from(RuntimeError(""), OSError("name not known")),
+            "RuntimeError: name not known",
+        ),
+        (
+            _raised_from(RuntimeError("httpx.ConnectError: "), OSError("refused")),
+            "RuntimeError: httpx.ConnectError: refused",
+        ),
+        (AssertionError(), "AssertionError: no detail given"),
+    ],
+    ids=["own-message", "empty", "label-only", "nothing-anywhere"],
+)
+def test_describe_never_ends_at_a_colon(error: Exception, expected: str) -> None:
+    assert verify_module._describe(error) == expected
+
+
+@pytest.mark.asyncio
+async def test_a_probe_failure_with_no_message_reports_its_cause(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The same empty message, from the memory probe's own request."""
+
+    def _refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("") from OSError("network is unreachable")
+
+    monkeypatch.setattr(
+        verify_module,
+        "_memory_client_factory",
+        lambda config: httpx.AsyncClient(
+            base_url="http://memory.test", transport=httpx.MockTransport(_refuse)
+        ),
+    )
+    probe = verify_module.MemoryProbe()
+
+    finding = probe.evaluate(
+        await probe.gather(parse_controlplane_config(_full_config_toml()))
+    )
+
+    assert finding.passed is False
+    assert finding.detail.endswith("ConnectError: network is unreachable")
+
+
 @pytest.mark.parametrize(
     ("argv", "sends"),
     [
@@ -1855,11 +1980,14 @@ async def _memory_finding(
 @pytest.mark.parametrize(
     ("declares_key", "key", "expected"),
     [
-        (False, None, "refuses data access"),
-        (True, None, "ERGANE_HINDSIGHT_KEY"),
+        (False, None, "refuses data access (401); set memory.api_key_env"),
+        (True, None, "memory.api_key_env names ERGANE_HINDSIGHT_KEY, which is not set"),
         (True, "sk-wrong", "refuses data access"),
+        # A key read from a file with its line break: the HTTP library refuses to
+        # send it, and quotes it in the refusal.
+        (True, "sk-tenant\n", "could not reach hindsight"),
     ],
-    ids=["no-key-declared", "declared-but-unset", "wrong-key"],
+    ids=["no-key-declared", "declared-but-unset", "wrong-key", "unsendable-key"],
 )
 async def test_a_memory_backend_that_refuses_the_factory_fails(
     monkeypatch: pytest.MonkeyPatch,
@@ -1867,12 +1995,11 @@ async def test_a_memory_backend_that_refuses_the_factory_fails(
     key: str | None,
     expected: str,
 ) -> None:
-    """All three passed on `/health` alone, for a backend that stores nothing for us."""
+    """All of them passed on `/health` alone, for a backend that stores nothing for us."""
     finding = await _memory_finding(monkeypatch, declares_key=declares_key, key=key)
 
     assert finding.passed is False
     assert expected in finding.detail
-    assert "memory.api_key_env" in finding.detail
     assert "sk-" not in finding.detail
 
 

@@ -25,7 +25,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Protocol
+from typing import Any, Awaitable, Callable, Mapping, Protocol
 
 import httpx
 from factory.config import (
@@ -66,6 +66,43 @@ class ServiceNotAnswering(Exception):
     def __init__(self, service: str, *, reason: str | None = None) -> None:
         super().__init__(f"{service} is not answering" + (f": {reason}" if reason else ""))
         self.service = service
+
+
+def _describe(exc: BaseException) -> str:
+    """`Type: message`, with the message taken from the cause when `exc` has none.
+
+    A transport library wraps the error it caught, and the wrapper is often
+    empty, or only a label with nothing after its colon (`httpx.ConnectError: `).
+    What went wrong is then further down the chain — or nowhere, and saying so
+    beats a report that stops at a colon.
+    """
+    label = type(exc).__name__
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        message = str(current).strip()
+        if message and not message.endswith(":"):
+            return f"{label}: {message}"
+        if current is exc and message:
+            label = f"{label}: {message.rstrip(':').rstrip()}"
+        current = current.__cause__ or (
+            None if current.__suppress_context__ else current.__context__
+        )
+    return f"{label}: no detail given"
+
+
+def _redacted(text: str, secret: str | None) -> str:
+    """`text` without `secret`, whichever way a library quoted it.
+
+    A credential read from a file often keeps its line break, and the error
+    that refuses it prints the value escaped, so the bare form is removed too.
+    """
+    if not secret:
+        return text
+    return text.replace(secret, "<redacted>").replace(
+        secret.strip() or secret, "<redacted>"
+    )
 
 
 class Probe(Protocol):
@@ -631,7 +668,7 @@ class LLMProbe:
         except Exception as exc:
             return (
                 f"gateway minted a key but /key/info could not confirm its "
-                f"properties at {where}: {type(exc).__name__}: {exc}"
+                f"properties at {where}: {_describe(exc)}"
             )
         if not self._key_is_model_constrained(info, aliases):
             return (
@@ -649,7 +686,7 @@ class LLMProbe:
         except Exception as exc:
             return (
                 f"gateway minted a model-constrained key but /spend/logs/v2 did "
-                f"not answer at {where}: {type(exc).__name__}: {exc}"
+                f"not answer at {where}: {_describe(exc)}"
             )
         return None
 
@@ -693,7 +730,7 @@ class LLMProbe:
             else:
                 detail = (
                     f"LLM completion failed for alias `{alias}` at {where}: "
-                    f"{type(exc).__name__}: {exc}"
+                    f"{_describe(exc)}"
                 )
         return LLMAliasResult(
             alias=alias,
@@ -721,7 +758,7 @@ class LLMProbe:
             )
         return (
             f"LLM gateway key-management API failed at {where}: "
-            f"{type(exc).__name__}: {exc}"
+            f"{_describe(exc)}"
         )
 
     @staticmethod
@@ -840,14 +877,14 @@ class TemporalProbe:
                 address=address,
                 namespace=namespace,
                 namespace_exists=False,
-                detail=f"Temporal at {address} could not confirm namespace `{namespace}`: {type(exc).__name__}: {exc}{whose}",
+                detail=f"Temporal at {address} could not confirm namespace `{namespace}`: {_describe(exc)}{whose}",
             )
         except Exception as exc:
             return TemporalSnapshot(
                 address=address,
                 namespace=namespace,
                 namespace_exists=False,
-                detail=f"Temporal at {address} did not answer: {type(exc).__name__}: {exc}{whose}",
+                detail=f"Temporal at {address} did not answer: {_describe(exc)}{whose}",
             )
 
         return TemporalSnapshot(
@@ -919,7 +956,10 @@ class MemoryProbe:
                 return MemorySnapshot(
                     backend="hindsight",
                     reachable=False,
-                    detail=f"could not reach hindsight at {url}: {type(exc).__name__}: {exc}",
+                    detail=_redacted(
+                        f"could not reach hindsight at {url}: {_describe(exc)}",
+                        os.environ.get(config.memory.api_key_env or ""),
+                    ),
                 )
             finally:
                 if client is not None:
@@ -1036,7 +1076,7 @@ class TelemetryProbe:
             return TelemetrySnapshot(
                 mode="otlp",
                 exported=False,
-                detail=f"could not export to OTLP endpoint {endpoint}: {type(exc).__name__}: {exc}",
+                detail=f"could not export to OTLP endpoint {endpoint}: {_describe(exc)}",
             )
         finally:
             if client is not None:
@@ -1050,6 +1090,41 @@ class TelemetryProbe:
             passed=snapshot.exported,
             detail=snapshot.detail,
         )
+
+
+#: Where the Bot API lives, for a report that could not reach it.
+_TELEGRAM_HOST = "api.telegram.org"
+#: Calls made before an unreachable Telegram fails the check, and the seconds
+#: between them.
+_TELEGRAM_CONNECT_ATTEMPTS = 3
+_TELEGRAM_RETRY_PAUSE_S = 1.0
+
+
+async def _call_telegram(call: Callable[[], Awaitable[Any]]) -> Any:
+    """Make one Bot API call, again if its connection never opened.
+
+    Only `httpx.ConnectError`: no connection means no request, so nothing can
+    happen twice. Any later failure — a read that broke, a server that hung up —
+    may have come after Telegram accepted a message, and repeating that would
+    page twice. A connect *timeout* is left alone for another reason: it already
+    waited the whole `escalation.timeout_s` this probe is bounded by.
+    """
+    for attempt in range(1, _TELEGRAM_CONNECT_ATTEMPTS + 1):
+        try:
+            return await call()
+        except Exception as exc:
+            if not isinstance(exc.__cause__, httpx.ConnectError):
+                raise
+            if attempt == _TELEGRAM_CONNECT_ATTEMPTS:
+                raise ServiceNotAnswering(
+                    "telegram",
+                    reason=(
+                        f"no connection to {_TELEGRAM_HOST} in {attempt} attempts "
+                        f"({_describe(exc)}); a network failure that may be "
+                        f"transient, so re-run `ergane install --verify`"
+                    ),
+                ) from exc
+        await asyncio.sleep(_TELEGRAM_RETRY_PAUSE_S)
 
 
 class EscalationProbe:
@@ -1106,15 +1181,17 @@ class EscalationProbe:
         failed = f"telegram did not identify a bot from {bot_token_env}"
         try:
             bot = _telegram_bot_factory(config.escalation, timeout_s=config.escalation.timeout_s)
-            me = await bot.get_me()
+            me = await _call_telegram(bot.get_me)
             failed = f"telegram bot @{me.username} cannot see the chat in {chat_id_env}"
-            await bot.get_chat(chat_id)
+            await _call_telegram(lambda: bot.get_chat(chat_id))
             proof = f"telegram bot @{me.username} can see the configured chat"
             if self._send_test_message:
                 failed = "could not deliver telegram test message"
-                message = await bot.send_message(
-                    chat_id=chat_id,
-                    text="ergane install --verify test message",
+                message = await _call_telegram(
+                    lambda: bot.send_message(
+                        chat_id=chat_id,
+                        text="ergane install --verify test message",
+                    )
                 )
                 sent = f"delivered a test message (message_id={message.message_id})"
             else:
@@ -1123,13 +1200,18 @@ class EscalationProbe:
                     "--send-test-message` sends one)"
                 )
         except Exception as exc:
+            # A service that did not answer has said nothing about the token or
+            # the chat, so its own sentence stands without `failed` before it.
+            reason = (
+                str(exc)
+                if isinstance(exc, ServiceNotAnswering)
+                else f"{failed}: {_describe(exc)}"
+            )
             return EscalationSnapshot(
                 adapter="telegram",
                 delivered=False,
                 # The token is part of every URL the transport builds.
-                detail=f"{failed}: {type(exc).__name__}: {exc}".replace(
-                    bot_token, "<redacted>"
-                ),
+                detail=_redacted(reason, bot_token),
             )
         return EscalationSnapshot(
             adapter="telegram",
@@ -1385,7 +1467,7 @@ async def verify_controlplane_async(
                 Finding(
                     check=probe.name,
                     passed=False,
-                    detail=f"probe failed unexpectedly: {type(exc).__name__}: {exc}",
+                    detail=f"probe failed unexpectedly: {_describe(exc)}",
                 )
             )
             continue
