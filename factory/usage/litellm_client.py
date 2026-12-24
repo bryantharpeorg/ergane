@@ -28,6 +28,7 @@ workflow's retry policy (R4), so nothing here loops on failure.
 from __future__ import annotations
 
 import hashlib
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from types import TracebackType
 from typing import Any, Iterable, Mapping
@@ -62,6 +63,21 @@ MASTER_KEY_ENV = "LITELLM_MASTER_KEY"
 _KEY_ALREADY_GONE = frozenset({400, 404})
 
 _REDACTED = "<redacted>"
+
+
+def redact_credential(text: str, credential: str | None) -> str:
+    """`text` without `credential`, whichever way a library quoted it.
+
+    A credential read from a file often keeps its line break. The error that
+    refuses to send it then prints the value escaped, which the value itself does
+    not match, so the escaped and the bare forms are removed too.
+    """
+    if not credential or not credential.strip():
+        return text
+    for form in (credential, credential.strip()):
+        escaped = repr(form.encode("utf-8", "surrogateescape"))[2:-1]
+        text = text.replace(form, _REDACTED).replace(escaped, _REDACTED)
+    return text
 
 
 def hashed_token(key: str) -> str:
@@ -105,8 +121,20 @@ class LiteLLMError(Exception):
         self.status = status
 
 
+@dataclass(frozen=True)
+class ModelDeployment:
+    """One server the gateway may send an alias to, as the gateway reports it.
+
+    `None` is a field it did not report. A gateway may hold several of these for
+    one alias and balance between them.
+    """
+
+    model: str | None
+    api_base: str | None
+
+
 class LiteLLMClient:
-    """Async admin client for the four endpoints this component touches.
+    """Async client for the proxy endpoints this component touches.
 
     Construct with an explicit `base_url`/`master_key` in tests, or with
     `from_env` in activities, where the credential must come from the worker
@@ -122,9 +150,15 @@ class LiteLLMClient:
         master_key: str,
         transport: httpx.AsyncBaseTransport | None = None,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
+        completion_timeout: float | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self._master_key = master_key
+        #: How long `chat_completion` waits; `None` means `timeout`. Apart from
+        #: it because a local model can take minutes to load for its first
+        #: token, and an admin call that takes minutes is a dead gateway.
+        self._completion_timeout = completion_timeout
+        self._timeout = timeout
         self._client = httpx.AsyncClient(
             base_url=self.base_url,
             headers={"Authorization": f"Bearer {master_key}"},
@@ -403,6 +437,51 @@ class LiteLLMClient:
                 return aliases
             page += 1
 
+    # --- readiness probes ---------------------------------------------------
+
+    async def model_deployments(self) -> dict[str, tuple[ModelDeployment, ...]]:
+        """What each alias is mapped to (`/model/info`).
+
+        The only place the gateway says it: `/v1/models` lists aliases, and a
+        completion echoes the alias it was sent. Two shapes are in use, a `data`
+        array with one entry per deployment and a mapping keyed by alias; an
+        entry in neither is left out.
+        """
+        body = await self._call("GET", "/model/info")
+
+        data = body.get("data")
+        entries: list[tuple[Any, Any]] = (
+            [(e.get("model_name"), e) for e in data if isinstance(e, dict)]
+            if isinstance(data, list)
+            else list(body.items())
+        )
+        found: dict[str, tuple[ModelDeployment, ...]] = {}
+        for alias, entry in entries:
+            params = entry.get("litellm_params") if isinstance(entry, dict) else None
+            if not isinstance(alias, str) or not isinstance(params, dict):
+                continue
+            model, api_base = params.get("model"), params.get("api_base")
+            deployment = ModelDeployment(
+                model=model if isinstance(model, str) and model else None,
+                api_base=api_base if isinstance(api_base, str) and api_base else None,
+            )
+            found[alias] = (*found.get(alias, ()), deployment)
+        return found
+
+    async def chat_completion(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        """One `/chat/completions` call, answered with the proxy's raw body.
+
+        For the probes that prove an alias answers before anything is dispatched
+        on it; no attempt completes through this client. A refusal raises
+        `LiteLLMError` with the proxy's own message, like every call here, and a
+        timeout keeps httpx's exception as its `__cause__`.
+        """
+        return await self._call(
+            "POST",
+            "/chat/completions",
+            payload=request,
+            timeout=self._completion_timeout,
+        )
 
     # --- plumbing -----------------------------------------------------------
 
@@ -413,10 +492,21 @@ class LiteLLMClient:
         *,
         params: Mapping[str, Any] | None = None,
         payload: Mapping[str, Any] | None = None,
+        timeout: float | None = None,
     ) -> dict[str, Any]:
-        """One admin request. Any failure becomes a credential-free error."""
+        """One request. Any failure becomes a credential-free error."""
         try:
-            response = await self._client.request(method, path, params=params, json=payload)
+            response = await self._client.request(
+                method,
+                path,
+                params=params,
+                json=payload,
+                timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout,
+            )
+        except httpx.TimeoutException as exc:
+            # httpx's own message is usually empty here.
+            waited = self._timeout if timeout is None else timeout
+            raise LiteLLMError(f"{method} {path} timed out after {waited:g}s") from exc
         except httpx.HTTPError as exc:
             raise LiteLLMError(
                 f"{method} {path} failed: {self._scrub(str(exc))}"
@@ -458,7 +548,9 @@ class LiteLLMClient:
         if detail is None:
             detail = response.text
 
-        return self._scrub(str(detail))[:500]
+        # One line: an HTML error page is mostly line breaks, and the reports
+        # this lands in are one line per finding.
+        return " ".join(self._scrub(str(detail)).split())[:500]
 
     def _scrub(self, text: str) -> str:
         """Remove the master key from text that is about to become an error.
@@ -468,4 +560,4 @@ class LiteLLMClient:
         reach by accident (SC-004), so the guarantee is enforced here rather
         than assumed of the server.
         """
-        return text.replace(self._master_key, _REDACTED) if self._master_key else text
+        return redact_credential(text, self._master_key)

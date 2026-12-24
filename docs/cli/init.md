@@ -28,6 +28,18 @@ it on your behalf would be writing that statement for you.
 Read-only. It judges readiness and exits, which is the cheapest way to find out
 what a repository is missing before anything is written.
 
+Its `control_plane` line summarises the host's checks, and running it as often as
+you like costs nothing: it sends no message on the escalation channel and spends
+no model token. The one check that would spend, `llm`, is left out, and the line
+says so and names the command that runs it:
+
+```bash
+ergane install --verify
+```
+
+A repository can therefore read as ready while a model alias is broken. Run that
+command when the control plane is new or has changed.
+
 ## `--wire`
 
 Wires the GitHub side to match what the declarations say:
