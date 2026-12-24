@@ -220,3 +220,112 @@ def test_demonstration_mode_returns_worked_story_alone_with_no_sentinel() -> Non
         tasks_text=tasks_md,
     )
     assert len(graph.nodes) == 1
+
+
+# --- a blank is where a scaffold puts it; a mention is not a blank -----------
+
+
+def _lines(text: str) -> list[int]:
+    return [line_no for line_no, _line in scan_sentinels(text)]
+
+
+def test_the_fresh_trio_reports_every_blank_it_was_generated_with(
+    trio: tuple[str, str, str],
+) -> None:
+    """Counted from the generator's own slots, not from the scanner's rule."""
+    spec_md, plan_md, tasks_md = trio
+    blanks = [
+        line_no
+        for line_no, line in enumerate(tasks_md.splitlines(), start=1)
+        if line.startswith(f"- [ ] {ERGANE_TODO}")
+    ]
+    assert len(blanks) == 4
+    assert (_lines(spec_md), _lines(plan_md), _lines(tasks_md)) == ([], [], blanks)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        f"{ERGANE_TODO} fill me in",
+        f"  {ERGANE_TODO} fill me in",
+        f"- {ERGANE_TODO} fill me in",
+        f"* {ERGANE_TODO} fill me in",
+        f"+ {ERGANE_TODO} fill me in",
+        f"1. {ERGANE_TODO} fill me in",
+        f"- [ ] {ERGANE_TODO} fill me in",
+        f"- [ ] T012 {ERGANE_TODO} fill me in",
+        f"- [ ] T012 [P] [US2-S1] {ERGANE_TODO} fill me in",
+        f"- [ ] [US2] {ERGANE_TODO} fill me in",
+        f"T012 [P] {ERGANE_TODO} fill me in",
+        f"- [ ] T012 [US2-S1] Draw the page. {ERGANE_TODO} name the scenario",
+        f"- [ ] T012 Put `x` in `y`. {ERGANE_TODO} say which `z`",
+    ],
+)
+def test_a_blank_in_any_position_a_task_line_can_give_it_is_reported(line: str) -> None:
+    assert scan_sentinels(f"# Tasks\n\n{line}\n") == [(3, line)]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"Every mandatory blank carries a grep-able {ERGANE_TODO} marker.",
+        f"- an `{ERGANE_TODO}` sentinel on every mandatory blank",
+        f"`{ERGANE_TODO}` per mandatory blank, none inside the fence",
+        f"- [ ] T003 Write `{ERGANE_TODO}` on each mandatory blank",
+        f"- [ ] T003 Write ``- [ ] {ERGANE_TODO}`` on each `mandatory` blank",
+        f"```text\n- [ ] {ERGANE_TODO} write the task\n```",
+        f"~~~~\n{ERGANE_TODO} write the task\n~~~\n{ERGANE_TODO} and this\n~~~~",
+    ],
+)
+def test_a_mention_of_the_token_is_not_a_blank(text: str) -> None:
+    assert scan_sentinels(text) == []
+
+
+def test_a_closed_fence_does_not_hide_a_blank_after_it() -> None:
+    text = f"```\n{ERGANE_TODO} example\n```\n\n- [ ] {ERGANE_TODO} real\n"
+    assert _lines(text) == [5]
+
+
+def test_a_code_span_on_its_own_line_opens_no_fence() -> None:
+    text = f"```{ERGANE_TODO}```\n\n- [ ] {ERGANE_TODO} real\n\n```\nexample\n```\n"
+    assert _lines(text) == [3]
+
+
+def test_an_unclosed_fence_is_ordinary_text_and_hides_nothing() -> None:
+    text = f"```yaml\nUS1:\n- [ ] {ERGANE_TODO} real\n\n- [ ] {ERGANE_TODO} real too\n"
+    assert _lines(text) == [3, 5]
+
+
+def test_the_spec_that_documents_the_token_scans_clean() -> None:
+    """106 introduced the token and was the first spec its check refused."""
+    spec_dir = (
+        Path(__file__).resolve().parents[1]
+        / "specs"
+        / "106-a-first-spec-scaffolds-validates-and-ships"
+    )
+    texts = [(spec_dir / name).read_text(encoding="utf-8") for name in ("spec.md", "plan.md", "tasks.md")]
+    assert any(ERGANE_TODO in text for text in texts), "106 no longer names the token"
+    assert [scan_sentinels(text) for text in texts] == [[], [], []]
+
+
+def test_a_finished_trio_that_names_the_token_derives(
+    run: Callable[..., Run], trio: tuple[str, str, str], tmp_path: Path
+) -> None:
+    """The refusal this fixes: a complete spec could not be compiled for
+    describing the marker."""
+    spec_md, plan_md, tasks_md = trio
+    finished = tasks_md.replace(f"- [ ] {ERGANE_TODO} ", "- [ ] ")
+    spec_dir = _write_trio(
+        tmp_path,
+        spec_md,
+        plan_md + f"\nThe scaffold writes an `{ERGANE_TODO}` marker on each blank.\n",
+        finished + f"\n\nA blank reads:\n\n```\n- [ ] {ERGANE_TODO} write the task\n```\n",
+    )
+    graph = tmp_path / "workgraph.json"
+
+    result = run(
+        "spec", "derive", str(spec_dir), "--target-repo", str(tmp_path), "-o", str(graph)
+    )
+
+    assert result.code == 0, result.stderr
+    assert graph.is_file()
