@@ -26,19 +26,16 @@ US4 "as its own small spec". This is that spec. It does three things:
 
 Nothing else was approved, and nothing else is here. See "Out of scope".
 
-**Spec 146** stays a draft. This spec replaces its US3 and US4 and takes nothing of
-its US1 and US2, which name the checks a refusal came from. It differs from 146 in
-these points:
+**Spec 146** stays a draft, with only its US1 and US2, which name the checks a
+refusal came from. This spec replaces the US3 and US4 it had until 2026-12-24, and
+differs from them in these points:
 
-- Ergane stops once the runs disagree. 146 makes every declared run (its FR-011).
+- Ergane stops once the runs disagree. 146 made every declared run (its FR-011).
 - A failure and a timeout agree, and a run that could not start is no evidence. In
-  146 any two different statuses disagree (its FR-013).
-- 146 has no highest count. Here it is 10, and a manifest that repeats a gate is
+  146 any two different statuses disagreed (its FR-013).
+- 146 had no highest count. Here it is 10, and a manifest that repeats a gate is
   refused when its gates cannot fit in the time they share.
 - `ergane build why` shows the runs too.
-
-Until 146 is trimmed, it still describes the same key and still lists the same
-finding. It cannot dispatch while it is a draft, so nothing is built twice.
 
 ## What happens today
 
@@ -137,9 +134,7 @@ render the retry prompt's evidence section, the escalation history and the
 
 ## Open questions
 
-None that stop the work. The one thing the operator has to do outside this spec is
-trim spec 146: remove its US3, its US4 and its second `fixes:` line. The recommended
-moment is the pull request that lands this draft.
+None that stop the work.
 
 ## Out of scope
 

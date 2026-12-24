@@ -122,13 +122,11 @@ The design below was built and tested in a throwaway copy of this tree on
 
 ## The spec's pull request
 
-Not a story's work. The operator does this when the draft lands or is flipped.
+Not a story's work. The operator does this when the draft is flipped. The spec count
+in `tests/test_218_profile_validator.py` was raised, and spec 146 trimmed, in the pull
+request that added this draft.
 
-1. `EXPECTED_CORPUS_SIZE` (`tests/test_218_profile_validator.py:18`) counts the spec
-   folders. Raise it by one in the pull request that adds this folder, or that test
-   goes red in the complete regression.
-2. Trim spec 146: remove its US3, its US4 and its second `fixes:` line.
-3. A new manifest key is a decision. Append this to `docs/decisions.md` under the
+1. A new manifest key is a decision. Append this to `docs/decisions.md` under the
    next free number when the spec is flipped to ready:
 
 ```markdown
@@ -144,7 +142,7 @@ doubts. A flake ledger and scheduled re-runs of the landing branch were declined
 2026-12-23 until there is a second report.
 ```
 
-4. The Refinement Record's `reviewed_revision` names a commit that was squashed away
+2. The Refinement Record's `reviewed_revision` names a commit that was squashed away
    when it landed. Before the flip to ready, set it to the landed commit, check the line
    anchors again, and run the validator from a clone that never held the old one.
 

@@ -2,7 +2,12 @@
 state: draft
 fixes:
   - verify/a-deterministic-gate-refusal-names-no-cause-an-operator-can-read
-  - verify/a-gate-that-runs-exactly-once-cannot-see-a-flaky-gate
+# TRIMMED 2026-12-24: US3, US4, FR-011 to FR-020 and the finding
+# verify/a-gate-that-runs-exactly-once-cannot-see-a-flaky-gate moved to spec 316
+# (a-gate-can-run-more-than-once). This spec keeps US1 and US2. Task and trap
+# numbers were kept, so the plan's traps 1, 2 and 8 to 12 are gone on purpose. The
+# notes below were written before the trim.
+#
 # DRAFTED 2026-09-04 by the refinement workflow (refinement-2026-09-04) from
 # docs/triage-2026-09-03-ergane-web-round3.md § "a-gate-refusal-names-what-refused"
 # (lines 294-311), against ergane-buildout at 602a92c.
@@ -38,19 +43,9 @@ fixes:
 # test name. Nothing in this factory records one today, so the naming half is the
 # prerequisite that makes a flake countable at all, and it is US1 and US2.
 #
-# BOTH KEYS ARE DECLARED, AND HERE IS THE AUDIT. The first key is fixed whole by
-# US1 (the row records what refused) and US2 (the operator reads it from
-# `ergane build status --json` without a re-run) — its summary names exactly those
-# two halves and nothing else. The second key asks for "some answer to 'would it
-# pass again'" and names three acceptable ones: a repeat count on one gate, a
-# nightly re-run of the landing branch, or a flake ledger keyed on test name. US3
-# and US4 together build the first — US3 the repetition and disagreement
-# mechanism, US4 the manifest declaration that drives it — and US1 supplies the
-# key the third would need. Neither the nightly re-run nor a cross-attempt ledger
-# is built; both are out of scope in the triage entry, and the reporter refused a
-# default-on repetition outright. If a future reader judges that partial, the
-# honest remedy is to reopen the second key rather than to read this note as a
-# whole-fix claim it does not make.
+# THE KEY. It is fixed whole by US1 (the row records what refused) and US2 (the
+# operator reads it from `ergane build status --json` without a re-run): its
+# summary names exactly those two halves and nothing else.
 #
 # NOT IN SCOPE. No third `GateStatus` member and no third `OverallVerdict`
 # member: a disagreement between executions is a recorded field, not a new
@@ -87,8 +82,7 @@ fixes:
 
 A node refused by the deterministic gate records `verdict: FAIL` with
 `judge_outcome: null`, and no surface an operator can reach names the check that
-failed. The chain is seven steps, and the last two are why a re-run does not
-close it.
+failed. The chain is six steps, and the last is why a re-run does not close it.
 
 1. A gate's entire account of its own failure is a text tail. `GateResult`
    carries `output_tail` at `factory/verify/models.py:403` — `GateResult`, the
@@ -116,29 +110,13 @@ close it.
    operator is not.**
 6. So the operator's only move is to re-run the suite by hand in the node's
    worktree, and a re-run answers a different question than the one asked,
-   because every gate is executed exactly once.
-   `factory/verify/gates.py:1447` — `_run_gate_list` and
-   `factory/verify/gates.py:1491` — `_run_gate_list_from_config` each iterate a
-   mapping of gate name to command — a mapping cannot hold one name twice — and
-   `factory/verify/factory_yaml.py:328` — `_read_gates` requires every gate value
-   to be a non-empty command string, so the manifest has no object form on which
-   a count could be declared. A gate failing 2 of 4 executions passes half the
-   attempts, and passing is the end of the matter.
-7. The vocabulary for the answer already exists and stopped one step short. The
-   `gate_contradictions` column at `factory/verify/store.py:241` is real and
-   populated, but `factory/verify/models.py:706` — `detect_gate_contradictions`
-   matches judge findings against gates *this attempt* recorded PASS. That is
-   judge-versus-measurement inside one execution. It is never
-   execution-versus-execution, and it never names a check.
+   because every gate is executed exactly once and a test may pass the second time.
 
 ## The rule this spec is asking for
 
 **A gate refusal is a record of what refused — the checks named where the
 runner's output format is recognised, the raw tail where it is not — readable by
-the operator from the attempt record itself; and a repository may declare that a
-named gate is executed more than once per attempt, so executions that disagree
-are recorded as a disagreement instead of being settled by whichever one
-happened to go last.**
+the operator from the attempt record itself.**
 
 What a gate records about the checks that refused it:
 
@@ -148,31 +126,14 @@ What a gate records about the checks that refused it:
 | non-PASS | yes | the names that runner printed, in the order printed |
 | non-PASS | no | **none**, and the tail remains the whole evidence, unchanged |
 
-What a gate records when repetition is declared for it:
-
-| repetitions declared for this gate | statuses across its executions | the reported row | disagreement |
-|---|---|---|---|
-| none declared | one execution | that execution's row, byte-identical to today | false |
-| N ≥ 2 | every execution PASS | the last execution's row | false |
-| N ≥ 2 | one distinct non-PASS status | the first non-PASS execution's row | false |
-| N ≥ 2 | more than one distinct status | the first non-PASS execution's row | **true** |
-
-Strictest-execution-wins is not a new policy. It is the rule
-`factory/verify/gates.py:1583` — `_to_result` already states for itself in its
-own docstring: fail-closed wherever the evidence is missing rather than merely
-expected.
-
 ### What this spec is not
 
 It is not a new verdict. No `GateStatus` member is added
 (`factory/verify/models.py:73` — `GateStatus` keeps exactly five) and no
 `OverallVerdict` member is added (`factory/verify/models.py:114` —
-`OverallVerdict` keeps exactly two). A disagreement is a field beside the status,
-never a status, so `factory/verify/models.py:950` — `gates_passed` and the
-verdict truth table are untouched.
+`OverallVerdict` keeps exactly two).
 
-It is not a change to how many times gates run. A repository that declares no
-repetition executes every gate once, exactly as today, and records that it did.
+It is not a change to how many times gates run. That is spec 316.
 
 It is not a flake ledger. Nothing correlates check names across attempts, across
 nodes or across epics; a name is recorded on the row that produced it, and what
@@ -189,9 +150,8 @@ word "failed".
 As the factory, when a deterministic gate refuses a node, I write down which
 checks refused it, so the fact survives the attempt that produced it.
 
-**Why this priority**: P1 and it depends on nothing. Every other story in this
-spec reads a field this one creates; without it US2 has nothing to report and the
-flake in US3 is countable only as an anonymous status change.
+**Why this priority**: P1 and it depends on nothing. The other story in this
+spec reads a field this one creates; without it US2 has nothing to report.
 
 **Independent Test**: Build a gate outcome carrying a recognised runner's failure
 summary, turn it into a result, and read the recorded names; do the same for an
@@ -276,101 +236,6 @@ query returns.
    **Then** the record carries no refusal line, because no gate produced a result
    there and a line invented for it would name a refusal that did not happen.
 
-### User Story 3 - A gate can be executed more than once, and a disagreement is recorded (Priority: P2)
-
-As the factory, when a gate is to be executed more than once per attempt, I run
-it that many times and record whether those executions disagreed, so a flake is a
-fact on the row rather than a coin toss nobody sees.
-
-**Why this priority**: P2, and it depends on US1's result shape. It is the
-mechanism half of the second ledger row, and it is separated from the declaration
-half (US4) because the two together are the size of a story that has already been
-refused unjudged in this repository — see plan.md § Sizing. It comes after the
-naming stories deliberately: a repetition primitive whose disagreements are
-anonymous would produce a second unreadable verdict, which is the defect the first
-two stories exist to end.
-
-**Independent Test**: Hand the gate runner a repetition view directly — the way
-`writes_view` is handed to it today — drive it with a scripted executor that
-returns different outcomes on successive executions, and read the single result
-the gate produced.
-
-**Acceptance Scenarios**:
-
-1. **Given** a repetition view declaring three executions for one gate and an
-   executor scripted to return PASS every time, **When** the gates are run,
-   **Then** the executor was invoked three times for that gate, the gate
-   contributed exactly one result, and the declaration order of the results is
-   unchanged — asserted by a committed test over the scripted executor's recorded
-   invocations.
-2. **Given** a repetition view declaring two executions and an executor scripted
-   to return PASS then FAIL, **When** the gates are run, **Then** the reported row
-   is the failing execution's own row — its status, its exit code, its duration
-   and its tail, none of them blended — and the row records two executions and a
-   disagreement.
-3. **Given** the same view and an executor scripted to return FAIL then FAIL with
-   the same status, **When** the gates are run, **Then** the row records two
-   executions and **no** disagreement, because both executions agreed about the
-   verdict.
-4. **Given** no repetition view at all, in each of the two gate-list runners,
-   **When** the gates are run, **Then** every gate is executed once, each row
-   records one execution and no disagreement, and a committed test asserts the
-   executor invocation count per gate is one in both runners — the control that a
-   diff changing the default cannot pass.
-5. **Given** a gate row recording a disagreement, **When** the deterministic half
-   of the verdict is composed, **Then** the composed result is decided by the
-   recorded status alone and `GateStatus` and `OverallVerdict` each still declare
-   the same members they declare today, asserted by a committed test that
-   enumerates both enums.
-6. **Given** a result recording an execution count and a disagreement, **When** it
-   is written to the verification store and read back, **Then** both round-trip;
-   and **Given** a stored row written before these fields existed, **When** it is
-   read back, **Then** it reads as one execution and no disagreement and no other
-   field moves.
-
-### User Story 4 - A repository declares which gate is executed more than once (Priority: P2)
-
-As an operator who suspects a gate is unreliable, I declare in the manifest that
-it runs more than once per attempt, and that declaration reaches the runner on the
-path my nodes actually take.
-
-**Why this priority**: P2, and it depends on US3's repetition view existing to
-fill. It is the half of the second ledger row an operator can reach: US3's
-mechanism is inert until a manifest can drive it.
-
-**Independent Test**: Load a manifest declaring `runs:` for one gate under each
-schema version, then resolve the same declaration through the candidate-parser
-protocol and confirm the gate was executed the declared number of times.
-
-**Acceptance Scenarios**:
-
-1. **Given** a v2 manifest declaring `runs: {test: 3}` beside a `gates:` block
-   that declares `test`, **When** the manifest is loaded, **Then** it parses and
-   the parsed configuration carries that mapping.
-2. **Given** a v2 manifest whose `runs:` entry names a gate the manifest does not
-   declare, **When** it is loaded, **Then** it is refused with a message naming
-   the entry and listing the declared gates; and **Given** an entry whose value is
-   not a whole number greater than zero, **When** it is loaded, **Then** it is
-   refused naming that value.
-3. **Given** one manifest body declaring `runs:`, loaded twice — once under
-   `version: 2` and once under `version: 1` — **When** each is loaded, **Then**
-   the v2 load parses and carries the mapping while the v1 load is refused as an
-   unknown top-level key. A committed test asserts both halves, and only the pair
-   can fail a diff that registered the key in the v1 tuple.
-4. **Given** a worktree that carries its own copy of the manifest parser, so the
-   runner takes the candidate-parser path, **When** a manifest declaring `runs:`
-   is resolved through that path, **Then** the declaration reaches the runner as a
-   repetition view and the gate is executed the declared number of times. A
-   committed test drives the candidate path with a scripted candidate result;
-   a test that only exercises the in-process configuration cannot satisfy this
-   scenario, and neither can one in which the accepted view is built and never
-   handed to the runner.
-5. **Given** an attempt whose gate row records a disagreement, **When** the retry
-   prompt's attempt block and the escalation message's gate line are composed,
-   **Then** each names the disagreement and the number of executions, so the next
-   attempt is not sent to rewrite working code — asserted against pasted rendered
-   output committed as evidence.
-
 ## Functional Requirements
 
 - **FR-001**: A `GateResult` MUST carry the names of the checks that refused it,
@@ -413,51 +278,6 @@ protocol and confirm the gate was executed the declared number of times.
 - **FR-010**: The escalation message's gate line
   (`factory/notify/messages.py:581` — `_gate_line`) MUST carry the named checks as
   a marker beside the contention and writes markers already rendered there.
-- **FR-011**: A gate for which a repetition view declares N executions MUST be
-  executed N times within its single manifest entry, in both
-  `factory/verify/gates.py:1416` — `_run_gate_list` and
-  `factory/verify/gates.py:1467` — `_run_gate_list_from_config`. The view MUST be
-  optional and gate-keyed, shaped like the `writes_view` those two runners already
-  take. The one-result-per-declared-gate contract and the declaration order of
-  results MUST NOT change.
-- **FR-012**: The reported row MUST be one execution's own row — the first
-  non-PASS execution if there is one, otherwise the last — with its own status,
-  exit code, duration and tail. Only the execution count and the disagreement
-  flag may be computed across executions.
-- **FR-013**: The result MUST record how many times the gate was executed and
-  whether the executions disagreed, disagreement being more than one distinct
-  status across them; both MUST be defaulted fields on
-  `factory/verify/models.py:362` — `GateResult` and MUST round-trip through the
-  store codecs, with absent read as one execution and no disagreement.
-- **FR-014**: A gate for which no repetition is declared MUST behave exactly as
-  today: it is executed once, its row records one execution and no disagreement,
-  and no other recorded field moves. This MUST hold in both runners.
-- **FR-015**: A disagreement MUST NOT add a `GateStatus` member, MUST NOT add an
-  `OverallVerdict` member, and MUST NOT change
-  `factory/verify/models.py:950` — `gates_passed`, which stays decided by the
-  reported status alone.
-- **FR-016**: A v2 manifest MUST accept a top-level `runs:` mapping of declared
-  gate name to a whole number of executions greater than zero, sparse the way
-  `factory/verify/factory_yaml.py:397` — `_read_timeouts` is: absent means nothing
-  declared.
-- **FR-017**: A `runs:` entry naming a gate the manifest does not declare MUST be
-  refused, naming the entry and listing the declared gates; an entry whose value
-  is not a whole number greater than zero MUST be refused naming that value.
-- **FR-018**: `runs:` MUST be refused on a v1 manifest as an unknown top-level
-  key. It MUST be registered in `_V2_TOP_LEVEL_KEYS`
-  (`factory/verify/factory_yaml.py:134`) and MUST NOT be registered in
-  `_TOP_LEVEL_KEYS` (`factory/verify/factory_yaml.py:109`).
-- **FR-019**: The declaration MUST reach the runner through the candidate-parser
-  protocol as well as through the in-process configuration —
-  `factory/verify/gates.py:205` — `_AcceptedConfig` and
-  `factory/verify/gates.py:1045` — `_interpret_candidate` — because a worktree
-  carrying its own parser takes that path, which is every Ergane node; and
-  `factory/verify/gates.py:1289` — `run_gates` MUST hand the accepted view to
-  `factory/verify/gates.py:1416` — `_run_gate_list`, because a view lifted off the
-  acceptance and never passed on is the same defect one step later.
-- **FR-020**: A disagreement MUST be named, with its execution count, in the retry
-  prompt's attempt block (`factory/workgraph/prompt.py:843` — `_attempt_block`)
-  and in the escalation gate line.
 
 ## Work Graph
 
@@ -469,33 +289,8 @@ US2:
   depends_on: []
   depends_on_merged: [US1]
   implements: [FR-006, FR-007, FR-008, FR-009, FR-010]
-US3:
-  depends_on: []
-  depends_on_merged: [US2]
-  implements: [FR-011, FR-012, FR-013, FR-014, FR-015]
-US4:
-  depends_on: []
-  depends_on_merged: [US3]
-  implements: [FR-016, FR-017, FR-018, FR-019, FR-020]
 ```
 
-Three `depends_on_merged` edges and no pass-edges, declared rather than left
-inferred (069-US2 FR-007). US2 reads the field US1 adds to `GateResult` and would
-have nothing to report before it merges; the edge is therefore correctness of
-sequencing rather than freedom from contention, and US2's own production files —
-`factory/workgraph/workflow.py` and `factory/notify/messages.py` — are ones US1
-never opens.
-
-The US2 → US3 edge is contention rather than sequencing. US3 adds two more fields
-to the same `GateResult` US1 extends, threads them through the same two store
-codecs and edits the same `factory/verify/gates.py` US1 edits; US2 in turn edits
-`factory/verify/models.py`, the file US1 and US3 both open. Three stories editing
-one module concurrently would each pass their own gate and collide in the queue,
-so the ordering is declared at dispatch instead of discovered at merge.
-
-The US3 → US4 edge is both. US4 fills the repetition view US3 defines — a
-declaration with no mechanism to drive is parsed and never read, which is trap 1's
-defect written into the Work Graph — and US4's disagreement markers land in
-`factory/notify/messages.py:581` — `_gate_line`, the function US2 also edits, and
-in `factory/verify/gates.py`, the file US3 also edits. Merging US3 first is what
-makes US4's own gate a real test of the pair.
+One `depends_on_merged` edge and no pass-edge, declared rather than left inferred
+(069-US2 FR-007). US2 reads the field US1 adds to `GateResult` and would have
+nothing to report before it merges.
