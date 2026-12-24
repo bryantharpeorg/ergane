@@ -2827,10 +2827,14 @@ async def test_a_verify_raise_in_recovery_still_teardowns_and_propagates(
         workflow_module.EpicWorkflow._verify = original_verify
 
     # The exception is caught by the reaper (FR-005), not swallowed by the
-    # bracket: the node ends KILLED carrying the exception text.
+    # bracket. That was the last cycle, so the operator was asked, and silence
+    # ended the node, which still carries the exception text.
     assert status.epic_state == EpicState.COMPLETED
+    assert len(script.escalation_requests) == 1
     assert status.nodes["us1"].state == NodeState.KILLED
-    assert status.nodes["us1"].terminal_reason == "forced recovery verify raise"
+    assert status.nodes["us1"].terminal_reason == (
+        "the landing's recovery stopped: forced recovery verify raise"
+    )
 
     # The recovery key was torn down exactly once.
     recovery_teardowns = [
