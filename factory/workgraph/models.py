@@ -512,6 +512,9 @@ class NodeRecord:
     #: D-129: whether a recovery has touched the worktree since the landing was
     #: last offered. Until one has, the tree is exactly what `last_result` passed.
     tree_in_recovery: bool = False
+    #: Why this node's last landing recovery stopped part way, `None` unless one
+    #: did. The page about a landing with no recovery left reads it.
+    recovery_stopped: str | None = None
     #: 272-US4: current ladder's first attempt in the lifetime history.
     ladder_history_start: int = 0
     #: 272-US4: current ladder's first escalation in the lifetime history.

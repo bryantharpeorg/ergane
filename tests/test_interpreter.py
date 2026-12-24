@@ -2785,8 +2785,9 @@ async def test_a_verify_raise_in_recovery_still_teardowns_and_propagates(
     script = ScriptedWorld(
         {"us1": [passing()]},
         client=env.client,
+        press="KILL",
     )
-    script.script_landing("us1", checks_failed_snapshot(), merged_snapshot())
+    script.script_landing("us1", checks_failed_snapshot())
     script.script_sync("us1", clean=True, base_ref="c0ffee")
 
     original_verify = workflow_module.EpicWorkflow._verify
@@ -2827,7 +2828,7 @@ async def test_a_verify_raise_in_recovery_still_teardowns_and_propagates(
         workflow_module.EpicWorkflow._verify = original_verify
 
     # The exception is caught by the reaper (FR-005), not swallowed by the
-    # bracket. That was the last cycle, so the operator was asked, and silence
+    # bracket. That was the last cycle, so the operator was asked, and their KILL
     # ended the node, which still carries the exception text.
     assert status.epic_state == EpicState.COMPLETED
     assert len(script.escalation_requests) == 1

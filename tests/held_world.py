@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import functools
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Container, Iterable
 from typing import Any
 
 import pytest
@@ -45,8 +45,8 @@ class HeldWorld(ScriptedWorld):
 
     A held activity is entered, records itself in `holding`, and stays open until
     `release()`. A failing one raises `failing[key]` every time it is tried, after
-    the scripted activity has recorded the request. `raises_on[key]` is the one call
-    that raises, past every retry, before anything is recorded.
+    the scripted activity has recorded the request. `raises_on[key]` is the call that
+    raises, or the calls that do, past every retry and before anything is recorded.
     """
 
     def __init__(
@@ -55,13 +55,16 @@ class HeldWorld(ScriptedWorld):
         *,
         held: Iterable[tuple[str, str]] = (),
         failing: dict[tuple[str, str], str] | None = None,
-        raises_on: dict[tuple[str, str], int] | None = None,
+        raises_on: dict[tuple[str, str], int | Container[int]] | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(script, **kwargs)
         self.held = set(held)
         self.failing = dict(failing or {})
-        self.raises_on = dict(raises_on or {})
+        self.raises_on = {
+            key: (calls,) if isinstance(calls, int) else calls
+            for key, calls in (raises_on or {}).items()
+        }
         self._asked: Counter[tuple[str, str]] = Counter()
         self.holding: set[tuple[str, str]] = set()
         self._let_go = asyncio.Event()
@@ -82,7 +85,7 @@ class HeldWorld(ScriptedWorld):
         async def intercepted(request: Any) -> Any:
             key = (name, node_of(request))
             self._asked[key] += 1
-            if self._asked[key] == self.raises_on.get(key):
+            if self._asked[key] in self.raises_on.get(key, ()):
                 raise ApplicationError(RAISED, type="WORKTREE_FAILED", non_retryable=True)
             if key in self.held and not self._let_go.is_set():
                 self.holding.add(key)

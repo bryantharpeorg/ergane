@@ -119,6 +119,7 @@ from temporalio.common import RetryPolicy, VersioningBehavior
 from temporalio.exceptions import (
     ActivityError,
     ApplicationError,
+    ChildWorkflowError,
     TimeoutError as ActivityTimeoutError,
     TimeoutType,
     is_cancelled_exception,
@@ -2788,7 +2789,7 @@ class EpicWorkflow:
             bracket = self._owner_brackets.get(node_id)
             if bracket is not None:
                 await self._close_codex_owner_bracket(node_id, bracket, None)
-            await self._settle_stopped_landing(record)
+            await self._settle_stopped_landing(record, exc)
             workflow.logger.exception(
                 "node %s coroutine raised; left %s", node_id, record.state.value
             )
@@ -2797,15 +2798,17 @@ class EpicWorkflow:
         if self._nodes[node_id].state not in {NodeState.PASSED, NodeState.MERGED}:
             self._lock_out_dependents(resolved)
 
-    async def _settle_stopped_landing(self, record: NodeRecord) -> None:
+    async def _settle_stopped_landing(self, record: NodeRecord, exc: Exception) -> None:
         """Make a story whose coroutine raised agree with its landing.
 
         The scheduler reads the landing by itself. A REJECTED one gets another
         recovery, so its story has not ended: called KILLED, it took the stories
         behind it along and then merged. The tree is in recovery by then, so the
-        next cycle is a charged one, and a run of raises reaches the page. Any
-        other open landing has nobody left to drive it and would hold the epic
-        open for good, so it ends with its story. A kill ends landings itself.
+        next cycle is a charged one, and with none left the page says what stopped
+        this one. A park that could not save its tree is still the park that was
+        asked for. Any other open landing has nobody left to drive it and would
+        hold the epic open for good, so it ends with its story, as a killed
+        landing does. A kill ends landings itself.
         """
         landing = record.landing
         if (
@@ -2816,12 +2819,32 @@ class EpicWorkflow:
         ):
             return
         if landing.state == LandingState.REJECTED and record.ending_answer is None:
+            if not isinstance(exc, ChildWorkflowError):
+                # Only a page is a child, and one that could not be sent says
+                # nothing about the recovery before it.
+                record.recovery_stopped = record.terminal_reason
             # What a rejected landing waiting for its recovery already reads as.
             record.state = NodeState.ENQUEUED
             record.terminal_reason = f"{_RECOVERY_REASON}stopped: {record.terminal_reason}"
             return
-        await self._withdraw_ended_landing(self._graph, record)
+        graph = self._graph
+        if record.ending_answer == EscalationChoice.PAUSE_EPIC.value:
+            # The answer was read against the merge and withdrawn already. The tree
+            # stays as it is, because its work may be on no branch.
+            record.landing = replace(landing, state=LandingState.KILLED)
+            record.state = _PARKED
+            return
+        if await self._merged_meanwhile(graph, record):
+            # The request to queue it can have worked and only its answer been lost.
+            _report_housekeeping(
+                record, f"stopped before its merge was read: {record.terminal_reason}"
+            )
+            record.terminal_reason = None
+            return
+        await self._withdraw_ended_landing(graph, record)
+        await self._tidy_up(graph, record, packet_outcome="killed")
         record.landing = replace(record.landing, state=LandingState.KILLED)
+        await self._finalize_node_packet(graph, record.node_id, record, outcome="killed")
 
     async def _kill_landings(self, graph: WorkGraph) -> None:
         """Take every open landing out of the queue and stop polling it (US1).
@@ -6884,6 +6907,8 @@ class EpicWorkflow:
           KILL_EPIC]` (FR-007). `RETRY` grants exactly one more cycle; 1h
           silence or `KILL` ends the node KILLED, branch preserved (FR-008);
           `PAUSE_EPIC` parks the node and pauses the epic; `KILL_EPIC` ends both.
+        - **A cycle that a failed step stopped** → the next cycle, or with none
+          left a page that names the failure, where silence pauses the epic.
         - **A spent usage window** → wait, then the same cycle again. A run of
           them pages on its own bound, and there silence pauses the epic.
 
@@ -6955,6 +6980,15 @@ class EpicWorkflow:
             # Exhaustion gates the automatic cycle. An operator's RETRY is not an
             # automatic cycle — it is one more cycle, granted by hand.
             if not granted and landing.recovery_cycles >= config.max_recovery_cycles:
+                if record.recovery_stopped is not None:
+                    # The last cycle never reached an end, so this is not yet the
+                    # exhaustion below, whose page says the recovery ran.
+                    await self._ask_about_an_unrun_recovery(
+                        graph, request, resolved, sources, judge, record,
+                        _RecoveryNeverRan(record.recovery_stopped),
+                        granted=True, part_way=True,
+                    )
+                    return
                 await self._escalate_and_apply(
                     graph, request, resolved, sources, judge,
                     # The one page raised before anything touches the worktree.
@@ -7281,6 +7315,7 @@ class EpicWorkflow:
     @staticmethod
     def _forget_the_last_recovery(record: NodeRecord) -> None:
         """Drop the reason an earlier recovery gave, now that another one starts."""
+        record.recovery_stopped = None
         if (record.terminal_reason or "").startswith(_RECOVERY_REASON):
             record.terminal_reason = None
 
@@ -7299,6 +7334,7 @@ class EpicWorkflow:
         never_ran: _RecoveryNeverRan,
         *,
         granted: bool,
+        part_way: bool = False,
     ) -> None:
         """Ask about a recovery that never ran, rather than try it again.
 
@@ -7307,6 +7343,9 @@ class EpicWorkflow:
         same reason silence pauses the epic (095-US2): nothing here is a reason
         to end a story that passed. `granted` is whether a `RETRY` starts a
         hand-granted cycle, or the one the landing was already entitled to.
+
+        `part_way` is a recovery that a failed step stopped. It keeps its cycle,
+        because an agent may have run by then. The rest is the same question.
         """
         resolution = await self._escalate_landing(
             graph,
@@ -7314,9 +7353,14 @@ class EpicWorkflow:
             record,
             retry_grants_work=True,
             note=(
-                "The recovery for this landing did not run, so it spent no recovery "
-                "cycle, and nothing here is about the story's work.\n"
-                f"{never_ran.reason}\n"
+                (
+                    "The last recovery for this landing stopped part way on the "
+                    "failure below, which is no verdict on the story's work.\n"
+                    if part_way
+                    else "The recovery for this landing did not run, so it spent no "
+                    "recovery cycle, and nothing here is about the story's work.\n"
+                )
+                + f"{never_ran.reason}\n"
                 "On this page, whatever the button legend below says, RETRY starts "
                 "the recovery again. Fix the cause first, or it will end here again."
             ),

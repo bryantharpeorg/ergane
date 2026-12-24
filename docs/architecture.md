@@ -806,6 +806,14 @@ again, nothing retries by itself, and silence (or a page nobody received) pauses
 instead of ending the node, as the ladder does for the same causes (095-US2, 142-US2). A tree
 that passes with no agent has still passed.
 
+A recovery can also stop part way, when one of its steps fails past its retries: the sync, the
+attempt's key, the check log, the salvage before the push. An agent may have run by then, so
+its cycle stays spent. While a cycle is left, the next recovery starts by itself. With none
+left, the page names the failure, `RETRY` runs the recovery once more, and silence pauses the
+epic here too. A landing whose pull request was opened but never confirmed as queued has no
+recovery to start. Its pull request is read once more, and the node ends MERGED if that shows a
+merge and KILLED if not.
+
 Once a landing is confirmed merged, the node's worktree is removed and its branch is renamed
 to `archive/factory/<epic>/<node>/<sha12>`, here and on `origin`, so no landed story leaves a
 `factory/...` branch behind. `origin` gets the commit it already had. Files the tree still
