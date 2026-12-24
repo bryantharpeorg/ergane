@@ -42,6 +42,7 @@ from tests.stub_agent import (
     last_invocation,
     write_control,
 )
+from tests.target_repo import git
 
 EPIC = "011-agent-sandbox"
 NODE = "us3"
@@ -235,10 +236,17 @@ async def test_write_to_target_repo_working_tree_fails_and_leaves_tree_unchanged
     tmp_path: Path,
     factory_root: Path,
     per_node_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """US3-S1 / FR-004: a write outside the mount set fails at the OS."""
     if not _bwrap_available():
         pytest.skip(f"{BWRAP_BACKEND_BINARY} not available on this host")
+
+    # A host whose git has no identity, which is what a hosted runner is. The
+    # fixture's commit has to carry its own, and an operator's global identity
+    # must not hide it when it does not.
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_SYSTEM", os.devnull)
 
     repo = _build_target_repo(tmp_path)
     target_file = repo / "invasion.txt"
@@ -248,11 +256,8 @@ async def test_write_to_target_repo_working_tree_fails_and_leaves_tree_unchanged
     # be recorded as pre-existing content and excluded from the finding —
     # correct behavior (US1-S3, as overridden), but noise for the "nothing
     # happened" assertion this test makes below.
-    subprocess.run(["git", "-C", str(repo), "add", "invasion.txt"], check=True)
-    subprocess.run(
-        ["git", "-C", str(repo), "commit", "--quiet", "-m", "operator file the agent must not touch"],
-        check=True,
-    )
+    git(repo, "add", "invasion.txt")
+    git(repo, "commit", "--quiet", "-m", "operator file the agent must not touch")
     original = target_file.read_text(encoding="utf-8")
 
     worktree = tmp_path / "worktrees" / EPIC / NODE
