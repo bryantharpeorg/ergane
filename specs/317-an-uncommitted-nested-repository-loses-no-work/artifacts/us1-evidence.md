@@ -53,28 +53,28 @@ fixtures cannot discover the enclosing checkout (no source or test altered):
 printf 'gitdir: /nonexistent-ergane-317-test-barrier\n' > .factory-tmp/pytest/.git
 ```
 
-Attempt 4: development command above, without `--tb=line`. Output:
+Attempt 5: development command above, without `--tb=line`. Output:
 
 ```text
-============================ 1213 passed in 11.44s =============================
+============================ 1213 passed in 11.84s =============================
 ```
 
-Attempt 4: run the new story tests before the findings module and the reported
-lifecycle failure, in one process with empty `HOME` and the gate's git identity
-(no manifest `caches` declared), to check for state leaking from this story:
+Attempt 5: reproduce both reported failures with empty `HOME` and the gate's
+git identity (no manifest `caches` declared):
 
 ```bash
-env -i PATH="$PATH" ${LANG:+LANG="$LANG"} ${UV_CACHE_DIR:+UV_CACHE_DIR="$UV_CACHE_DIR"} HOME="$(mktemp -d "$PWD/.factory-tmp/gate-home.XXXXXX")" GIT_AUTHOR_NAME="Ergane Gate" GIT_AUTHOR_EMAIL=gate@ergane.local GIT_COMMITTER_NAME="Ergane Gate" GIT_COMMITTER_EMAIL=gate@ergane.local bash -c 'uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/isolated-order" tests/test_317_us1_an_uncommitted_nested_repository_is_saved.py tests/test_runtime_root_findings.py tests/test_attestation_lifecycle.py::test_terminal_lifecycle_captures_then_finalizes_the_node_packet[merged-MERGED]'
+env -i PATH="$PATH" ${LANG:+LANG="$LANG"} ${UV_CACHE_DIR:+UV_CACHE_DIR="$UV_CACHE_DIR"} HOME="$(mktemp -d "$PWD/.factory-tmp/gate-home.XXXXXX")" GIT_AUTHOR_NAME="Ergane Gate" GIT_AUTHOR_EMAIL=gate@ergane.local GIT_COMMITTER_NAME="Ergane Gate" GIT_COMMITTER_EMAIL=gate@ergane.local bash -c 'uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/gate-reproduction" tests/test_runtime_root_findings.py::test_legacy_only_root_reads_factory_doctor_db_and_warns_once "tests/test_attestation_lifecycle.py::test_terminal_lifecycle_captures_then_finalizes_the_node_packet[merged-MERGED]"'
 ```
 
 ```text
-============================== 36 passed in 2.21s ==============================
+============================== 2 passed in 0.85s ===============================
 ```
 
-Both tests are unchanged. The runtime-root resolver is unchanged; the lifecycle
-test scripts its diff, snapshot, output and salvage activities, and packet
-collection lists plain files without using the changed readers. No connection
-to this story's changes was found. Attempt 4, `git status --short` before commit:
+Saved gate logs show three warnings instead of one in the findings test and
+a pending packet instead of a completed one in the lifecycle test. Both tests
+and the resolver are unchanged; the lifecycle test scripts the changed readers,
+and packet collection lists plain files without them. No connection to this
+story's changes was found. Attempt 5, `git status --short` before commit:
 
 ```text
  M specs/317-an-uncommitted-nested-repository-loses-no-work/artifacts/us1-evidence.md
