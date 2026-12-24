@@ -527,8 +527,8 @@ class LLMProbe:
         # is answered before anything below asks for one, and before the persona
         # registry is read: there is nothing here to dial. An empty result set
         # fails in `evaluate`, which is right — nothing was verified.
-        direct = config.llm.direct
-        if config.llm.mode == "direct" and direct is not None:
+        if config.llm.mode == "direct" and config.llm.direct is not None:
+            direct = config.llm.direct
             return LLMSnapshot(
                 aliases=(),
                 persona_by_alias={},

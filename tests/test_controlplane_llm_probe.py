@@ -601,6 +601,46 @@ async def test_a_remote_gateways_own_loopback_server_is_not_looked_for_here(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "api_base",
+    ["os.environ/MODEL_SERVER", "http://[broken", "http://models.test:notaport/v1"],
+)
+async def test_a_mapping_that_is_no_usable_address_is_not_a_failure(
+    monkeypatch: pytest.MonkeyPatch, api_base: str
+) -> None:
+    """The alias answered. What could not be asked is unconfirmed, not broken."""
+    _mapped_gateway(monkeypatch, _info("openai/qwen-a", api_base))
+    _model_server(monkeypatch, ["qwen-a"])
+
+    _snapshot, finding = await _llm_finding()
+
+    assert finding.passed is True, finding.detail
+    assert "not confirmed" in finding.detail
+
+
+@pytest.mark.asyncio
+async def test_a_transport_that_raises_its_own_error_is_not_a_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Not every refusal to connect is an httpx error."""
+    _mapped_gateway(monkeypatch, _info("openai/qwen-a"))
+
+    def _raise(_request: httpx.Request) -> httpx.Response:
+        raise UnicodeError("label empty or too long")
+
+    monkeypatch.setattr(
+        verify_module,
+        "_model_server_client_factory",
+        lambda: httpx.AsyncClient(transport=httpx.MockTransport(_raise)),
+    )
+
+    _snapshot, finding = await _llm_finding()
+
+    assert finding.passed is True, finding.detail
+    assert "not confirmed" in finding.detail
+
+
+@pytest.mark.asyncio
 async def test_the_model_list_is_found_beside_a_base_without_v1_and_credentials_stay_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

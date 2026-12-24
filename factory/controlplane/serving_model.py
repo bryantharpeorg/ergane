@@ -118,8 +118,11 @@ class ServingModelCheck:
         for path in paths:
             try:
                 response = await self._client.get(f"{address}{path}")
-            except (httpx.HTTPError, httpx.InvalidURL):
-                # Nothing is listening, so the second path would wait for nothing.
+            except Exception:
+                # Nothing answered, so the second path would wait for nothing.
+                # Any error, not only httpx's: the address is whatever the
+                # gateway was configured with, and the alias itself has already
+                # answered, so no way of failing to ask may fail the check.
                 return ()
             try:
                 body = response.json() if response.status_code == 200 else None
