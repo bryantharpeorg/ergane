@@ -882,6 +882,12 @@ def _classify_alias(
     return "unowned-conflicting"
 
 
+def _ownership_entry(action: Mapping[str, Any]) -> dict[str, Any]:
+    if "record" in action:
+        return {"kind": "file", "digest": action["record"].digest}
+    return {"kind": "alias", "digest": action["digest"], "target": action["target"]}
+
+
 def install() -> InstallResult:
     """Plan and atomically apply one explicit skill installation."""
 
@@ -1000,14 +1006,41 @@ def install() -> InstallResult:
 
     for action in actions:
         state = action["state"]
-        absolute: Path = action["absolute"]
         if state in {"unchanged-owned"}:
-            current.append(absolute)
+            current.append(action["absolute"])
         elif state in {"unowned-conflicting", "identical-unowned", "modified-owned", "broken-alias", "parent-collision", "canonical-missing"}:
             collision_states[action["path"].as_posix()] = state
         elif state == "canonical-collision":
             collision_states[action["path"].as_posix()] = "canonical-collision"
-        elif action.get("apply") == "write":
+
+    # Ownership is recorded before the paths exist, so an install that stops
+    # partway leaves only paths its retry still owns. Nothing but an absent path
+    # is claimed, so nothing the operator already had is adopted, and the
+    # versions stay the prior ones until the last write below.
+    claims = {
+        action["path"].as_posix(): _ownership_entry(action)
+        for action in actions
+        if action["state"] == "absent"
+        and action["path"].as_posix() not in manifest_entries
+    }
+    if claims:
+        try:
+            _write_manifest(
+                path,
+                {**manifest_entries, **claims},
+                source_version=prior_document.get("source_version"),
+                package_version=prior_document.get("package_version"),
+            )
+        except OSError:
+            collision_states[str(MANIFEST_REL)] = "manifest-replace-failed"
+            return _install_result(
+                home, path, source_version, collision_states, current=current
+            )
+
+    for action in actions:
+        state = action["state"]
+        absolute: Path = action["absolute"]
+        if action.get("apply") == "write":
             try:
                 _ensure_parents(absolute)
                 _atomic_write_bytes(absolute, action["content"])
@@ -1041,20 +1074,11 @@ def install() -> InstallResult:
             continue
         if action["state"] == "upgraded" and action.get("kind") == "file" and action.get("apply") != "write":
             continue
-        if "record" in action:
-            fresh_entries[action["path"].as_posix()] = {
-                "kind": "file",
-                "digest": action["record"].digest,
-            }
-        elif action.get("kind") == "alias":
-            fresh_entries[action["path"].as_posix()] = {
-                "kind": "alias",
-                "digest": action["digest"],
-                "target": action["target"],
-            }
+        fresh_entries[action["path"].as_posix()] = _ownership_entry(action)
 
     if (
-        not created
+        not claims
+        and not created
         and not upgraded
         and fresh_entries == manifest_entries
         and prior_document.get("source_version") == source_version

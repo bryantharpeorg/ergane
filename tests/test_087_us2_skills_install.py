@@ -9,7 +9,7 @@ import os
 import shutil
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import pytest
 from factory.cli import skills
@@ -448,3 +448,85 @@ def test_declared_state_home_may_itself_be_a_link(
 
     assert install().collisions == ()
     assert manifest_path(home).is_file()
+
+
+def fail_manifest_replace(
+    monkeypatch: pytest.MonkeyPatch, when: Callable[[], bool]
+) -> None:
+    real_replace = os.replace
+
+    def failing_replace(source_path: Path, destination_path: Path) -> None:
+        if "manifest.json" in source_path.name and when():
+            raise OSError("manifest replace failed")
+        real_replace(source_path, destination_path)
+
+    monkeypatch.setattr(os, "replace", failing_replace)
+
+
+def test_first_install_that_cannot_record_ownership_creates_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = make_home(tmp_path, monkeypatch)
+    with monkeypatch.context() as interrupted:
+        fail_manifest_replace(interrupted, lambda: True)
+        failed = install()
+
+    assert (failed.created, failed.upgraded) == ((), ())
+    assert failed.collisions == (Collision(str(MANIFEST_REL), "manifest-replace-failed"),)
+    assert list(home.root.iterdir()) == []
+
+    retried = install()
+
+    assert retried.created
+    assert retried.collisions == ()
+
+
+def test_first_install_interrupted_before_its_last_write_recovers_on_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = make_home(tmp_path, monkeypatch)
+    with monkeypatch.context() as interrupted:
+        # Every manifest write after the first created path: only the last one.
+        fail_manifest_replace(
+            interrupted, lambda: (home.root / CANONICAL_SKILLS_ROOT).exists()
+        )
+        failed = install()
+
+    assert failed.created
+    assert failed.collisions == (Collision(str(MANIFEST_REL), "manifest-replace-failed"),)
+    # An unfinished install does not claim to be the version it was installing.
+    assert read_manifest(home)["package_version"] is None
+
+    retried = install()
+
+    assert set(retried.current) == set(failed.created)
+    assert (retried.created, retried.upgraded, retried.collisions) == ((), (), ())
+    assert read_manifest(home)["package_version"] == retried.package_version
+
+
+def test_file_added_at_the_same_version_is_not_claimed_when_its_write_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = make_home(tmp_path, monkeypatch)
+    install()
+    before = read_manifest(home)
+    advance_package(monkeypatch, {"floor-status/added.md": b"added\n"})
+    added = ".agents/skills/floor-status/added.md"
+    real_replace = os.replace
+    claimed: list[bool] = []
+
+    def failing_replace(source_path: Path, destination_path: Path) -> None:
+        if Path(destination_path).name == "added.md":
+            claimed.append(added in read_manifest(home)["entries"])
+            raise OSError("interrupted")
+        real_replace(source_path, destination_path)
+
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(os, "replace", failing_replace)
+        result = install()
+
+    assert claimed == [True]
+    assert Collision(added, "write-failed") in result.collisions
+    after = read_manifest(home)
+    assert after["package_version"] == before["package_version"]
+    assert added not in after["entries"]
