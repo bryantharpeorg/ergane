@@ -86,7 +86,11 @@ with workflow.unsafe.imports_passed_through():
         reset_roadmap_failures,
         send_roadmap_notice,
     )
-    from factory.notify.messages import roadmap_failure_notice, roadmap_recovery_notice
+    from factory.notify.messages import (
+        roadmap_failure_notice,
+        roadmap_recovery_notice,
+        roadmap_spec_failure,
+    )
     from factory.activities.roadmap_activities import (
         CloneInput,
         CountOpenInput,
@@ -1282,7 +1286,8 @@ class RoadmapWorkflow:
             failure_text = self._roadmap_failure_message(exc)
             try:
                 await self._report_roadmap_failure(
-                    request, f"roll_up_landed_spec({spec_dir}) failed: {failure_text}"
+                    request,
+                    roadmap_spec_failure("roll_up_landed_spec", spec_dir, failure_text),
                 )
             except Exception as report_exc:
                 workflow.logger.exception(
@@ -1318,7 +1323,9 @@ class RoadmapWorkflow:
         it survives workflow restarts. The roadmap-failure record is written
         before the send is attempted (FR-010): a notifier that is down loses the
         message, not the fact. Repetition is throttled so one message carries the
-        count instead of one message per failure (FR-009, acceptance 2).
+        count instead of one message per failure (FR-009, acceptance 2). The count
+        is per cause and per run, and a cause this run has already recorded comes
+        back as 0, which pages nobody.
 
         The page is a notice, not an escalation: no inline keyboard, no offered
         choice, no response deadline, and no pending escalation row (US2).
@@ -1356,7 +1363,9 @@ class RoadmapWorkflow:
 
         A successful pass resets the consecutive-failure count (FR-009,
         acceptance 3). If the store shows prior failures, a recovery message is
-        sent so the operator knows the scheduler is healthy again.
+        sent so the operator knows the scheduler is healthy again. A run that got
+        here with reads of its own failing has recovered from nothing: the store
+        keeps the causes this run recorded and answers 0.
         """
         roadmap_id = roadmap_workflow_id(request.specs_root)
         prior_count = await workflow.execute_activity(
@@ -1710,7 +1719,7 @@ class RoadmapWorkflow:
                 failure_text = self._roadmap_failure_message(exc)
                 await self._report_roadmap_failure(
                     request,
-                    f"drift_for_spec({spec_dir}) failed: {failure_text}",
+                    roadmap_spec_failure("drift_for_spec", spec_dir, failure_text),
                 )
                 cached[spec_dir] = False
                 return False
@@ -1776,7 +1785,9 @@ class RoadmapWorkflow:
                 failure_text = self._roadmap_failure_message(exc)
                 await self._report_roadmap_failure(
                     request,
-                    f"landed_for_spec({entry.spec_dir}) failed: {failure_text}",
+                    roadmap_spec_failure(
+                        "landed_for_spec", entry.spec_dir, failure_text
+                    ),
                 )
                 landed[entry.spec_dir] = None
         return landed
