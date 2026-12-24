@@ -326,11 +326,14 @@ look for one: not on `PATH`, in a host cache, in a deployment tree, in another
 checkout, nor, when this repository is Ergane itself, in this worktree's own
 copy.
 
-Size the work to fit comfortably below the ceiling. `git diff {base_ref} | wc -c`
-is a fair estimate, not the measurement. Never remove a required test or
-negative control to make room: reduce duplicated scaffolding and verbose
-committed evidence first, and keep full logs outside the judged patch. If the
-work cannot fit comfortably, ask the operator (below) rather than trimming."""
+Size the work to fit comfortably below the ceiling. Commit your work first, then
+`git diff {base_ref} | wc -c`
+gives an estimate, not the measurement, and it always reads low: it leaves out
+untracked files, and the factory adds a list of changed files (about one line per
+file). Leave at least a few KiB of room. Never remove a required test or negative
+control to make room: reduce duplicated scaffolding and verbose committed
+evidence first, and keep full logs outside the judged patch. If the work cannot
+fit comfortably, ask the operator (below) rather than trimming."""
 
 _OPERATOR_QUESTION = """## If you are blocked, ask the operator
 
