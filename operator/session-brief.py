@@ -482,7 +482,7 @@ def wake_lines(conn, taken_at: str, outcome: str, now: datetime) -> list[str]:
 
 
 def pull_requests() -> str:
-    raw = run(["gh", "pr", "list", "--state", "open", "--limit", "200", "--json",
+    raw = run(["gh", "pr", "list", "--state", "open", "--limit", "1000", "--json",
                "number,title,isDraft,mergeStateStatus,updatedAt,isCrossRepository"], timeout=20, **repo_cwd())
     every = json.loads(raw)
     # Anyone can open a pull request from a fork and write its title, and this text goes to an agent.
@@ -491,7 +491,7 @@ def pull_requests() -> str:
     cutoff = (clock() - timedelta(days=30)).isoformat()
     recent = [p for p in prs if p["updatedAt"] >= cutoff]
     stale = sorted(p["number"] for p in prs if p["updatedAt"] < cutoff)
-    count = "200+" if len(every) >= 200 else str(len(every))
+    count = "1000+" if len(every) >= 1000 else str(len(every))
     lines = [f"{count} open; all: {all_command(ALL_PRS, repo_checkout())}. Touched in the last 30 days, newest first:"]
     for pr in sorted(recent, key=lambda p: p["updatedAt"], reverse=True)[:10]:
         draft = "draft " if pr["isDraft"] else ""

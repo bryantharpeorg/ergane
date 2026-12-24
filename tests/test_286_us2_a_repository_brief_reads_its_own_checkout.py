@@ -308,7 +308,7 @@ def test_repository_reads_and_all_commands_name_their_folder(fixture, monkeypatc
         (["git", "rev-parse", "--short=8", "HEAD"], fixture.p, False),
         (["git", "status", "--porcelain"], fixture.p, False),
         (BOUNDS_READ, fixture.e, False),
-        (["gh", "pr", "list", "--state", "open", "--limit", "200", "--json",
+        (["gh", "pr", "list", "--state", "open", "--limit", "1000", "--json",
           "number,title,isDraft,mergeStateStatus,updatedAt,isCrossRepository"], fixture.p, False),
         (["uv", "run", "--quiet", "ergane", "findings", "list"], fixture.e, True),
         (["uv", "run", "--quiet", "ergane", "spec", "list", str(fixture.p / "specs")], fixture.e, True),

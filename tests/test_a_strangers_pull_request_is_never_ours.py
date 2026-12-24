@@ -472,7 +472,7 @@ def brief_of(tmp_path: Path, prs: list[dict[str, Any]]) -> tuple[str, list[str]]
 
     def run(argv: list[str], **_kwargs: Any) -> str:
         asked.extend(argv)
-        return json.dumps(prs)
+        return json.dumps(prs[:int(argv[argv.index("--limit") + 1])])
 
     namespace.update(clock=lambda: NOW, CHECKOUT=tmp_path, run=run)
     return namespace["pull_requests"](), asked
@@ -497,6 +497,15 @@ def test_a_strangers_title_never_reaches_an_operator_session(tmp_path: Path) -> 
     [strangers] = [line for line in body.splitlines() if "#41" in line]
     assert "#42" in strangers and "fork" in strangers
     assert "isCrossRepository" in asked[asked.index("--json") + 1].split(",")
+
+
+def test_many_strangers_do_not_push_our_own_out_of_the_brief(tmp_path: Path) -> None:
+    """GitHub lists the newest first, and the forks are taken out afterwards."""
+    strangers = [listed(1000 - n, "A stranger's", fork=True) for n in range(200)]
+
+    body, _ = brief_of(tmp_path, [*strangers, listed(40, "Our own work", fork=False)])
+
+    assert "- #40 CLEAN 2026-12-24 Our own work" in body.splitlines()
 
 
 def test_the_command_the_brief_gives_leaves_strangers_titles_out() -> None:
