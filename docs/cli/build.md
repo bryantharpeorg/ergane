@@ -43,6 +43,7 @@ artifact.
 | `-o`, `--output` | `<spec-dir>/workgraph.json` | write the artifact here instead |
 | `--delta` | | derive only the work that remains against the landed baseline |
 | `--json` | | emit validate/derive output as JSON instead of human prose |
+| `--rebuild-landed` | | build stories that have already landed again; see [`start`](#ergane-build-start) |
 | `--yes` | | skip the interactive confirmation |
 
 Plus every dial listed under `start` below.
@@ -54,6 +55,38 @@ Dispatch a graph that is already compiled.
 | argument | default | meaning |
 | --- | --- | --- |
 | `<graph>` | — | path to a compiled `workgraph.json` |
+| `--rebuild-landed` | | build stories that have already landed again |
+
+**It refuses to build a landed story again.** `start` and `ship` fetch the target
+repository and read its landing branch. If the graph holds a story that is there
+and whose spec text has not changed since, nothing starts: the refusal names each
+one with its commit and prints the `--delta` command that builds only what
+remains, or says that nothing does. A story whose text changed since it landed is a
+rebuild, and starts.
+`--rebuild-landed` starts the graph anyway, for work that was reverted. When the
+history cannot be read, a note says so and nothing is held back. The roadmap does
+not need this: it derives its own delta.
+
+**It refuses to start an epic on a worker running different code.** While another
+epic is running, `start` and `ship` compare the CLI's revision with the version a
+new epic would run on: the current one after an
+[`ergane worker deploy`](worker.md), or the one worker of a floor that never
+deployed. Epics still draining on an older version hold nothing back. With no epic
+running there is no comparison. A checkout is compared by commit and a packaged
+install by version: two packages of one version match, a packaged CLI refuses
+nothing against a checkout's worker, and a checkout's CLI is refused by a packaged
+worker, because the two cannot be compared. `ergane build status` prints the same
+difference as a notice.
+
+**It refuses a loopback gateway when the engine is a container.** The gateway's
+address is resolved here and used by the worker, and inside the container
+`localhost` is the container. While the engine's identity record exists, `start`,
+`ship` and `roadmap start` refuse a loopback address, or `0.0.0.0`, which reaches
+the same machine. They name it and what supplied it: `LITELLM_PROXY_URL`, the
+config file or `--proxy-url`. Give an address that the host and the container both
+reach. A container that was killed can leave its record behind; the refusal prints
+the path to remove. `ergane init` says the same in the line it prints about the
+schedule, and goes ahead.
 
 ### The dials, shared by `ship`, `start` and [`roadmap start`](roadmap.md)
 
@@ -107,7 +140,10 @@ Read-only, and needs no Temporal server. It reports stored verifications by node
 attempt and dispatch, including the verdict, what the judge answered, and, when
 the judge scored it, the diff check's recorded size decision: abridged, whole, or
 not recorded. `judge not run` means a gate or the output check failed first, the
-story has no scenarios, or the loop excludes the judge.
+story has no scenarios, or the loop excludes the judge. An attempt the output
+check refused prints the cause under its line: no diff, missing artifacts, the
+paths the diff may not carry and the rule for each, or its size against the limit
+with the largest files.
 
 The human `judge input` token describes that diff check. Gate evidence also
 uses space in the final judge prompt, so a `whole` token alone does not prove
@@ -123,9 +159,10 @@ those cases; neither establishes a completed or fully observed attempt.
 ### `ergane build why <epic-id> [<node-id>]`
 
 Read-only. Why a node failed, in one answer: each recorded attempt with its
-verdict, the failing gate and a bounded tail of its output, and the judge's
-feedback, latest first; then the transcript directory, the merge queue's outcomes
-and the terminal reason. Without a node id it answers for every node of the epic.
+verdict, the failing gate and a bounded tail of its output, why the output check
+refused it, and the judge's feedback, latest first; then the transcript
+directory, the merge queue's outcomes and the terminal reason. Without a node id
+it answers for every node of the epic.
 
 It does not wait for the node to end. A node on its second attempt prints
 `now: RUNNING attempt 2` and then what failed the first. Attempt numbers restart
@@ -133,6 +170,13 @@ with each dispatch, so rows an earlier one left are headed `earlier dispatch`:
 the stored attempts are compared with the run the epic is on now.
 `no failure to explain` means the node passed or merged, or is still going with
 no failed attempt behind it.
+
+**A fix to the criteria does not reach a node that has started.** Each node is held
+to the spec as it stood when it started, for every attempt, while the standards
+document is read again for each one. When spec.md has changed since, or the node
+edited its own copy, `why`, `attempts` and the escalation page print
+`criteria drift` with the snapshot's hash. To hold the story to new criteria,
+[`reset`](#steering) it and dispatch again.
 
 The attempts come from the verification store and outlive the workflow. The queue
 outcomes and the terminal reason come from the running epic, and are named as

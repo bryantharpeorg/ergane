@@ -133,7 +133,9 @@ async def test_real_start_freezes_explicit_input(cell, monkeypatch):
     monkeypatch.setattr(build, 'freeze_builder_requirements', lambda *a, **k: None)
     monkeypatch.setattr(build, '_cli_revision', lambda: cell.grant.worker_revision)
     monkeypatch.setattr(build, '_worker_advertisement', AsyncMock(return_value=cell.grant.worker_revision))
-    assert await build._start_epic(cell.graph, '', complete_input_path=str(cell.path)) == 0
+    # The fixture borrows the text of a spec marked landed, so the start says it means it.
+    assert await build._start_epic(cell.graph, '', complete_input_path=str(cell.path),
+                                   rebuild_landed=True) == 0
     sent = client.start_workflow.call_args.args[1]
     decoded = await roundtrip(sent)
     assert decoded.complete_input.grant == cell.grant

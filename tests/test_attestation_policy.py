@@ -47,7 +47,7 @@ def test_manual_build_freezes_the_manifest_policy(tmp_path: Path, monkeypatch: p
     target = tmp_path / "target"; target.mkdir()
     (target / "ergane.yaml").write_text(manifest(packet=POLICY))
     started: list[object] = []; mocks = {"_connect": AsyncMock(return_value=Mock(start_workflow=AsyncMock(return_value=Mock()))),
-        "_run_preflight": AsyncMock(return_value=[]), "_worker_advertisement": AsyncMock(return_value=None), "skew_refusal": lambda *args: None,
+        "_run_preflight": AsyncMock(return_value=[]), "landed_story_findings": lambda graph: [], "_worker_advertisement": AsyncMock(return_value=None), "skew_refusal": lambda *args: None,
         "_resolved_proxy_url": lambda: "http://proxy.invalid", "_cli_revision": lambda: "feedc0d", "workflow_id": lambda _: "epic-test",
         "load_workgraph": lambda _: Mock(epic_id="167", target_repo=str(target), nodes=[object()]), "validate_workgraph": lambda graph, registry: None,
         "_persona_registry": lambda graph: {}}

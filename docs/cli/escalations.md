@@ -86,6 +86,14 @@ workflow telling you what it still has budget for. A retry that is *not* offered
 is a retry the ladder cannot afford, and choosing to end a node is a different
 decision when there was a retry available than when there was not.
 
+**A retry does not pick up what you landed for it.** The next attempt works on the
+tree the last one left, so a fix merged since the node started does not reach it.
+The standards document is the exception: every attempt reads it from the landing
+branch. A recovery cycle, which a retry buys after the queue rejected a *landing*,
+merges the landing branch first. A retry on a page about a forge outage, a refused
+push or a tree the queue already rejected merges nothing: it tries the same landing
+again. A changed spec needs a [`reset`](build.md#steering) and a new dispatch.
+
 Read the time left before pressing anything with a deadline on it, and read it
 again if you have been away from the listing. An escalation's remaining window
 is measured from when it opened, not from when you started looking at it.

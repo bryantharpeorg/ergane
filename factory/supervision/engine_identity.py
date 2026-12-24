@@ -7,6 +7,7 @@ that import.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import tempfile
@@ -14,6 +15,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from factory.registry import resolve_state_home
 
@@ -78,6 +80,54 @@ def engine_skew(identity: EngineIdentity | None) -> str | None:
         f"docker pull {image_reference(cli)}. "
         f"If that engine is gone, this record is stale — remove {path}."
     )
+
+
+def loopback_gateway(url: str, source: str) -> str | None:
+    """Refusal sentence when the engine is a container and ``url`` is this machine.
+
+    The gateway's address is resolved on this host and used by the worker. Inside
+    the engine container a loopback address is the container itself, so the first
+    call to it fails, and what used to find out was the judge, after a full build.
+
+    Returns ``None`` for any other address, and when no identity record says a
+    container is running: on a native host the address means the same to both.
+    The sentence names ``source``, what supplied the address, and the record, for
+    the same reason `engine_skew` does: a killed container leaves one behind.
+    """
+    if not _is_loopback(url):
+        return None
+    state_home = resolve_state_home()
+    if read_identity(state_home) is None:
+        return None
+    return (
+        f"the gateway address {url} (from {source}) means the machine it is used "
+        "on, and the engine runs in a container, where that is the container "
+        "itself: no agent and no judge could reach the gateway. Give an address "
+        "that this host and the container both reach; LITELLM_PROXY_URL, while it "
+        "is set, overrides the one the control-plane config declares. If that "
+        "engine is gone, this record is stale — remove "
+        f"{identity_path(state_home).resolve()}."
+    )
+
+
+def _is_loopback(url: str) -> bool:
+    """Whether a URL, with or without its scheme, means the machine it is used on.
+
+    The unspecified address is one: a client that dials ``0.0.0.0`` on Linux
+    reaches its own machine, so it works on the host just as loopback does.
+    """
+    try:
+        host = urlsplit(url if "://" in url else f"//{url}").hostname or ""
+    except ValueError:
+        return False
+    host = host.removesuffix(".")
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return address.is_loopback or address.is_unspecified
 
 
 def identity_path(state_home: str | Path) -> Path:

@@ -26,10 +26,6 @@ WORKFLOW = "epic-owned-status"
 RUN = "owned-closed-run"
 APPLICATION_SECONDS = 0.04
 WATCHDOG_SECONDS = 0.4
-UNKNOWN_REVISION = (
-    "worker revision is unknown (CLI revision unknown); "
-    "the worker predates this check or is not a git checkout"
-)
 #: What the current surface still says of the owned agent when its heartbeat
 #: payload yields no spend. The retained surface drops the agent, as it always
 #: did; it is a frozen copy nothing dispatches to.
@@ -201,8 +197,8 @@ async def test_exact_completed_result_is_original_fact(monkeypatch, capsys, as_j
     assert reads.handles == [(WORKFLOW, {}), (WORKFLOW, {"run_id": RUN})]
     assert reads.calls == ["connect", "describe", "completed result"]
     if as_json:
-        assert json.loads(output) == {**facts(completed=True), "execution_status": "COMPLETED",
-                                     "skew_notice": UNKNOWN_REVISION}
+        # Neither side names a revision here, so there is no skew to report.
+        assert json.loads(output) == {**facts(completed=True), "execution_status": "COMPLETED"}
     else:
         assert "recorded-model" in output and "operator kill" in output and "KILLED" in output
     assert_released(reads, set())
@@ -222,8 +218,7 @@ async def test_true_query_refusal_retains_supported_contract(surface, monkeypatc
         output = capsys.readouterr().out
         refusal = str(error) or type(error).__name__
         if as_json:
-            assert json.loads(output) == {"nodes": {}, "execution_status": "RUNNING", "refusal": refusal,
-                                         "skew_notice": UNKNOWN_REVISION}
+            assert json.loads(output) == {"nodes": {}, "execution_status": "RUNNING", "refusal": refusal}
         else:
             assert output.strip() == f"epic {EPIC}  unavailable  ({refusal})"
     assert_released(reads, set())

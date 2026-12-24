@@ -404,7 +404,10 @@ GOLDEN_VERIFICATION_MESSAGE = (
     "\n"
     "What each button does:\n"
     "RETRY (🔁 Retry the node) — node: one more attempt, on the tree this one "
-    "left behind. epic: unchanged — it keeps dispatching.\n"
+    "left behind; fixes landed since it started do not reach it, except the "
+    "standards document (only a recovery cycle after a rejected landing merges "
+    "the landing branch). "
+    "epic: unchanged — it keeps dispatching.\n"
     "KILL (🛑 Kill the node) — node: ends KILLED, its branch preserved. epic: "
     "keeps dispatching, but every node waiting on this one is locked out and "
     "ends KILLED with it, undispatched.\n"
@@ -423,7 +426,8 @@ def test_a_verification_escalation_message_is_byte_identical() -> None:
     """US4-S3: a page with no exhausted ladder renders byte-for-byte as today.
 
     The golden string above was taken from `escalation_message` before this
-    story touched anything, and it is what 095's readers have been reading. A
+    story touched anything, and it is what 095's readers have been reading; its
+    RETRY line has since been reworded on purpose, to say what a retry sees. A
     message that differs from it is this story re-wording a page it was told
     not to touch — the failure mode trap 9 names.
     """

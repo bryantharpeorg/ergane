@@ -81,6 +81,7 @@ from factory.activities import (
     verify_activities,
 )
 from factory import versioning
+from factory.build_identity import code_identity
 from factory.controlplane.resolve import resolve_temporal_target
 from factory.escalation.question import QuestionWorkflow
 from factory.escalation.workflow import EscalationWorkflow
@@ -276,10 +277,15 @@ def _worker_revision() -> str | None:
         return None
 
 
+#: The commit this worker may register as a deployment version, or `None` when it
+#: has none to name. Never a packaged version: a build id must be redeployable.
+_WORKER_REVISION = _worker_revision()
+
 #: 053 US3: captured once when this module is imported by the worker process.
 #: The worker is the process that imported `EpicWorkflow`; carrying the value
-#: into the query answer is what lets the CLI compare it against its own revision.
-_WORKER_REVISION = _worker_revision()
+#: into the query answer is what lets the CLI compare it against its own identity.
+#: The same as `_WORKER_REVISION` in a checkout, and the version in a package.
+_WORKER_CODE_IDENTITY = code_identity(Path(__file__).resolve().parent)
 
 # 195-US9: the SDK's typed version is retained for registration, while receipt
 # provenance is projected once to its bounded canonical scalar form.
@@ -365,7 +371,7 @@ def build_worker(client: Client) -> Worker:
         **_heartbeat_cadence_limits(),
         # 053 US3: the workflow sees the worker revision that imported it, so the
         # query answer can carry it without re-reading the tree per call.
-        interceptors=[_WorkerRevisionInterceptor(_WORKER_REVISION)],
+        interceptors=[_WorkerRevisionInterceptor(_WORKER_CODE_IDENTITY)],
         # 082-US1: absent the environment gate this contributes nothing, and the
         # four workflow definitions declare no behavior either — the two halves
         # of "behaves exactly as today" (FR-001).

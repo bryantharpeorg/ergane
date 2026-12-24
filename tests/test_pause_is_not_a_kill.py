@@ -352,6 +352,26 @@ def test_the_message_names_what_each_offered_button_does() -> None:
     assert make_escalation().expires_at in message
 
 
+def test_the_retry_line_says_which_landed_fixes_reach_the_next_attempt() -> None:
+    """The node's tree is pinned, so a fix landed for it changes nothing by itself.
+
+    An operator who read only "one more attempt" landed the missing fact, pressed
+    RETRY, and paid for three attempts that could not see it. The standards document
+    is the exception, read from the landing branch for every attempt. So is a recovery
+    cycle, which merges that branch first; but the same line is printed where RETRY
+    merges nothing (a forge outage, an identical tree), so it promises no merge there.
+    """
+    message = escalation_message(
+        make_escalation(history_summary="\n".join(["evidence line"] * 2000))
+    )
+    line = effect_lines(message)["RETRY"]
+
+    assert "fixes landed since it started do not reach it" in line
+    assert "except the standards document" in line
+    assert "only a recovery cycle after a rejected landing merges the landing branch" in line
+    assert len(message) <= MESSAGE_LIMIT
+
+
 def test_the_message_describes_the_offer_and_not_the_vocabulary() -> None:
     """A choice nobody offered gets no line — 079-US1's offer, read forward.
 
