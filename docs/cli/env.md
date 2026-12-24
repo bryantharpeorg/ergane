@@ -43,6 +43,11 @@ empty.
 | `ERGANE_LEDGER_PATH` | `.factory/ledger.db` | the usage ledger [`ergane usage`](usage.md) reads |
 | `ERGANE_VERIFICATION_DB_PATH` | `.factory/verification.db` | the verification store [`ergane build attempts`](build.md) reads |
 
+Both store defaults are relative to the working directory, and an installed
+worker's stores are somewhere else, so set the two variables to the files the
+worker writes. Until the verification store is set, a `build` read that finds
+nothing prints the file it read and says that it may not be the worker's.
+
 The listing is generated from the same registry the resolution uses, so a
 variable that exists in the code appears here without anyone updating a list.
 
@@ -68,6 +73,11 @@ eval "$(scripts/ergane-env.sh)"
 It **prints** `export` lines rather than setting them, so it must be eval'd —
 not sourced, not run bare. Sourcing it appears to work and sets nothing, which
 then presents as a CLI that cannot reach Temporal for no visible reason.
+
+Besides the credentials and the Temporal address it exports `ERGANE_ROOT` and,
+when this host has them, the two stores above: the value you already set, or
+else the files under `~/.local/state/ergane/runtime/`. Each is also exported
+under its older `FACTORY_` name, with the same value.
 
 ```bash
 scripts/ergane-env.sh --check
