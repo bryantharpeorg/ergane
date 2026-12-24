@@ -21,7 +21,7 @@ this module is a way to talk the factory into a false PASS:
 - **Garbage becomes neither a pass, a finding nor unbounded spend.** A malformed
   response consumes one judge attempt and asks for another; on the last attempt
   the judge is unavailable, with the parse failure as its reason (SC-002, SC-003,
-  D-130).
+  D-130), or a FAIL for a caller that cannot hold an unscored attempt.
 
 Two things this module deliberately does not decide. It never falls back to a
 gates-only verdict: a backend that stays down through `MAX_HTTP_ATTEMPTS`, or a
@@ -948,6 +948,7 @@ async def run_judge(
     backend: str = "litellm-chat-completions",
     reasoning_effort: str | None = None,
     complete_input: CompleteInputGrant | None = None,
+    unreadable_is_unavailable: bool = True,
 ) -> JudgeVerdict:
     """Score `diff_text` against `criteria` with one bounded chat completion.
 
@@ -974,7 +975,8 @@ async def run_judge(
     `1 + max_judge_retries` it raises `JudgeUnavailableError` instead, marked
     permanent: a judge that was never readable has not scored the work, so the
     story is not failed for it, and garbage never becomes a pass or unbounded
-    spend (D-130).
+    spend (D-130). A caller that would pass an unavailable judge on the gates
+    alone sets `unreadable_is_unavailable` to false and gets a FAIL verdict there.
 
     A verdict this module *can* read but which contradicts one of those gate
     results comes back as a RETRY too, on the same budget (116 FR-007): the ask
@@ -1050,9 +1052,10 @@ async def run_judge(
         )
     except JudgeParseError as exc:
         exhausted = judge_attempt >= 1 + max_judge_retries
-        feedback = _malformed_feedback(exc, exhausted=exhausted)
+        unavailable = exhausted and unreadable_is_unavailable
+        feedback = _malformed_feedback(exc, exhausted=exhausted, unavailable=unavailable)
         persist("parse_error", completion, feedback=feedback, parse_error=str(exc))
-        if exhausted:
+        if unavailable:
             # The work was never scored, so this is no answer about it (D-130).
             # Permanent: the re-asks were the retries, and the same ask again
             # would be one the judge attempts already bounded. Not an outage:
@@ -1062,7 +1065,7 @@ async def run_judge(
                 feedback, deliveries=completion.deliveries, permanent=True
             ) from exc
         return JudgeVerdict(
-            outcome=JudgeOutcome.RETRY,
+            outcome=JudgeOutcome.FAIL if exhausted else JudgeOutcome.RETRY,
             findings=[], feedback=feedback, judge_attempt=judge_attempt,
             truncated_input=prompt.truncated_input, model_alias=model_alias,
             gates_shown=prompt.gates_shown,
@@ -1178,14 +1181,19 @@ def _contradiction_feedback(
     ).strip()
 
 
-def _malformed_feedback(exc: JudgeParseError, *, exhausted: bool) -> str:
+def _malformed_feedback(
+    exc: JudgeParseError, *, exhausted: bool, unavailable: bool
+) -> str:
     """What the next attempt — or the evidence store — is told went wrong."""
-    tail = (
-        "No judge attempts remain, so the judge counts as unavailable: the work "
-        "was not scored, and nothing here is a finding about it."
-        if exhausted
-        else "Answer again with only the JSON verdict object described above."
-    )
+    if unavailable:
+        tail = (
+            "No judge attempts remain, so the judge counts as unavailable: the work "
+            "was not scored, and nothing here is a finding about it."
+        )
+    elif exhausted:
+        tail = "No judge attempts remain, so this counts as a failure rather than a pass."
+    else:
+        tail = "Answer again with only the JSON verdict object described above."
     return f"The judge's response could not be read: {exc}. {tail}"
 
 

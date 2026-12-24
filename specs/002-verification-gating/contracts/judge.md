@@ -103,7 +103,8 @@ Parsing rules (`factory/verify/judge.py`, pure):
   holistic passing prohibited).
 - Malformed responses consume one judge attempt (spec edge case). After the cap,
   the judge is `JUDGE_UNAVAILABLE` with the parse failure as its reason: the work
-  was not scored, and garbage never becomes a pass (SC-002, D-130).
+  was not scored, and garbage never becomes a pass (SC-002, D-130). A run that
+  began before an unscored attempt was held (D-124) records `FAIL` there instead.
 
 ## Bounds (SC-003)
 

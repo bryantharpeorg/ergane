@@ -4675,6 +4675,10 @@ class EpicWorkflow:
                 "reasoning_effort": judge.reasoning_effort,
                 "timeout_s": judge.timeout_s,
             } if subscribed else {}),
+            # The answer `_verify` got for this run, re-read rather than decided
+            # again. A run without the hold passes an unavailable judge on its
+            # gates, so there an unreadable one has to stay a FAIL (D-130).
+            unreadable_is_unavailable=workflow.patched("judge-outage-holds-the-attempt"),
         )
         if self._scoring_requirements is not None:
             route = (

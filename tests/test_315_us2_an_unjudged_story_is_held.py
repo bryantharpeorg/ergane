@@ -11,6 +11,7 @@ from temporalio.client import WorkflowExecutionStatus
 from temporalio.exceptions import ApplicationError
 from temporalio.worker import Replayer
 
+from factory.activities import verify_activities
 from factory.activities.notify_activities import SendEscalationInput, SentEscalation
 from factory.activities.usage_activities import IssueKeyInput
 from factory.activities.verify_activities import JUDGE_UNAVAILABLE, RunJudgeInput
@@ -25,6 +26,7 @@ from factory.verify.models import (
 from factory.workgraph.models import EpicState, NodeState
 from factory.workgraph.workflow import EpicWorkflow
 from tests.test_288_us3_a_subscription_judge_falls_back_loudly import registry
+from tests.test_attestation_judge_history import FakeJudgeProxy
 from tests.test_interpreter import (
     ScriptedWorld, env, gate_pass, judge_keys, judge_pass, judge_retry,
     judge_unavailable, make_graph, make_node, one_node, run_epic, scored,
@@ -421,4 +423,50 @@ async def test_pre_marker_history_keeps_the_legacy_outage_verdict_and_replays(en
     row, = world.records
     assert row.verdict == OverallVerdict.PASS and row.judge_unavailable
     assert not world.escalation_requests
+    await Replayer(workflows=[EpicWorkflow]).replay_workflow(await world.handle.fetch_history())
+
+
+@pytest.mark.parametrize("holds", [True, False])
+async def test_an_unreadable_judge_never_lands_a_story_whether_or_not_the_run_can_hold(
+    env, monkeypatch, holds,
+):
+    """The real scorer over a judge that never answers in JSON (D-130). A run
+    begun before the hold passes an unavailable judge on its gates, so there the
+    scorer has to keep the FAIL it gave before."""
+    from factory.workgraph import workflow as module
+    proxy = FakeJudgeProxy()
+    for _ in range(12):
+        proxy.reply("still not JSON")
+    monkeypatch.setattr(verify_activities, "judge_transport", lambda: proxy.transport)
+    monkeypatch.setattr(verify_activities, "JUDGE_RETRY_BACKOFF_S", 0.0)
+
+    class UnreadableWorld(RecoveringWorld):
+        def activities(self):
+            found = {activity._Definition.must_from_callable(fn).name: fn
+                     for fn in super().activities()}
+
+            @activity.defn(name="run_judge")
+            async def score(request: RunJudgeInput):
+                self.judge_requests.append(request)
+                return await verify_activities.run_judge(replace(
+                    request, virtual_key=proxy.virtual_key, proxy_url=proxy.base_url))
+
+            return list(dict(found, run_judge=score).values())
+
+    original = module.workflow.patched
+    with monkeypatch.context() as patch:
+        if not holds:
+            patch.setattr(module.workflow, "patched", lambda name: (
+                False if name == "judge-outage-holds-the-attempt" else original(name)))
+        world = UnreadableWorld({"us1": [scored(judge_pass())]}, client=env.client,
+                                scenarios=True, presses=["KILL"])
+        status = await bounded(run_epic(env, world, graph=one_node(), config=CONFIG))
+
+    assert status.nodes["us1"].state == NodeState.KILLED
+    no_landing(world)
+    assert len(world.judge_requests) == 1 + CONFIG.max_judge_retries
+    assert {(row.verdict, row.judge_unavailable, row.judge.outcome) for row in world.records} == {
+        (OverallVerdict.FAIL, holds, JudgeOutcome.UNAVAILABLE if holds else JudgeOutcome.FAIL)
+    }
+    assert "could not be read" in world.records[-1].judge.feedback
     await Replayer(workflows=[EpicWorkflow]).replay_workflow(await world.handle.fetch_history())

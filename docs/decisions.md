@@ -3261,7 +3261,11 @@ Unchanged:
 - an unreadable judge never passes a story;
 - a landing recovery, an operator's external completion and the complete-input
   path do not hold. There an unreadable judge fails the attempt, as an outage
-  already does.
+  already does;
+- an epic that had already scored a story before D-124's hold existed, and is
+  still running, cannot hold and passes an outage on the gates alone. There an
+  unreadable judge stays a FAIL verdict, so that the rule above about never
+  passing a story is true of those runs too.
 
 **Why**: On 2026-08-16 a model's trailing comma was recorded as a verdict
 against spec 048's US3. The same diff, scored again, passed on every scenario. A
