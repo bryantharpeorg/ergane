@@ -1149,6 +1149,9 @@ def render_install(result: InstallResult) -> str:
     if result.upgraded:
         lines.append("upgraded:")
         lines.extend(f"  {path}" for path in result.upgraded)
+    if result.current:
+        lines.append("current:")
+        lines.extend(f"  {path}" for path in result.current)
     if result.collisions:
         lines.append("preserved collisions:")
         lines.extend(

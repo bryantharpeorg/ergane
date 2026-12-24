@@ -530,3 +530,19 @@ def test_file_added_at_the_same_version_is_not_claimed_when_its_write_fails(
     after = read_manifest(home)
     assert after["package_version"] == before["package_version"]
     assert added not in after["entries"]
+
+
+def test_reinstall_report_names_every_current_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_home(tmp_path, monkeypatch)
+    first = install()
+    second = install()
+
+    assert "current:" not in render_install(first)
+    assert set(second.current) == set(first.created)
+    lines = render_install(second).splitlines()
+    start = lines.index("current:") + 1
+    assert lines[start : start + len(second.current)] == [
+        f"  {path}" for path in second.current
+    ]
