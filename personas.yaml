@@ -415,35 +415,12 @@ closer:
   # bills per token. That is the whole reason the persona is opt-in: it must
   # cost a decision, not a default.
   #
-  # HOW TO USE IT — there is no automatic promotion today, by design and by
-  # mechanism. `derive.py` hardcodes `persona=IMPLEMENTER` and *refuses* a
-  # `persona:` key in a spec's `## Work Graph`, and `ladder.next_action` knows
-  # only `DEBUGGER_PERSONA` by name. So a closer is dispatched by hand:
+  # HOW A STORY REACHES IT: `ladder.promotion_persona` in ergane.yaml names this
+  # persona, so a story that spends its ordinary attempts is retried here.
+  # `--promotion-persona` on `ergane build start`, `ergane build ship` or
+  # `ergane roadmap start` overrides that for one run.
   #
-  #   ergane spec derive <spec-dir> --target-repo <repo> --delta -o graph.json
-  #   # edit graph.json: the stubborn node's "persona" -> "closer"
-  #   ergane build start graph.json
-  #
-  # A typo fails closed, but later than you would like: the CLI does NOT catch
-  # it (`_persona_registry` in `factory/cli/nouns/build.py` builds the registry
-  # out of the graph's own persona names, so `validate_workgraph` can never
-  # reject one, and preflight ignores unknown personas too). It is caught by
-  # `resolve_graph` at epic start with `GRAPH_INVALID`, before any key is issued
-  # or worktree created — cheap, but it costs a workflow rather than a command.
-  # Filed as `interpreter/cli-cannot-reject-an-unknown-persona`. Verified live
-  # 2026-08-13: a `closer` node resolves to `anthropic/claude-opus-5`, and
-  # `clsoer` raises GRAPH_INVALID naming the registry.
-  #
-  # Promoting automatically on the third attempt is a separate change: it needs
-  # `VerificationConfig.max_attempts` and a ladder rung, both factory code, and
-  # therefore a spec. Do not hardcode a model name in code to get there —
-  # constitution VII routes by persona, and this file is the only place a model
-  # alias may appear.
-  # REPOINTED AT GLM 5.3 ON 2026-09-06 (Bryan) as the ladder's promotion rung —
-  # the separate change the paragraph above said was needed, now made: this
-  # persona is named by `ladder.promotion_persona` in ergane.yaml, so a story
-  # that spends its two ordinary attempts is promoted here automatically, no
-  # hand-edited graph required.
+  # REPOINTED AT GLM 5.3 ON 2026-09-06 (Bryan) as the ladder's promotion rung.
   #
   # THE 2026-08-13 TEXT ABOVE DESCRIBES A PERSONA THAT NO LONGER EXISTS. It was
   # written when `closer` pointed at `anthropic/claude-opus-5` through the

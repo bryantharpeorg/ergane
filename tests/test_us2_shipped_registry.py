@@ -28,6 +28,8 @@ import factory.config as config_module
 import factory.controlplane.verify as verify_module
 from factory.cli.errors import EXIT_USER
 from factory.config import DETERMINISTIC_AGENT, Persona, WriteScope
+from factory.verify.factory_yaml import parse_factory_config
+from tests.page_holds_true import parse_argv
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PYPROJECT = REPO_ROOT / "pyproject.toml"
@@ -187,6 +189,31 @@ def test_packaged_registry_documents_shape_and_placeholders(
     assert "write_scope" in lowered
     assert "needs_worktree" in lowered
     assert "timeout" in lowered
+
+
+def test_the_example_registry_says_how_a_node_reaches_the_promotion_rung() -> None:
+    """The rung is off until something names it, and the example says what does.
+
+    Both names are then checked against the code, so renaming the key or the flag
+    fails here rather than leaving the example pointing at nothing.
+    """
+    text = EXAMPLE_REGISTRY.read_text(encoding="utf-8")
+    assert "`ladder.promotion_persona`" in text
+    assert "`--promotion-persona`" in text
+
+    manifest = (
+        "version: 2\nruntime: bwrap\ngates:\n  test: 'true'\n"
+        "ladder:\n  promotion_persona: closer\n"
+    )
+    config = parse_factory_config(manifest, source="ergane.yaml")
+    assert config.ladder.promotion_persona == "closer"
+    for command in (
+        ("build", "start", "<workgraph.json>"),
+        ("build", "ship", "<spec-dir>", "--target-repo", "<target-repo-path>"),
+        ("roadmap", "start", "specs", "--target-repo", "<target-repo-path>"),
+    ):
+        parsed = parse_argv(("ergane", *command, "--promotion-persona", "closer"))
+        assert parsed is not None and parsed.promotion_persona == "closer"
 
 
 # ---------------------------------------------------------------------------
