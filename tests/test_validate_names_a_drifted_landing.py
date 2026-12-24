@@ -74,12 +74,12 @@ def git(cwd: Path, *args: str) -> str:
 class Repository:
     """One repository holding one spec whose US1 has landed."""
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, spec: str = SPEC) -> None:
         self.root = root
         self.spec_dir = root / "specs" / EPIC
         self.spec_dir.mkdir(parents=True)
         git(root, "init", "--quiet", "-b", BRANCH)
-        self.write(SPEC)
+        self.write(spec)
         git(root, "add", "-A")
         git(root, "commit", "--quiet", "-m", "Add the demo spec")
         git(root, "commit", "--quiet", "--allow-empty", "-m", f"{EPIC}/us1: US1 (#1)")
@@ -110,7 +110,11 @@ def _not_checked(report: SpecValidation) -> list[str]:
     return [entry["reason"] for entry in report.skipped if entry["layer"] == LAYER]
 
 
-MOVE_FR_003 = SPEC.replace("[FR-001, FR-003]", "[FR-001]").replace("[FR-002]", "[FR-002, FR-003]")
+def _move_fr_003(spec: str) -> str:
+    return spec.replace("[FR-001, FR-003]", "[FR-001]").replace("[FR-002]", "[FR-002, FR-003]")
+
+
+MOVE_FR_003 = _move_fr_003(SPEC)
 
 
 def test_moving_a_requirement_off_a_landed_story_is_named(repo: Repository) -> None:
@@ -125,6 +129,18 @@ def test_moving_a_requirement_off_a_landed_story_is_named(repo: Repository) -> N
     assert "scenarios" not in message
     assert "new story number" in message
     assert "restore the landed text" in message
+    assert LAYER in report.checked
+
+
+def test_a_spec_that_declares_no_state_is_a_draft_and_is_checked_too(tmp_path: Path) -> None:
+    no_state = SPEC.removeprefix("---\nstate: ready\n---\n")
+    repo = Repository(tmp_path / "repo", no_state)
+    repo.write(_move_fr_003(no_state))
+
+    report = repo.validate()
+
+    [message] = _drift(report)
+    assert message.startswith("US1 landed at ")
     assert LAYER in report.checked
 
 

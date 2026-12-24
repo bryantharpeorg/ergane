@@ -6727,7 +6727,8 @@ class EpicWorkflow:
         if note:
             history_summary = f"{history_summary}\n\n{note}"
         # The branch survives every answer to this page, and landing it by hand is
-        # what an operator does with it. Said last, where the clip never reaches.
+        # what an operator does with it. Said last: a long history is clipped from
+        # the front, and only the check evidence comes after this.
         recipe = hand_landing_lines(epic_id=graph.epic_id, node_id=record.node_id)
         if recipe:
             history_summary = "\n".join([history_summary, "", *recipe])

@@ -238,6 +238,8 @@ def test_an_unpushed_edit_to_a_landed_story_is_refused(
     assert "US2" not in said.err
     assert f"land it on {BRANCH}" in said.err
     assert f"behind {BRANCH}" in said.err
+    assert "builds each story named here again" in said.err
+    assert "restore the landed text and write a new story" in said.err
 
 
 def test_a_checkout_behind_the_branch_is_refused_the_same_way(

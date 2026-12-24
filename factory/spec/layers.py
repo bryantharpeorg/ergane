@@ -367,7 +367,8 @@ def _check_landed_drift(
     and whatever is wrong with it is a reason not to have checked: the refusals
     the other layers found are waiting to be printed.
     """
-    if _spec_state(spec_text) not in _DISPATCHABLE_STATES:
+    # A spec that declares no state is a draft, as the roadmap reads it.
+    if (_spec_state(spec_text) or "draft") not in _DISPATCHABLE_STATES:
         return
 
     def skip(reason: str) -> None:

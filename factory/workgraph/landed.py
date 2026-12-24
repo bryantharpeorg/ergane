@@ -687,9 +687,11 @@ def refuse_text_the_branch_lacks(
     raise SpecTextNotOnLandingBranch(
         f"this copy of specs/{spec_dir}/spec.md differs from {default_branch} on "
         f"{stories}, so a delta would build landed work again, from text that "
-        f"dispatch refuses because {default_branch} does not hold it. If the edit "
-        f"is new, land it on {default_branch} and derive again; if this checkout "
-        f"is behind {default_branch}, update it"
+        f"dispatch refuses because {default_branch} does not hold it. If this "
+        f"checkout is behind {default_branch}, update it. If the edit is new, land "
+        f"it on {default_branch} and derive again, but that builds each story named "
+        "here again on a base that already holds its work; for work that is new, "
+        "restore the landed text and write a new story"
     )
 
 

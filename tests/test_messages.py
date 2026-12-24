@@ -209,6 +209,25 @@ def test_escalation_message_carries_check_name_url_and_failing_test_line() -> No
     assert "No answer by" in message
 
 
+def test_one_endless_failing_line_does_not_push_the_history_off_the_page() -> None:
+    record = make_record(
+        history_summary="title: 003-merge-queue/us1: US1",
+        check_evidence=(
+            CheckFailure(
+                name="test",
+                url="https://github.com/acme/target/actions/runs/101/job/202",
+                log_tail="FAILED tests/test_calc.py::test_add " + "x" * 5000,
+                note="",
+            ),
+        ),
+    )
+
+    message = escalation_message(record)
+
+    assert "title: 003-merge-queue/us1: US1" in message
+    assert "failing line: FAILED tests/test_calc.py::test_add xxx" in message
+
+
 def test_escalation_message_states_absence_when_log_is_unavailable() -> None:
     """US2-S3: a failed fetch still names the check and URL in the page."""
     landing = make_landing(
