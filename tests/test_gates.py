@@ -1167,9 +1167,10 @@ def test_real_candidate_parser_resolves_same_gates_as_worker(
 
     The fallback to that in-process parser would satisfy the comparison below by
     itself, so the outcome is read too: the candidate answered, or the sandbox
-    said by name that it could not have it. The second is a host with no
-    bubblewrap, and also this suite running inside a gate of a linked worktree,
-    whose git overlay cannot be stacked a second time."""
+    said by name why it could not. That is a host with no bubblewrap, or this
+    suite running inside a gate. There a linked worktree's git overlay cannot be
+    stacked a second time, and a worker of the declared gate runs from a clone
+    with no `.venv`, which the sandbox holds read-only."""
     from factory.verify.factory_yaml import load_factory_config
     from factory.verify.gates import _default_candidate_runner
 
@@ -1185,7 +1186,12 @@ def test_real_candidate_parser_resolves_same_gates_as_worker(
 
     [outcome] = outcomes
     if outcome.exit_code != 0:
-        assert "bwrap" in (outcome.refusal or outcome.stderr), outcome
+        said = outcome.refusal or outcome.stderr
+        no_environment = (
+            not (repo_root / ".venv").exists()
+            and f"{repo_root / '.venv'}`: Read-only file system" in said
+        )
+        assert "bwrap" in said or no_environment, outcome
 
     in_process = load_factory_config(repo_root / MANIFEST_NAME)
     assert [result.name for result in results] == list(in_process.gates.keys())
