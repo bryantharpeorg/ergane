@@ -99,6 +99,7 @@ import httpx
 
 from factory.activities.usage_activities import key_alias_for
 from factory.config import Persona
+from factory.controlplane.verify import gather_gateway_aliases
 from factory.registry import resolve_state_home
 from factory.supervision.engine_identity import cli_version, engine_skew, read_identity
 from factory.usage.litellm_client import (
@@ -1158,19 +1159,14 @@ def aliases_to_check(
 
     A deterministic persona (`agent == "none"`) gets no key and mints nothing, so
     it contributes no alias. The judge is included even when no node names it,
-    because it is always resolved and always mints a first-attempt key.
+    because it is always resolved and always mints a first-attempt key. Which
+    aliases a persona asks of the gateway is what the install's check says, so a
+    subscription judge's gateway fallback (D-100) is confirmed served here too.
     """
-    persona_names = {node.persona for node in graph.nodes}
-    persona_names.add(JUDGE_PERSONA)
-    named_by: dict[str, set[str]] = {}
-    for name in persona_names:
-        persona = registry.get(name)
-        if persona is None or not persona.routes_through_gateway:
-            continue
-        for alias in (persona.model, persona.fallback):
-            if alias:
-                named_by.setdefault(alias, set()).add(name)
-    return named_by
+    persona_names = {node.persona for node in graph.nodes} | {JUDGE_PERSONA}
+    return gather_gateway_aliases(
+        {name: persona for name, persona in registry.items() if name in persona_names}
+    )
 
 
 #: Statuses that say nothing about whether the model works: the proxy stopped
@@ -1357,7 +1353,11 @@ async def check_aliases(
             else:
                 starts_on: dict[str, set[str]] = {}
                 for alias, personas in named_by.items():
-                    primary = {n for n in personas if registry[n].model == alias}
+                    primary = {
+                        n
+                        for n in personas
+                        if registry[n].routes_through_gateway and registry[n].model == alias
+                    }
                     if primary:
                         starts_on[alias] = primary
                 findings += await _unanswering_aliases(starts_on, registry, client)

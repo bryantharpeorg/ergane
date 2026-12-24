@@ -244,6 +244,41 @@ def test_the_reconcile_is_reported_as_one_line_beside_the_registration(
     assert not lines[registered + 2].startswith("engine container")
 
 
+@pytest.mark.parametrize("edited", [False, True], ids=["generated", "hand-edited"])
+@pytest.mark.parametrize("token", ["", "synthetic-long-lived-token"], ids=["unset", "set"])
+def test_the_reconcile_names_the_personas_the_engine_has_no_login_for(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    floor: None,
+    compose: Compose,
+    writes: list[Any],
+    engine_host: Path,
+    token: str,
+    edited: bool,
+) -> None:
+    """`up` takes the token from this shell, so an init in one without it takes the
+    login away from the engine that had it. Still one line, and still no failure."""
+    personas = tmp_path / "home/.config/ergane/personas.yaml"
+    personas.write_text(
+        f"{shipped_registry_text()}\nsub-builder:\n  agent: claude-code\n"
+        "  route: subscription\n  model: a-claude-model\n  write_scope: worktree\n"
+        "  needs_worktree: true\n  timeout: 3600\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", token)
+    joining = make_repo(tmp_path, "widgets")
+    installed = plant_project()
+    if edited:
+        installed.compose_path.write_text("# mine now\nservices: {}\n", encoding="utf-8")
+
+    run = run_init(monkeypatch, joining)
+
+    assert run.code == EXIT_OK, run.stdout + run.stderr
+    [line] = [line for line in run.stdout.splitlines() if line.startswith("engine container:")]
+    assert ("CLAUDE_CODE_OAUTH_TOKEN is not set" in line) is not bool(token)
+    assert ("sub-builder" in line) is not bool(token)
+
+
 def test_a_hand_edited_project_is_reported_rather_than_silently_not_regenerated(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

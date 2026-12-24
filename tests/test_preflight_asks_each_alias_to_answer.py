@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from typing import Any, Callable
 
 import httpx
@@ -132,6 +133,28 @@ async def test_an_advertised_alias_that_cannot_answer_is_a_refusal(
     for named in (BUILDER, "architect", "implementer", gateway.base_url, "Connection error to the upstream"):
         assert named in finding.detail
     assert JUDGE not in finding.detail
+
+
+@pytest.mark.parametrize("model", ["opus", SPARE])
+async def test_a_subscription_judges_gateway_fallback_must_be_served(
+    gateway: FakeLiteLLM, model: str
+) -> None:
+    """It is the one alias a subscription judge asks of the gateway (D-100), and
+    the install's check already asked for it. Dispatch started an epic without it."""
+    judge = replace(
+        REGISTRY["judge"], route="subscription", model=model, fallback=SPARE
+    )
+    registry = {**REGISTRY, "judge": judge}
+
+    assert await check_aliases(_graph("architect"), registry, _client(gateway)) == []
+    # Listed is enough for a fallback, and the CLI's own model is not the gateway's.
+    assert _asked(gateway) == [(BUILDER, 1)]
+
+    gateway.served_models = {BUILDER}
+    [finding] = await check_aliases(_graph("architect"), registry, _client(gateway))
+
+    assert (finding.check, finding.passed) == ("model-aliases-served", False)
+    assert SPARE in finding.detail and "judge" in finding.detail
 
 
 async def test_each_alias_the_epic_will_start_on_is_asked_for_one_token(

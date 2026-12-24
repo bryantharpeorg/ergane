@@ -36,6 +36,7 @@ from factory.supervision.readiness_receipt import (
     serialize_receipt,
     unavailable,
 )
+from factory.supervision.units import undeclared_codex_owner
 from factory.verify.diffbounds import DIFF_REFUSAL_THRESHOLD
 from factory.config import (
     ANTIGRAVITY_AGENT,
@@ -402,8 +403,16 @@ def _check_builder(
             )
         )
     elif owner_state is None:
+        # An ordinary dispatch to a worker that declares no owner ends here, so
+        # this is where its operator reads what to set (D-137).
         checks.append(
-            _check("owner-admission", "unavailable", "current credential owner is unavailable", observation_time)
+            _check(
+                "owner-admission",
+                "unavailable",
+                undeclared_codex_owner()
+                or "this attempt was not admitted to the codex login its worker declares",
+                observation_time,
+            )
         )
     elif owner_state == ("free", "admitted"):
         checks.append(_check("owner-admission", "satisfied", "free/admitted", observation_time))

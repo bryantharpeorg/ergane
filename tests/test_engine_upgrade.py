@@ -305,6 +305,8 @@ def test_upgrade_reads_old_identity_before_stop(
     monkeypatch.setattr(upgrade_module, "cli_version", lambda: target_version)
     older = image_reference("0.2.0")
     seam.images = [image_reference(target_version), image_reference(old_version), older]
+    # The shipped registry has a Claude subscription persona, and this shell its token.
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "synthetic-long-lived-token")
 
     report = upgrade_module.upgrade(
         open_epics=lambda: (),
@@ -328,6 +330,32 @@ def test_upgrade_reads_old_identity_before_stop(
         f"keeping previous image {image_reference(old_version)}",
         f"removing 1 older image(s): {older}",
     )
+
+
+@pytest.mark.parametrize("token", ["", "synthetic-long-lived-token"], ids=["unset", "set"])
+def test_an_upgrade_names_the_personas_the_new_engine_has_no_login_for(
+    isolated_state_home: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, token: str
+) -> None:
+    """The container is started again from this shell. Without the token exported
+    here, the engine that had it loses it, and only the install said so."""
+    _make_project(isolated_state_home)
+    personas = tmp_path / "personas.yaml"
+    personas.write_text(
+        "sub-builder:\n  agent: claude-code\n  route: subscription\n"
+        "  model: a-claude-model\n  write_scope: worktree\n"
+        "  needs_worktree: true\n  timeout: 3600\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("ERGANE_PERSONAS_PATH", str(personas))
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", token)
+
+    report = upgrade_module.upgrade(
+        open_epics=lambda: (), docker=_FakeDockerSeam(), _state_home=isolated_state_home
+    )
+
+    told = [note for note in report.notes if "sub-builder" in note]
+    assert len(told) == (0 if token else 1)
+    assert all("CLAUDE_CODE_OAUTH_TOKEN is not set" in note for note in told)
 
 
 @pytest.mark.parametrize(

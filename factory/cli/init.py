@@ -1822,7 +1822,7 @@ def _reconcile_engine(repo_root: Path) -> str | None:
     reads the file that was just rewritten, which is why the order is not free.
     """
     from factory.supervision import container_engine, container_manifest
-    from factory.supervision.container_project import resolve_project
+    from factory.supervision.container_project import resolve_project, subscription_notices
 
     installed = container_manifest.installed_project()
     if installed is None:
@@ -1836,6 +1836,8 @@ def _reconcile_engine(repo_root: Path) -> str | None:
             load_controlplane_config(),
             confinement=_installed_confinement(compose_path),
         )
+        # `up` takes the subscription token from this shell, as an install does.
+        notes = "".join(f"; note: {notice}" for notice in subscription_notices())
         report = _project_writer(project)
         container_engine.bring_up(compose_path, run=_compose_runner)
     except Exception as error:  # noqa: BLE001 - a late step must never abort init
@@ -1855,12 +1857,12 @@ def _reconcile_engine(repo_root: Path) -> str | None:
             f"engine container: reconciled, but {compose_path.name} in "
             f"{installed.directory} was left as you edited it, so it may not "
             f"mount {repo_root.resolve()} — move it aside and re-run "
-            "`ergane install` to have it generated again"
+            f"`ergane install` to have it generated again{notes}"
         )
 
     return (
         f"engine container: regenerated {compose_path} with "
-        f"{repo_root.resolve()} mounted at its own path, and reconciled the engine"
+        f"{repo_root.resolve()} mounted at its own path, and reconciled the engine{notes}"
     )
 
 

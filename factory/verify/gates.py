@@ -269,6 +269,37 @@ def sealed(masks: Sequence[tuple[str, str, str]]) -> list[str]:
     ]
 
 
+def _is_python_tree(root: Path, binary: Path) -> bool:
+    """Whether `binary` is the interpreter of a Python installation at `root`.
+
+    By the landmark the interpreter itself looks for: the standard library's
+    `os.py`. A virtualenv with a copied interpreter has none, and is mounted with
+    the worktree it is in.
+    """
+    return (
+        binary.parent.name == "bin"
+        and binary.name.startswith(("python", "pypy"))
+        and any(root.glob("lib*/py*/os.py"))
+    )
+
+
+def _holds_a_home(root: Path, worktree: Path) -> bool:
+    """Whether a mount of `root` would show the operator's home or a node's.
+
+    A whole one, or the operator's `~/.local`, which has the shape of an
+    installation and keeps keyrings and this factory's own state. An interpreter
+    may well be installed deeper inside a home, under the operator's version
+    manager or under the node's own `uv`.
+    """
+    operator = Path.home().resolve()
+    homes = worktree.resolve().parent.parent.parent / NODE_HOMES_DIRNAME
+    return (
+        any(kept.is_relative_to(root) for kept in (operator / ".local", homes))
+        or root.parent == homes
+        or root.parent.parent == homes
+    )
+
+
 class GitLinkError(ToolchainError):
     """A node's git link failed validation before its sandbox started (291 US1)."""
 
@@ -1610,8 +1641,18 @@ class BwrapGateExecutor:
         # binary, so binding the executable alone yields an interpreter that
         # cannot import anything.
         root = target.parent.parent
-        if not str(root).startswith(str(store)):
-            binds.append((str(root), str(root)))
+        if root.is_relative_to(store):
+            return binds
+        # A builder can write that link, and this bind is mounted on top of the
+        # masks. So it may bring in an interpreter, and never a home: another
+        # node's holds a copied login, and the operator's holds every one.
+        if not _is_python_tree(root, target) or _holds_a_home(root, worktree):
+            logger.warning(
+                "%s names %s, which is not a Python installation this sandbox may "
+                "show; it is left out", link, target,
+            )
+            return binds
+        binds.append((str(root), str(root)))
         return binds
 
     def _container_path(self) -> str:

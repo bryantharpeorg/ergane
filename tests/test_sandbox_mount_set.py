@@ -698,6 +698,73 @@ def test_a_clone_that_holds_no_homes_gains_no_mount(
     assert _shown_at(gate, target / "homes") == ("--ro-bind", str(target))
 
 
+def _python_at(root: Path) -> Path:
+    """An installed interpreter: the binary, and the standard library beside it."""
+    for file in (root / "bin/python3.12", root / "lib/python3.12/os.py"):
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.touch()
+    return root / "bin/python3.12"
+
+
+def _argvs_with_venv(worktree: Path, home: Path, target: Path, python: Path) -> list[list[str]]:
+    """Both boundaries, for a worktree whose builder made `.venv/bin/python` this link."""
+    link = worktree / ".venv/bin/python"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(python)
+    return [
+        _node_argv(worktree, home, target),
+        BwrapGateExecutor()._build_argv(
+            GateInvocation(name="test", command="true", cwd=worktree, timeout_s=30, env={})
+        ),
+    ]
+
+
+@pytest.mark.parametrize(
+    "named",
+    [
+        "root/homes/other/n/.claude/.credentials.json",
+        "root/homes/other/n/bin/python3.12",
+        "home/.ssh/id_ed25519",
+        "home/bin/python3.12",
+        "home/.local/bin/python3.12",
+    ],
+)
+def test_a_builders_own_venv_link_brings_no_home_into_a_sandbox(
+    tmp_path: Path, planted: PlantedHost, named: str
+) -> None:
+    """The next sandbox mounts what the link names, on top of every mask. A builder
+    writes that link, and a gate runs the code that builder wrote."""
+    target, worktree = _linked_worktree(tmp_path, "../root/worktrees/e/n")
+    own, *_ = _node_homes(tmp_path / "root")
+    secret = tmp_path / named
+    if secret.name.startswith("python"):
+        # Even where a home, or its `.local`, looks like an installation.
+        _python_at(secret.parent.parent)
+    else:
+        secret.parent.mkdir(parents=True, exist_ok=True)
+        secret.write_text("a login\n", encoding="utf-8")
+
+    for argv in _argvs_with_venv(worktree, own, target, secret):
+        _, source = _shown_at(argv, secret)
+        assert not source or not secret.is_relative_to(source), source
+
+
+@pytest.mark.parametrize(
+    "installed",
+    ["root/homes/e/n/.local/share/uv/python/cpython", "home/.pyenv/versions/3.12", "opt/python"],
+)
+def test_the_interpreter_a_venv_names_is_still_there(
+    tmp_path: Path, planted: PlantedHost, installed: str
+) -> None:
+    """Control: under the node's own uv, a version manager in the home, or neither."""
+    target, worktree = _linked_worktree(tmp_path, "../root/worktrees/e/n")
+    own, *_ = _node_homes(tmp_path / "root")
+    python = _python_at(tmp_path / installed)
+
+    for argv in _argvs_with_venv(worktree, own, target, python):
+        assert _shown_at(argv, python) == ("--ro-bind", str(tmp_path / installed))
+
+
 # --- the question ferry, and nothing else of the attempt's evidence ---------------
 
 

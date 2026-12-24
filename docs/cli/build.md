@@ -231,8 +231,9 @@ With no selector, reports the backward-compatible **Claude/subscription**
 credential source and locally recorded expiry. Use `--runner claude|codex|
 gateway|none` and `--route subscription|gateway` for an explicit selection.
 Codex reports only an explicitly supplied credential result; absent one, it is
-missing-source and never scans an ambient Codex home. The command does not print
-a credential value or contact the provider.
+missing-source and never scans an ambient Codex home. A Claude login whose recorded
+expiry has passed is `invalid`, with both remedies: every attempt on it would be
+refused. The command does not print a credential value or contact the provider.
 
 ---
 

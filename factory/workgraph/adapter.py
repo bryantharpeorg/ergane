@@ -2782,29 +2782,17 @@ class CodexAdapter:
             CODEX_BOOTSTRAP_SOURCE_ENV,
             CODEX_OWNER_PATH_ENV,
             codex_owner_credential_path,
+            undeclared_codex_owner,
         )
 
-        bootstrap_value = os.environ.get(CODEX_BOOTSTRAP_SOURCE_ENV)
-        owner_value = os.environ.get(CODEX_OWNER_PATH_ENV)
-        if not (bootstrap_value and owner_value):
-            declared = (
-                "declares only one of them"
-                if bootstrap_value or owner_value
-                else "declares neither"
-            )
-            return CredentialStage(
-                gateway=False,
-                path=None,
-                error=(
-                    "a codex subscription builder needs the worker to declare its "
-                    f"credential owner: set both {CODEX_OWNER_PATH_ENV} and "
-                    f"{CODEX_BOOTSTRAP_SOURCE_ENV}, as absolute paths. This worker "
-                    f"{declared}. No builder uses the operator's own Codex login."
-                ),
-            )
-        credential_path = codex_owner_credential_path(Path(owner_value))
+        undeclared = undeclared_codex_owner()
+        if undeclared is not None:
+            return CredentialStage(gateway=False, path=None, error=undeclared)
+        credential_path = codex_owner_credential_path(
+            Path(os.environ[CODEX_OWNER_PATH_ENV])
+        )
         if credential_path is None:
-            credential_path = Path(bootstrap_value)
+            credential_path = Path(os.environ[CODEX_BOOTSTRAP_SOURCE_ENV])
         validation = validate_codex_credential(
             CredentialDeclaration(
                 owner_id="codex-factory",

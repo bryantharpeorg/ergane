@@ -166,6 +166,9 @@ ergane install
 by name, so its value is in neither `compose.yaml` nor `.env`. Only subscription
 builders and the Claude subscription judge receive it, never a gate or a gateway
 builder. Without it, `ergane install` names the personas the engine cannot run.
+`ergane engine upgrade` and `ergane init` start the engine again from the shell
+they run in, so export the token there too. Without it the engine loses the token
+it had, and both commands name the same personas.
 A Codex or Antigravity subscription persona has no login in the engine at all,
 and the install names those too.
 

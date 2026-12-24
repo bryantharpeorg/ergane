@@ -31,9 +31,15 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from temporalio.exceptions import ApplicationError
 
+from factory.activities import agent_activities
 from factory.supervision import worker_readiness
+from factory.supervision.units import CODEX_BOOTSTRAP_SOURCE_ENV, CODEX_OWNER_PATH_ENV
 from factory.workgraph.adapter import _ADAPTERS, DEFAULT_EXECUTABLE
+
+#: The two paths a worker declares for its Codex builders (161, D-137).
+_DECLARATION = (CODEX_OWNER_PATH_ENV, CODEX_BOOTSTRAP_SOURCE_ENV)
 
 
 def _requirements(runner: str) -> dict[str, Any]:
@@ -114,20 +120,34 @@ def test_a_claude_subscription_builder_has_no_owner_to_admit(monkeypatch) -> Non
     ), receipt.checks
 
 
-def test_a_codex_subscription_builder_without_its_owner_still_refuses(
-    monkeypatch,
+@pytest.mark.parametrize("declared", [(), (CODEX_OWNER_PATH_ENV,), _DECLARATION])
+async def test_a_codex_subscription_builder_without_its_owner_still_refuses(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, declared: tuple[str, ...]
 ) -> None:
+    """Through the activity a dispatch runs. What it raises is all an operator is
+    shown, and the reason used to be withheld as credential-bearing (D-137)."""
     monkeypatch.setattr(worker_readiness, "builder_owner_provider", None)
+    monkeypatch.setattr(worker_readiness, "worker_boot_provider", _boot)
+    monkeypatch.setattr(agent_activities, "factory_root", lambda: tmp_path)
+    for name in _DECLARATION:
+        monkeypatch.delenv(name, raising=False)
+    for name in declared:
+        monkeypatch.setenv(name, str(tmp_path / name))
+    _host_with(tmp_path, monkeypatch, "codex")
+    requirements = _requirements("codex")
 
-    receipt = _receipt("codex", "subscription")
+    with pytest.raises(ApplicationError) as refused:
+        await agent_activities.run_agent_attempt(_context("codex", "subscription", requirements))
 
-    check = _owner_check(receipt)
-    assert check.status == "unavailable", check
-    refusal = worker_readiness.builder_readiness_refusal(receipt)
-    assert refusal is not None
-    # The refusal names the check; its reason is redacted as credential-bearing.
-    assert refusal.startswith("builder readiness evidence unavailable"), refusal
+    refusal = str(refused.value)
     assert "owner-admission=" in refusal, refusal
+    assert "credential-bearing reason is unavailable" not in refusal
+    if declared == _DECLARATION:
+        assert "was not admitted to the codex login its worker declares" in refusal
+    else:
+        assert all(name in refusal for name in _DECLARATION), refusal
+        assert f"declares {'only one of them' if declared else 'neither'}" in refusal
+        assert "No builder uses the operator's own Codex login" in refusal
 
 
 def test_a_gateway_builder_is_unchanged(monkeypatch) -> None:

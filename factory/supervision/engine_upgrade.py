@@ -17,6 +17,7 @@ from factory.controlplane.verify import verify_controlplane
 from factory.mergequeue.models import Finding
 from factory.registry import resolve_state_home
 from factory.supervision.container_manifest import retarget_project
+from factory.supervision.container_project import subscription_notices
 from factory.supervision.engine_identity import (
     IMAGE_REPOSITORY,
     cli_version,
@@ -333,6 +334,10 @@ def upgrade(
         )
     else:
         notes.append(f"project at {project_dir} already selects {target_image}")
+
+    # Compose takes the token from this shell, so an upgrade run without it takes
+    # the login away from the engine that had it. Said here as install says it.
+    notes += subscription_notices()
 
     docker.stop()
 

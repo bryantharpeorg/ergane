@@ -578,6 +578,9 @@ async def test_a_node_reads_no_other_nodes_home_and_no_command_line_holds_its_ke
     python.parent.mkdir(parents=True)
     python.write_text("#!/bin/sh\necho interpreter-ran\n", encoding="utf-8")
     python.chmod(0o755)
+    stdlib = per_node_home / ".local/share/uv/python/cpython/lib/python3.12"
+    stdlib.mkdir(parents=True)
+    (stdlib / "os.py").touch()
     (worktree / ".venv/bin").mkdir(parents=True)
     (worktree / ".venv/bin/python").symlink_to(python)
     write_control(
