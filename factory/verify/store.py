@@ -1571,11 +1571,15 @@ def mark_delivered(
     nothing gates on it, since a button press resolves an escalation whether or
     not the factory ever learned the message landed.
 
-    `message_id` is the transport's handle on that message, for `live_pages`.
+    `message_id` is the transport's handle on that message, for `live_pages`. A
+    send that is retried after it had arrived makes a second message, and that
+    one has buttons of its own, whatever became of the first.
     """
     cursor = conn.execute(
-        "UPDATE escalations SET delivered = 1, message_id = ? WHERE escalation_id = ?",
-        (message_id, escalation_id),
+        "UPDATE escalations SET delivered = 1, message_id = ?, "
+        "retired_at = CASE WHEN message_id = ? THEN retired_at END "
+        "WHERE escalation_id = ?",
+        (message_id, message_id, escalation_id),
     )
     conn.commit()
 
@@ -1598,12 +1602,16 @@ def live_pages(conn: sqlite3.Connection) -> dict[str, int]:
 
 
 def mark_page_retired(
-    conn: sqlite3.Connection, escalation_id: str, *, retired_at: str
+    conn: sqlite3.Connection, escalation_id: str, *, message_id: int | None, retired_at: str
 ) -> None:
-    """Note that the page's buttons are gone, so that nothing edits it again."""
+    """Note that `message_id` has lost its buttons, so that nothing edits it again.
+
+    Only for the message on record: the page may have been sent twice.
+    """
     conn.execute(
-        "UPDATE escalations SET retired_at = ? WHERE escalation_id = ?",
-        (retired_at, escalation_id),
+        "UPDATE escalations SET retired_at = ? WHERE escalation_id = ? "
+        "AND (message_id IS NULL OR message_id = ?)",
+        (retired_at, escalation_id, message_id),
     )
     conn.commit()
 

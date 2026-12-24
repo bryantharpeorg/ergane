@@ -263,6 +263,9 @@ class RecordedCall:
 
 
 class FakeCallbackQuery:
+    #: Telegram leaves it out for a page too old to show.
+    message: Any = None
+
     def __init__(self, data: str) -> None:
         self.data = data
         self.answers: list[RecordedCall] = []

@@ -976,7 +976,12 @@ class CallbackBridge:
         """
         try:
             await query.edit_message_text(text, reply_markup=None)
-            mark_page_retired(conn, escalation_id, retired_at=self._now())
+            mark_page_retired(
+                conn,
+                escalation_id,
+                message_id=getattr(query.message, "message_id", None),
+                retired_at=self._now(),
+            )
         except Exception as exc:
             logger.warning(
                 "escalation %s: the resolved message may still show its buttons (%s)",
@@ -1023,7 +1028,9 @@ class CallbackBridge:
                         return
                     self._refused[escalation_id] += 1
                     continue
-                mark_page_retired(conn, escalation_id, retired_at=self._now())
+                mark_page_retired(
+                    conn, escalation_id, message_id=message_id, retired_at=self._now()
+                )
                 logger.info("escalation %s: its page was retired", escalation_id)
 
     async def _last_words(

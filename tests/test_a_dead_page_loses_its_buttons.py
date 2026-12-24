@@ -26,7 +26,7 @@ from factory.notify.service import BridgeOutcome, CallbackBridge
 from factory.verify import store
 from factory.verify.models import EscalationChoice, EscalationRecord
 
-from tests.test_notify import RESOLVED_AT, make_escalation, press
+from tests.test_notify import RESOLVED_AT, FakeUpdate, make_escalation, press as press_unseen
 
 CHAT_ID = "-1001234"
 MESSAGE_ID = 77
@@ -137,6 +137,13 @@ def a_page(
     store.insert_escalation(conn, record)
     store.mark_delivered(conn, escalation_id, message_id)
     return record
+
+
+def press(choice: EscalationChoice, message_id: int = MESSAGE_ID) -> FakeUpdate:
+    """A press on the page that `message_id` is."""
+    update = press_unseen(choice)
+    update.callback_query.message = SimpleNamespace(message_id=message_id)
+    return update
 
 
 async def look(bridge: CallbackBridge, bot: FakeBot, times: int = 1) -> None:
@@ -431,6 +438,24 @@ async def test_a_pressed_page_is_not_edited_again(
 
     assert len(update.callback_query.edits) == 1
     assert bot.tried == []
+
+
+@pytest.mark.parametrize("sent_again", ["before the press", "after the press"])
+async def test_a_page_sent_twice_loses_the_buttons_of_the_second_too(
+    bridge: CallbackBridge, bot: FakeBot, conn: sqlite3.Connection, sent_again: str
+) -> None:
+    """A worker that dies between the send and its report sends the page again."""
+    second = MESSAGE_ID + 1
+    a_page(conn)
+    if sent_again == "before the press":
+        store.mark_delivered(conn, PAGE_ID, second)
+
+    assert await bridge.handle(press(EscalationChoice.RETRY)) is BridgeOutcome.RESOLVED
+    if sent_again == "after the press":
+        store.mark_delivered(conn, PAGE_ID, second)
+    await look(bridge, bot, times=2)
+
+    assert bot.tried == [second]
 
 
 async def test_a_press_in_progress_keeps_its_page_to_itself(
