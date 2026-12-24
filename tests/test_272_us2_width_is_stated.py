@@ -223,7 +223,7 @@ def test_s4_validate_keeps_shape_separate_from_findings_and_after_information(tm
     assert output.out.splitlines()[1] == (
         f"{spec_dir}/spec.md: shape — 1 story, width 1, longest chain 1 (US1), fan-out 1.0"
     )
-    assert "shape" not in output.err
+    assert ": shape —" not in output.err
     assert render(report, spec_dir, as_json=True) == 0
     document = json.loads(capsys.readouterr().out)
     keys = list(document)

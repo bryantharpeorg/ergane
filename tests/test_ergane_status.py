@@ -1709,6 +1709,33 @@ def test_a_valid_repository_with_an_unreadable_head_degrades_visibly(
     )
 
 
+def test_a_shallow_clone_degrades_the_basis_and_says_why(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A history that stops partway cannot say what landed, so the header may
+    not claim landings were read from it."""
+    source = _repo_with_corpus(tmp_path, land=True)
+    repo = tmp_path / "shallow"
+    _git(source, "clone", "--quiet", "--depth", "1", f"file://{source}", str(repo))
+    monkeypatch.chdir(repo)
+    bare_floor(fake_temporal)
+
+    result = invoke("status", "specs")
+    header = next(
+        line for line in result.stdout.splitlines() if line.startswith("queue")
+    )
+
+    assert result.code == 0, result.stderr
+    assert "attestation only" in header
+    assert "git fetch --unshallow" in header
+    assert "landings on" not in header
+    assert f"blocked by: {RUNNING_SPEC} [attestation only]" in section(
+        result.stdout, "queue"
+    )
+
+
 # ============================================================================
 # 052 T001 / US1-S1 — a query the workflow refuses degrades one reading
 # ============================================================================

@@ -46,6 +46,7 @@ from factory.spec.layers import (
     _candidate_graph,
     _check_fixes,
     _check_frontmatter,
+    _check_landed_drift,
     _check_personas,
     _check_scenario_coverage,
     _check_workgraph,
@@ -69,7 +70,7 @@ def validate_spec(
 ) -> SpecValidation:
     """Run every validation layer over one spec directory, and return the report.
 
-    The library face of `ergane spec validate`: same twelve layers, same run
+    The library face of `ergane spec validate`: the same layers, same run
     order, same severities, same `checked` sequence the verb emits — none of
     which is the order the layers run in (plan trap 3). Takes a `Path` and two
     keyword-only values; constructs no `argparse.Namespace` and prints nothing
@@ -294,6 +295,26 @@ def validate_spec(
     # it here rather than in a second pass is what keeps the two from ever
     # disagreeing about the same spec.
     evidence = _check_evidence(spec_text, target_repo, findings, skipped, checked)
+
+    # 12. Whether this text would reopen a story that has already landed.
+    #
+    # An advisory with both ways out, said while the edit can still be undone.
+    # The delta says it too, but after the fact and only to whoever derives by
+    # hand: the roadmap derives, dispatches and prints nothing.
+    if graph is not None:
+        _check_landed_drift(
+            spec_dir, spec_text, target_repo, findings, skipped, checked
+        )
+    else:
+        skipped.append(
+            {
+                "layer": "landed_drift",
+                "reason": (
+                    "the work graph did not compile, so there are no stories to "
+                    "compare with what has landed"
+                ),
+            }
+        )
 
     # The typed report, assembled from the caller-owned lists — the one place
     # the four channels and the run-order list are filled together, so they

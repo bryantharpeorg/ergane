@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Mapping
@@ -61,7 +62,9 @@ from factory.mergequeue.models import TargetRepoProfile
 from factory.roadmap.models import SPEC_NAME, LandedKind, LandedStatus
 from factory.supervision.worker_readiness import freeze_builder_requirements
 from factory.usage.litellm_client import LiteLLMClient
-from factory.workgraph.derive import DerivationError, Rejection, contention_advice
+from factory.workgraph.derive import (
+    DerivationError, Rejection, contention_advice, derive_workgraph,
+)
 from factory.workgraph.models import WorkGraph
 from factory.workgraph.preflight import (
     PreflightFinding,
@@ -478,17 +481,78 @@ async def derive_spec(request: DeriveInput) -> WorkGraph:
     retrying a refusal that cannot change (and the activity's retry policy
     would otherwise burn three attempts before the workflow ever saw it). The
     workflow reads the original message off the `ApplicationError` verbatim.
+
+    A spec the landing branch does not hold is raised the same way and for the
+    second reason only: by the time it gets here the branch has been read again
+    until the waits ran out, and three attempts would only wait three times.
     """
     runner = _derive_runner
     if runner is not None:
         return runner(request)
 
+    from temporalio.exceptions import ApplicationError
+
+    from factory.workgraph.landed import SpecNotOnLandingBranch
+
     try:
         return await asyncio.to_thread(_derive_from_git, request)
-    except DerivationError as exc:
-        from temporalio.exceptions import ApplicationError
+    except (DerivationError, SpecNotOnLandingBranch) as exc:
+        raise ApplicationError(str(exc), non_retryable=True, type=type(exc).__name__)
 
-        raise ApplicationError(str(exc), non_retryable=True, type="DerivationError")
+
+#: How long to wait before each further read of a landing branch that does not
+#: hold the spec yet. A spec is dispatched because it just landed, so the first
+#: read can be the one that came too early; fifteen seconds in all, well inside
+#: the activity's two minutes. `_landing_lag_wait` is the seam tests replace.
+_LANDING_LAG_DELAYS_S: tuple[float, ...] = (1, 2, 4, 8)
+_landing_lag_wait: Callable[[float], None] = time.sleep
+
+
+def _baseline_once_the_spec_arrives(
+    request: DeriveInput, spec_text: str
+) -> dict[str, dict[str, Any]]:
+    """The delta's baseline, read again while the branch does not hold this spec.
+
+    Not the spec at all, or not the text being derived: a landed story amended a
+    moment ago reads the same as an amendment nobody pushed. Both are waited out
+    here and not in the reader: `drift_for_spec` asks it once per landed spec per
+    pass and an operator asks it at a prompt, and neither should wait for a spec
+    that was simply never pushed. Each read fetches, so each one can see the
+    branch move. Must run on a worker thread, as every caller of it does.
+    """
+    from factory.workgraph.landed import SpecNotOnLandingBranch
+
+    for delay in _LANDING_LAG_DELAYS_S:
+        try:
+            return _baseline_from_git(request, spec_text)
+        except SpecNotOnLandingBranch:
+            _landing_lag_wait(delay)
+    return _baseline_from_git(request, spec_text)
+
+
+def _baseline_from_git(request: DeriveInput, spec_text: str) -> dict[str, dict[str, Any]]:
+    """Each landed story's commit and pinned fingerprint, for `derive_delta`."""
+    from factory.workgraph.landed import landed_facts, refuse_text_the_branch_lacks
+
+    branch = landing_branch(Path(request.target_repo))
+    facts = landed_facts(request.target_repo, request.epic_id, default_branch=branch)
+    baseline = {
+        story_key: {
+            "commit": fact.commit,
+            "fingerprint": _fingerprint_for_spec(
+                request.target_repo, request.epic_id, fact.commit, story_key
+            ),
+        }
+        for story_key, fact in facts.items()
+    }
+    refuse_text_the_branch_lacks(
+        request.target_repo,
+        request.epic_id,
+        spec_text,
+        {story_key: entry["fingerprint"] for story_key, entry in baseline.items()},
+        default_branch=branch,
+    )
+    return baseline
 
 
 def _derive_from_git(request: DeriveInput) -> WorkGraph:
@@ -502,44 +566,31 @@ def _derive_from_git(request: DeriveInput) -> WorkGraph:
     timeout is 120 seconds. See `_drift_from_git` for the incident this pair
     exists to prevent.
     """
-    from pathlib import Path
-
     from factory.workgraph.delta import derive_delta
     from factory.workgraph.contention import contention_messages, declared_contention
-    from factory.workgraph.landed import landed_facts
 
     spec_text = spec_text_of(request, request.epic_id)
-    facts = landed_facts(
-        request.target_repo,
-        request.epic_id,
-        default_branch=landing_branch(Path(request.target_repo)),
-    )
-    baseline = {
-        story_key: {
-            "commit": fact.commit,
-            "fingerprint": _fingerprint_for_spec(
-                request.target_repo, request.epic_id, fact.commit, story_key
-            ),
-        }
-        for story_key, fact in facts.items()
-    }
     contention = declared_contention(request.target_repo, spec_text=spec_text)
     tasks_text = _tasks_text(request.specs_root, request.epic_id)
-    delta = derive_delta(
-        spec_text,
-        baseline=baseline,
-        epic_id=request.epic_id,
-        feature=request.feature,
-        specs_root=request.specs_root,
-        target_repo=request.target_repo,
+    inputs: dict[str, Any] = {
+        "epic_id": request.epic_id,
+        "feature": request.feature,
+        "specs_root": request.specs_root,
+        "target_repo": request.target_repo,
         # 069-US2: the task slices, read here rather than carried in the
         # payload. This is the path that dispatches epics *by itself*, so it
         # is where siblings actually race — an inference wired only into the
         # operator's `spec derive` would never reach the fan-out it exists to
         # order. The activity reads them; the workflow cannot.
-        tasks_text=tasks_text,
-        slice_contention=contention.mode or "advise",
-    )
+        "tasks_text": tasks_text,
+        "slice_contention": contention.mode or "advise",
+    }
+    # Compiled for its refusal, before the baseline: that compares this text's
+    # stories with the branch's, a text that does not compile has none, and no
+    # wait for the branch to move would give it any.
+    derive_workgraph(spec_text, **inputs)
+    baseline = _baseline_once_the_spec_arrives(request, spec_text)
+    delta = derive_delta(spec_text, baseline=baseline, **inputs)
     if contention.mode is None and tasks_text is not None:
         messages = contention_messages(
             delta.graph,

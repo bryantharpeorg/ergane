@@ -20,6 +20,7 @@ import pytest
 from factory.cli.main import main
 from factory.doctor.scaffold import scaffold_spec, scan_sentinels
 from factory.roadmap.models import Roadmap, Readiness, compute_readiness, read_roadmap
+from factory.workgraph import cli as workgraph_cli
 from factory.workgraph.derive import derive_workgraph
 
 CORPUS = Path(__file__).resolve().parent / "fixtures"
@@ -364,6 +365,99 @@ def test_landed_needs_no_temporal_server(
 
     assert result.code == 0
     assert "US1" in result.stdout
+
+
+# --- a landed read that failed is a named degradation, not a user error -------
+
+
+def _two_story_repo(repo_builder: Callable[..., Path]) -> Path:
+    return repo_builder({
+        "spec.md": _spec(
+            state="ready",
+            stories=["US1", "US2"],
+            work_graph=(
+                "US1:\n  depends_on: []\n  implements: [FR-001]\n"
+                "US2:\n  depends_on: [US1]\n  implements: [FR-002]\n"
+            ),
+        )
+    })
+
+
+def test_landed_fetches_by_default_and_not_when_asked(
+    run: Callable[..., Run], repo_builder: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`--no-fetch` is the reporting caller's opt-out; without it nothing changes."""
+    spec_dir = _two_story_repo(repo_builder) / "specs" / "016-delta-derivation"
+    fetched: list[bool] = []
+    real = workgraph_cli.landed_facts
+
+    def recording(*args: Any, fetch: bool = True, **kwargs: Any) -> Any:
+        fetched.append(fetch)
+        return real(*args, fetch=fetch, **kwargs)
+
+    monkeypatch.setattr(workgraph_cli, "landed_facts", recording)
+
+    default = run("spec", "landed", str(spec_dir))
+    offline = run("spec", "landed", "--no-fetch", str(spec_dir))
+
+    assert (default.code, offline.code) == (0, 0), offline.stderr
+    assert fetched == [True, False]
+    assert "without fetching" not in default.stdout
+    assert "without fetching" in offline.stdout
+
+
+def test_an_unreadable_landing_branch_leaves_every_story_unconfirmed(
+    run: Callable[..., Run], repo_builder: Callable[..., Path]
+) -> None:
+    """Nothing was learned, so nothing is claimed — and above all no rescue is
+    suggested, because a story that landed unseen would be landed twice."""
+    spec_dir = _two_story_repo(repo_builder) / "specs" / "016-delta-derivation"
+
+    result = run("spec", "landed", "--default-branch", "no-such-branch", str(spec_dir))
+
+    assert result.code == 3
+    assert "no-such-branch could not be read" in result.stdout
+    assert "US1 unconfirmed" in result.stdout
+    assert "US2 unconfirmed" in result.stdout
+    assert "no-such-branch" in result.stderr
+    everything = result.stdout + result.stderr
+    assert "Rescue:" not in everything
+    assert "title:" not in everything
+    assert "cannot read landed facts for" not in everything
+
+
+def test_an_unreadable_landing_branch_is_a_field_in_json(
+    run: Callable[..., Run], repo_builder: Callable[..., Path]
+) -> None:
+    spec_dir = _two_story_repo(repo_builder) / "specs" / "016-delta-derivation"
+
+    result = run("spec", "landed", "--json", "--default-branch", "no-such-branch", str(spec_dir))
+
+    assert result.code == 3
+    assert result.json["facts"] == {}
+    assert result.json["unconfirmed"] == ["US1", "US2"]
+    assert "no-such-branch" in result.json["degraded"]
+    assert "unlanded" not in result.json
+    assert "Rescue:" not in result.stdout
+
+
+def test_a_fetch_that_fails_is_named_and_no_fetch_is_the_way_round_it(
+    run: Callable[..., Run], repo_builder: Callable[..., Path], tmp_path: Path
+) -> None:
+    """The residue this was filed for: the remote is unreachable, the clone is fine."""
+    repo = _two_story_repo(repo_builder)
+    env = _git_env(tmp_path / "empty-home")
+    _commit(repo, "016-delta-derivation/us1: US1 (#1)", env=env, allow_empty=True)
+    _git(repo, "remote", "add", "origin", str(tmp_path / "nowhere.git"), env=env)
+    spec_dir = str(repo / "specs" / "016-delta-derivation")
+
+    fetching = run("spec", "landed", spec_dir)
+    offline = run("spec", "landed", "--no-fetch", spec_dir)
+
+    assert fetching.code == 3
+    assert "US1 unconfirmed" in fetching.stdout
+    assert offline.code == 0, offline.stderr
+    assert "US1 landed at" in offline.stdout
 
 
 # --- T011: validate collects all refusals in one run ---------------------------

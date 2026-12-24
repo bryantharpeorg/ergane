@@ -201,7 +201,7 @@ from factory.workgraph.worktree import (
     surviving_worktree,
     _has_remote as has_remote,
 )
-from factory.workgraph.landed import _resolve_default_head
+from factory.workgraph.landed import _resolve_default_head, hand_landing_lines
 
 #: Compiled artifact naming convention, shared with `spec derive`.
 ARTIFACT_NAME = "workgraph.json"
@@ -628,7 +628,26 @@ def render_status(
             f"{_queue_token(node)}{_rerun_token(node)}"
         )
         lines.extend(_attempt_note_lines(node))
+        lines.extend(_dead_landing_lines(epic_id, node_id, node))
     return "\n".join(lines)
+
+
+def _dead_landing_lines(
+    epic_id: str, node_id: str, node: Mapping[str, Any]
+) -> list[str]:
+    """How to land a branch the factory verified and then stopped landing.
+
+    Only for a landing that ended KILLED: nothing is driving it, and its branch
+    is what an operator lands by hand. A REJECTED one may still recover.
+    """
+    if node.get("landing_state") != "KILLED":
+        return []
+    return [
+        f"  {line}"
+        for line in hand_landing_lines(
+            epic_id=store_epic_ids(epic_id)[0], node_id=node_id
+        )
+    ]
 
 
 def _queue_token(node: Mapping[str, Any]) -> str:
@@ -1696,14 +1715,25 @@ def _confirm_dispatch(epic_id: str) -> int | None:
 
 
 def complete_node_externally_command(args: argparse.Namespace) -> int:
-    """Send `complete_node_externally` with provenance."""
-    return asyncio.run(
+    """Send `complete_node_externally` with provenance.
+
+    The signal is read only by a node whose ladder is running out, and the
+    factory lands what it accepts under its own title. An operator whose node is
+    past that point lands the branch themselves, so the verb also says what such
+    a landing must carry to be seen.
+    """
+    code = asyncio.run(
         _send_signal_with_args(
             args.epic_id,
             EXTERNAL_COMPLETION_SIGNAL,
             [args.node_id, args.branch, args.provenance],
         )
     )
+    for line in hand_landing_lines(
+        epic_id=store_epic_ids(args.epic_id)[0], node_id=args.node_id
+    ):
+        print(line)
+    return code
 
 
 def external_completion_count_command(args: argparse.Namespace) -> int:
@@ -2246,6 +2276,7 @@ def render_why(
             lines.append(f"  transcript: {transcript}")
         if node_status is not None:
             lines += _why_ending_for_node(node_status)
+            lines += _dead_landing_lines(epic_id, id_of_node, node_status)
         elif ending_note is not None:
             # 127-US5: the execution aged out — the rows above outlived it,
             # so the answer is real and only the ending is named absent.

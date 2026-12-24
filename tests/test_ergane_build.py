@@ -25,6 +25,7 @@ import json
 import os
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, AsyncIterator, Awaitable, Callable, NamedTuple
 
 import pytest
@@ -928,6 +929,45 @@ def test_kill_without_yes_refuses_and_sends_nothing(
     assert result.stdout == ""
 
 
+class _SignalledClient:
+    """The least a signal verb needs of a client: a handle that accepts one."""
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, str, list[Any]]] = []
+
+    def get_workflow_handle(self, workflow_id: str) -> Any:
+        async def signal(name: str, *, args: list[Any]) -> None:
+            self.sent.append((workflow_id, name, args))
+
+        return SimpleNamespace(signal=signal)
+
+
+@pytest.mark.parametrize("epic_argument", [EPIC_ID, WORKFLOW_ID])
+def test_complete_node_externally_says_how_to_land_the_branch_by_hand(
+    run: Callable[..., Run], monkeypatch: pytest.MonkeyPatch, epic_argument: str
+) -> None:
+    """The signal only reaches a node whose ladder is running out. An operator who
+    lands the branch themselves needs the subject the landed reader looks for."""
+    client = _SignalledClient()
+
+    async def connect() -> _SignalledClient:
+        return client
+
+    monkeypatch.setattr(nouns, "_open_client", connect)
+
+    result = run(
+        "build", "complete-node-externally", epic_argument, "us1", "fix/by-hand",
+        "--provenance", "operator:manual",
+    )
+
+    assert result.code == 0, result.stderr
+    assert client.sent == [
+        (WORKFLOW_ID, "complete_node_externally", ["us1", "fix/by-hand", "operator:manual"])
+    ]
+    assert f"title:   {EPIC_ID}/us1: US1\n" in result.stdout
+    assert f"trailer: Rescue: {EPIC_ID}/us1: US1\n" in result.stdout
+
+
 # --- T018/T019: answer / resolve ---------------------------------------------
 
 
@@ -1804,9 +1844,12 @@ def test_the_epic_prefix_is_applied_only_at_the_seam() -> None:
         any(low <= line <= high for low, high in spans) for line in reads
     ), f"the prefix is read outside {sorted(seam)} at lines {reads}"
 
-    # And the seam itself: idempotent, so both forms land on one id.
+    # And the seam itself: idempotent, so both forms land on one id — and on one
+    # spec directory, going back the other way.
     assert build_module.workflow_id(EPIC_ID) == WORKFLOW_ID
     assert build_module.workflow_id(WORKFLOW_ID) == WORKFLOW_ID
+    assert build_module.store_epic_ids(EPIC_ID)[0] == EPIC_ID
+    assert build_module.store_epic_ids(WORKFLOW_ID)[0] == EPIC_ID
 
 
 # --- 047-US3: `ergane build salvage` — what a terminated node left behind ------
