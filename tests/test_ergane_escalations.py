@@ -39,18 +39,22 @@ import asyncio
 import json
 from contextlib import closing
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, AsyncIterator, Awaitable, Callable, NamedTuple
 
 import pytest
 
 from factory.cli import nouns
+from factory.cli.expiry import expiry_phrase, seconds_left
 from factory.cli.main import main as ergane_main
+from factory.cli.nouns.escalations import render
 from factory.escalation import client as escalations
 from factory.escalation.client import (
     RUNNING_ESCALATIONS_QUERY,
     open_escalations,
 )
+from factory.escalation.workflow import OpenEscalation
 from factory.notify.service import SIGNAL_NAME
 from factory.verify import store
 from factory.verify.models import EscalationChoice
@@ -268,6 +272,7 @@ async def test_ergane_escalations_list_prints_what_is_waiting(
         assert [item["escalation_id"] for item in document] == [handle.id]
         assert document[0]["question"] == QUESTION
         assert document[0]["choices"] == list(DEFAULT_CHOICES)
+        assert isinstance(document[0]["seconds_left"], int)
 
         # Drained once it is answered.
         await handle.signal(SIGNAL_NAME, args=[handle.id, "KILL", "@bryan"])
@@ -277,6 +282,73 @@ async def test_ergane_escalations_list_prints_what_is_waiting(
         assert drained.code == 0, drained.stderr
         assert handle.id not in drained.stdout
         assert "no open escalations" in drained.stdout
+
+
+# ============================================================================
+# The window that is left, beside the instant it closes
+# ============================================================================
+#
+# On 2026-08-30 an operator session read `expires 2026-08-30T22:51:10Z`, had no
+# clock to hold it against, and pressed RETRY sixty minutes later believing three
+# had passed. The instant alone cannot be read without one; the remainder can.
+
+EXPIRES_AT = "2026-08-30T22:51:10Z"
+
+
+def at(clock: str) -> datetime:
+    return datetime.fromisoformat(f"2026-08-30T{clock}").replace(tzinfo=timezone.utc)
+
+
+def waiting(expires_at: str = EXPIRES_AT) -> OpenEscalation:
+    return OpenEscalation(
+        escalation_id="c065e771c072",
+        epic_id="101-the-sandbox-is-portable-and-sealed",
+        node_id="us2",
+        question="retry, or kill?",
+        expires_at=expires_at,
+        resolution=None,
+        choices=None,
+    )
+
+
+def test_the_listing_says_how_much_of_the_window_is_left() -> None:
+    line = render([waiting()], at("21:51:21"))
+
+    assert f"expires {EXPIRES_AT} (in 59m)  retry, or kill?" in line
+
+
+def test_the_listing_says_when_the_window_has_already_closed() -> None:
+    line = render([waiting()], at("22:55:40"))
+
+    assert f"expires {EXPIRES_AT} (passed 4m ago)" in line
+
+
+@pytest.mark.parametrize(
+    ("clock", "remainder"),
+    [
+        ("22:50:30", "(in 40s)"),
+        ("20:46:00", "(in 2h05m)"),
+        ("22:51:10", "(passed 0s ago)"),
+    ],
+)
+def test_the_remainder_is_rounded_down_and_never_up(clock: str, remainder: str) -> None:
+    assert expiry_phrase(EXPIRES_AT, at(clock)) == f"{EXPIRES_AT} {remainder}"
+
+
+def test_a_window_of_days_is_said_in_days() -> None:
+    assert expiry_phrase("2026-09-02T02:00:00Z", at("22:00:00")).endswith("(in 2d04h)")
+
+
+@pytest.mark.parametrize("unread", ["", "soon", "2026-08-30T22:51:10"])
+def test_an_instant_that_cannot_be_compared_is_printed_as_it_is(unread: str) -> None:
+    """No zone is no comparison: guessing one would be hours wrong in silence."""
+    assert expiry_phrase(unread, at("21:51:21")) == unread
+    assert seconds_left(unread, at("21:51:21")) is None
+
+
+def test_the_json_remainder_is_signed_seconds() -> None:
+    assert seconds_left(EXPIRES_AT, at("22:51:00")) == 10
+    assert seconds_left(EXPIRES_AT, at("22:51:20")) == -10
 
 
 # ============================================================================
