@@ -51,27 +51,30 @@ Development runs use this ignored discovery barrier (no source or test altered):
 printf 'gitdir: /nonexistent-ergane-317-test-barrier\n' > .factory-tmp/pytest/.git
 ```
 
-Attempt 6: development command above, without `--tb=line`. Output:
+Attempt 7: development command above, without `--tb=line`, with output redirected
+to the ignored `.factory-tmp/development-attempt7.log`. Output:
 
 ```text
-============================ 1213 passed in 10.85s =============================
+============================ 1213 passed in 10.98s =============================
 ```
 
-Attempt 6: reproduce both reported failures with empty `HOME` and the gate's
+Attempt 7: reproduce both reported failures with empty `HOME` and the gate's
 git identity (no manifest `caches` declared):
 
 ```bash
-env -i PATH="$PATH" ${LANG:+LANG="$LANG"} ${UV_CACHE_DIR:+UV_CACHE_DIR="$UV_CACHE_DIR"} HOME="$(mktemp -d "$PWD/.factory-tmp/gate-home.XXXXXX")" GIT_AUTHOR_NAME="Ergane Gate" GIT_AUTHOR_EMAIL=gate@ergane.local GIT_COMMITTER_NAME="Ergane Gate" GIT_COMMITTER_EMAIL=gate@ergane.local bash -c 'uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/gate-reproduction-attempt6" tests/test_runtime_root_findings.py::test_legacy_only_root_reads_factory_doctor_db_and_warns_once "tests/test_attestation_lifecycle.py::test_terminal_lifecycle_captures_then_finalizes_the_node_packet[merged-MERGED]"'
+env -i PATH="$PATH" ${LANG:+LANG="$LANG"} ${UV_CACHE_DIR:+UV_CACHE_DIR="$UV_CACHE_DIR"} HOME="$(mktemp -d "$PWD/.factory-tmp/gate-home.XXXXXX")" GIT_AUTHOR_NAME="Ergane Gate" GIT_AUTHOR_EMAIL=gate@ergane.local GIT_COMMITTER_NAME="Ergane Gate" GIT_COMMITTER_EMAIL=gate@ergane.local bash -c 'uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/gate-reproduction-attempt7" tests/test_runtime_root_findings.py::test_legacy_only_root_reads_factory_doctor_db_and_warns_once "tests/test_attestation_lifecycle.py::test_terminal_lifecycle_captures_then_finalizes_the_node_packet[merged-MERGED]"'
 ```
 
 ```text
-============================== 2 passed in 0.82s ===============================
+============================== 2 passed in 1.21s ===============================
 ```
 
-Rechecked the saved failures and their call paths. The findings resolver is
-unchanged; the lifecycle test scripts the changed readers, and packet collection
-lists plain files without them. No connection to US1 was found. Both existing
-tests remain unedited. Attempt 6, `git status --short` before commit:
+Read the saved gate reports: findings received three warnings instead of one;
+lifecycle found a pending packet instead of a completed one. Rechecked their
+call paths: the findings resolver is unchanged; lifecycle substitutes scripted
+readers, and packet collection lists plain files without them. No connection to
+US1 was found. Both existing tests remain unedited. Attempt 7,
+`git status --short` before commit:
 
 ```text
  M specs/317-an-uncommitted-nested-repository-loses-no-work/artifacts/us1-evidence.md
