@@ -3295,5 +3295,5 @@ standing.
 **Why**: 100 of about 260 specs had a committed copy, and none had been added or
 refreshed since September. At least twelve no longer matched their spec, and
 none named a target repository path that belongs to this host. `ergane build
-reset <epic-id>` loads that file and acts on the path it names. Without the file
-it refuses and says to derive one.
+reset <epic-id>` acts on the path that file names when it is there, and compiles
+the spec itself when it is not.
