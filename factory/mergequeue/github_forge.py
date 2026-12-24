@@ -43,13 +43,14 @@ from factory.mergequeue.forge import (
 )
 from factory.mergequeue.gh import (
     GH_NOT_FOUND,
+    GH_REFUSED,
     GhClient,
     GhError,
     _FAILED_LOG_TOTAL_LIMIT,
     _parse_run_id,
     _tail,
 )
-from factory.mergequeue.models import CheckFailure, Finding, PrSnapshot
+from factory.mergequeue.models import CheckFailure, Finding, PrSnapshot, Severity
 from factory.mergequeue.wiring import wire_repo
 
 #: US1 (FR-004): degraded evidence paths are recorded here so an operator can see
@@ -194,7 +195,11 @@ class GithubForge:
                     str(payload.get("nameWithOwner") or "")
                 )
             except GhError as error:
-                raise _refused(error) from error
+                # Refused to this token is the same fact as not returned to it:
+                # the plan is unread. No answer, no credential or no `gh` is a
+                # failed read, as it is everywhere else.
+                if error.unanswered or error.kind not in (GH_REFUSED, GH_NOT_FOUND):
+                    raise _refused(error) from error
         self._description = RepositoryDescription(
             address=str(payload.get("nameWithOwner") or ""),
             default_branch=default_branch,
@@ -564,6 +569,12 @@ def _readiness_visibility_finding(
 
     Internal visibility exists only under an enterprise account, so it needs
     no plan read (D-082).
+
+    `organization_plan` is `None` when it could not be read, which is the usual
+    case for a member of the organization: GitHub returns the plan only to its
+    owners, and an owner on the Free plan reads `free`. That is a warning rather
+    than a refusal, because the queue rule on the landing branch settles the
+    question: a plan that cannot host a queue leaves no such rule to read.
     """
     if str(visibility).strip().lower() == "public":
         return Finding("visibility", True, "repo is public")
@@ -586,6 +597,20 @@ def _readiness_visibility_finding(
             "visibility",
             True,
             "repo is private in an organization on GitHub Enterprise Cloud",
+        )
+    if (
+        str(visibility).strip().lower() == "private"
+        and is_in_organization is True
+        and organization_plan is None
+    ):
+        return Finding(
+            "visibility",
+            False,
+            f"repo is {visibility!r} in an organization whose plan was not returned "
+            "to this token, which GitHub shows only to the organization's owners; a "
+            "private repository needs GitHub Enterprise Cloud to host a merge queue, "
+            "so whether this one can is decided by the landing branch's own rules",
+            Severity.WARNING,
         )
     return Finding(
         "visibility",
