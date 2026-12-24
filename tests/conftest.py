@@ -74,12 +74,35 @@ from factory.env import (
 )
 from tests.target_repo import add_worktree, build_target_repo
 
-#: How many times a time-skipping test server start is tried before its failure
-#: is the test's.
+#: How many times a Temporal test server start is tried before its failure is
+#: the test's.
 TEST_SERVER_START_ATTEMPTS = 3
 
-#: The SDK's own words when its Java test server never came up.
+#: The SDK's own words when its Java time-skipping server never came up.
 TEST_SERVER_START_FAILED = "Failed starting test server"
+
+#: The SDK's own words when the Temporal CLI's dev server never came up.
+DEV_SERVER_START_FAILED = "Failed starting Temporal dev server"
+
+
+def _retrying_start(start: Callable[..., Any], failed: str) -> classmethod:
+    """`start`, tried again when it fails with the SDK's `failed` words.
+
+    Any other failure, and the last attempt's, is raised unchanged.
+    """
+
+    async def retrying(cls: type, *args: Any, **kwargs: Any) -> Any:
+        for attempt in range(1, TEST_SERVER_START_ATTEMPTS + 1):
+            try:
+                return await start(cls, *args, **kwargs)
+            except RuntimeError as failure:
+                if failed not in str(failure) or attempt == TEST_SERVER_START_ATTEMPTS:
+                    raise
+                await asyncio.sleep(0.05)
+        raise AssertionError("unreachable")
+
+    retrying.retries_lost_port_race = True  # type: ignore[attr-defined]
+    return classmethod(retrying)
 
 
 def retrying_start_time_skipping(start: Callable[..., Any]) -> classmethod:
@@ -90,31 +113,30 @@ def retrying_start_time_skipping(start: Callable[..., Any]) -> classmethod:
     outgoing connection, can take the port; the start then fails with
     "Failed starting test server" and "Address already in use". On 2026-10-14/15
     that failed whole factory gates for 256 and 137, with no fault in either
-    story. Each retry asks for a fresh port. Any other failure, and the last
-    attempt's, is raised unchanged. `test_supervision_managed_temporal` already
-    retries the dev server the same way.
+    story. Each retry asks for a fresh port.
     """
+    return _retrying_start(start, TEST_SERVER_START_FAILED)
 
-    async def start_time_skipping(cls: type, *args: Any, **kwargs: Any) -> Any:
-        for attempt in range(1, TEST_SERVER_START_ATTEMPTS + 1):
-            try:
-                return await start(cls, *args, **kwargs)
-            except RuntimeError as failure:
-                if (
-                    TEST_SERVER_START_FAILED not in str(failure)
-                    or attempt == TEST_SERVER_START_ATTEMPTS
-                ):
-                    raise
-                await asyncio.sleep(0.05)
-        raise AssertionError("unreachable")
 
-    start_time_skipping.retries_lost_port_race = True  # type: ignore[attr-defined]
-    return classmethod(start_time_skipping)
+def retrying_start_local(start: Callable[..., Any]) -> classmethod:
+    """`WorkflowEnvironment.start_local`, retried on a slow or lost start.
+
+    The SDK gives the dev server five seconds to answer. A busy hosted runner
+    has missed that on a commit that changed one line of markdown, which made
+    the landing branch red. Each retry starts a new server with five seconds of
+    its own. The SDK wraps a failed download of the server in the same words, so
+    that is tried again too, which costs time and hides nothing.
+    """
+    return _retrying_start(start, DEV_SERVER_START_FAILED)
 
 
 if not getattr(WorkflowEnvironment.start_time_skipping, "retries_lost_port_race", False):
     WorkflowEnvironment.start_time_skipping = retrying_start_time_skipping(  # type: ignore[method-assign]
         WorkflowEnvironment.start_time_skipping.__func__  # type: ignore[attr-defined]
+    )
+if not getattr(WorkflowEnvironment.start_local, "retries_lost_port_race", False):
+    WorkflowEnvironment.start_local = retrying_start_local(  # type: ignore[method-assign]
+        WorkflowEnvironment.start_local.__func__  # type: ignore[attr-defined]
     )
 
 FAKE_PROXY_URL = "http://litellm.test"
