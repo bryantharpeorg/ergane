@@ -53,26 +53,27 @@ fixtures cannot discover the enclosing checkout (no source or test altered):
 printf 'gitdir: /nonexistent-ergane-317-test-barrier\n' > .factory-tmp/pytest/.git
 ```
 
-Current attempt: development command above, without `--tb=line`; scenario 7
-also covers a relative worktree path. Output:
+Attempt 3: development command above, without `--tb=line`. Output:
 
 ```text
-============================ 1213 passed in 10.98s =============================
+============================ 1213 passed in 10.90s =============================
 ```
 
-Current attempt: the prior gate failure's isolated reproduction, with empty
+Attempt 3: both prior gate failures' isolated reproduction, with empty
 `HOME` and the gate's git identity (no manifest `caches` declared):
 
 ```bash
-mkdir -p .factory-tmp/retry-home && env -i PATH="$PATH" ${LANG:+LANG="$LANG"} ${UV_CACHE_DIR:+UV_CACHE_DIR="$UV_CACHE_DIR"} HOME="$PWD/.factory-tmp/retry-home" GIT_AUTHOR_NAME="Ergane Gate" GIT_AUTHOR_EMAIL=gate@ergane.local GIT_COMMITTER_NAME="Ergane Gate" GIT_COMMITTER_EMAIL=gate@ergane.local bash -c 'uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/runtime-retry" tests/test_runtime_root_findings.py::test_legacy_only_root_reads_factory_doctor_db_and_warns_once'
+mkdir -p .factory-tmp && env -i PATH="$PATH" ${LANG:+LANG="$LANG"} ${UV_CACHE_DIR:+UV_CACHE_DIR="$UV_CACHE_DIR"} HOME="$(mktemp -d "$PWD/.factory-tmp/gate-home.XXXXXX")" GIT_AUTHOR_NAME="Ergane Gate" GIT_AUTHOR_EMAIL=gate@ergane.local GIT_COMMITTER_NAME="Ergane Gate" GIT_COMMITTER_EMAIL=gate@ergane.local bash -c 'uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/isolated-gate" tests/test_runtime_root_findings.py::test_legacy_only_root_reads_factory_doctor_db_and_warns_once tests/test_attestation_lifecycle.py::test_terminal_lifecycle_captures_then_finalizes_the_node_packet[merged-MERGED]'
 ```
 
 ```text
-============================== 1 passed in 0.16s ===============================
+============================== 2 passed in 1.13s ===============================
 ```
 
-That test and the runtime-root resolver it exercises are unchanged. Current
-attempt, `git status --short` before this evidence checkpoint:
+Both tests are unchanged. The runtime-root resolver is unchanged; the lifecycle
+test scripts its diff, snapshot, output and salvage activities, and packet
+collection lists plain files without using the changed readers. No connection
+to this story's changes was found. Attempt 3, `git status --short` before commit:
 
 ```text
  M specs/317-an-uncommitted-nested-repository-loses-no-work/artifacts/us1-evidence.md
