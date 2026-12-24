@@ -118,14 +118,16 @@ ATTENTION = "attention"
 class WiringStep:
     """One wiring act: what it was, what happened, and what the operator should know.
 
-    `follow_up` is for an act that waits for a commit to land before it can be
-    done: the shell lines that finish it, to run after that commit is made.
+    `follow_up` is what the act leaves to do about the commit `init` asks for: the
+    shell lines to run once it is made. `commit_on` is the branch it has to be made
+    on for those lines to land it, and empty when any branch will do.
     """
 
     name: str
     status: str
     detail: str
     follow_up: tuple[str, ...] = ()
+    commit_on: str = ""
 
 
 class WiringRefused(Exception):

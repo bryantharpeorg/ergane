@@ -256,16 +256,21 @@ ergane init --wire
 ```
 
 A repository whose landing branch has no such workflow yet needs two passes. The
-first writes the file and leaves the queue off, because a queue that requires a
-check nothing produces refuses every landing, the one that adds the file
-included. Commit and push what it wrote, then run the same command again:
+first writes the file and leaves the queue off, because a queued branch takes no
+direct push and the file has to get there first. Commit what it wrote on the
+landing branch, push it, then run the same command again:
 
 ```bash
+git switch <landing-branch>   # unless it is checked out already
+# git add and git commit what the first pass wrote, then:
 git push origin <landing-branch>
 ergane init --wire
 ```
 
-The first pass prints both lines when they are needed.
+The first pass prints these lines filled in for your repository. If your own CI already makes the checks, the queue is
+on after one pass, and the commit goes to the landing branch through a pull
+request. Such a workflow has to run on `merge_group` as well, which is the event
+the queue waits on; when it does not, the report names the file to change.
 
 ## Onboarding a target repository
 

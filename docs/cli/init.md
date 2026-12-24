@@ -75,11 +75,20 @@ the browsers have to be under the worktree, in `PLAYWRIGHT_BROWSERS_PATH`.
 A workflow file you already have is never rewritten: the report says what it
 lacks.
 
-The queue is enabled last. While the landing branch on GitHub has no job named
-after every declared gate, `--wire` writes the workflow, sets what does not depend
-on it, leaves the queue alone and prints what to run: push the commit, then
-`ergane init --wire` again. The same holds when you add a gate later: the queue
-requires the new check once its job has landed.
+The queue is enabled last, because a queued branch takes no direct push. While the
+landing branch on GitHub has no job named after every declared gate, `--wire`
+writes the workflow, sets what does not depend on it, leaves the queue alone and
+prints what to run: commit on the landing branch, push, then `ergane init --wire`
+again. A job counts only when its workflow runs on `merge_group`, the event the
+queue waits on. If your own CI has the jobs and not that event, the report names
+the file to add it to.
+
+On a branch that is queued already, the workflow lands through a pull request:
+
+- **you add a gate**: the queue requires the new check once its job has landed, so
+  run `ergane init --wire` again after that
+- **you rename or remove one**: the queue changes at once, because the pull request
+  that drops the old job could never satisfy it otherwise
 
 The merge queue is not a preference here. The gate that decides whether work
 lands is the **merge-group build**, which tests the speculative merge; a pull

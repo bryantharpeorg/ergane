@@ -129,8 +129,8 @@ def manual_steps(
         f"1. gh api -X PATCH repos/{owner_repo} -f squash_merge_commit_title={SQUASH_TITLE}",
         f"2. gh api -X PATCH repos/{owner_repo} -f allow_auto_merge=true",
         f"3. commit {WORKFLOW_PATH} and push it to '{landing_branch}', so CI",
-        f"   produces a check named after each gate: {names}. A queue that",
-        f"   requires a check nothing produces lets no commit in, this one included",
+        f"   produces a check named after each gate: {names}. Do it before the",
+        f"   next step: a queued branch takes no direct push",
         f"4. add a branch ruleset targeting '{landing_branch}' with the Merge queue",
         f"   rule (Settings -> Rules -> Rulesets), merging by squash",
         f"5. in that same ruleset, require exactly these checks and no others:",
@@ -330,18 +330,25 @@ def _job_id(gate: str, taken: Sequence[str]) -> str:
     return job_id
 
 
-def _jobs_by_check_name(workflow: str) -> dict[str, Any]:
-    """The jobs one workflow file defines, by the check run each one produces.
+def _parsed(workflow: str) -> Mapping[Any, Any]:
+    """A workflow file as data; nothing when it cannot be read.
 
-    A job's check run is named after its `name:`, or its job id when it has none.
-    A file that cannot be parsed defines none rather than counting as coverage: a
-    file nobody can read does not answer "does a check by this name already exist".
+    A file nobody can parse does not answer "does a check by this name already
+    exist", so it counts as covering none.
     """
     try:
         parsed = yaml.safe_load(workflow)
     except yaml.YAMLError:
         return {}
-    jobs = parsed.get("jobs") if isinstance(parsed, Mapping) else None
+    return parsed if isinstance(parsed, Mapping) else {}
+
+
+def _jobs_by_check_name(workflow: str) -> dict[str, Any]:
+    """The jobs one workflow file defines, by the check run each one produces.
+
+    A job's check run is named after its `name:`, or its job id when it has none.
+    """
+    jobs = _parsed(workflow).get("jobs")
     if not isinstance(jobs, Mapping):
         return {}
     named: dict[str, Any] = {}
@@ -349,6 +356,44 @@ def _jobs_by_check_name(workflow: str) -> dict[str, Any]:
         name = job.get("name") if isinstance(job, Mapping) else None
         named.setdefault(name if isinstance(name, str) else str(job_id), job)
     return named
+
+
+def _runs_on_merge_group(workflow: str) -> bool:
+    """Whether the queue gets anything from this file.
+
+    It waits for checks on the merge group it built, and only this event runs
+    there. YAML 1.1 reads the bare key `on` as the boolean true.
+    """
+    parsed = _parsed(workflow)
+    events = parsed.get("on", parsed.get(True))
+    if isinstance(events, (list, Mapping)):
+        return "merge_group" in events
+    return events == "merge_group"
+
+
+def _check_sources(
+    gates: Sequence[str], workflows: Mapping[str, str]
+) -> tuple[dict[str, str], dict[str, str], list[str]]:
+    """Which of these workflow files answers the queue for each gate.
+
+    Returned as three parts: the gates a file answers for, by file; the gates that
+    only have a job in a file the queue never runs, by file; the gates with no job.
+    """
+    queued: dict[str, str] = {}
+    unqueued: dict[str, str] = {}
+    for file, workflow in workflows.items():
+        found = queued if _runs_on_merge_group(workflow) else unqueued
+        for name in _jobs_by_check_name(workflow):
+            found.setdefault(name, file)
+    return (
+        {gate: queued[gate] for gate in gates if gate in queued},
+        {gate: unqueued[gate] for gate in gates if gate in unqueued and gate not in queued},
+        [gate for gate in gates if gate not in queued and gate not in unqueued],
+    )
+
+
+def _files(sources: Mapping[str, str]) -> str:
+    return ", ".join(str(WORKFLOW_PATH.with_name(name)) for name in sorted(set(sources.values())))
 
 
 def _fetches_one_commit(job: Any) -> bool:
@@ -366,21 +411,15 @@ def _fetches_one_commit(job: Any) -> bool:
     return False
 
 
-def existing_gate_jobs(repo_root: Path) -> dict[str, str]:
-    """Every check name the workflows in the repo's tree produce, and the file."""
-    found: dict[str, str] = {}
+def _workflows_in_tree(repo_root: Path) -> dict[str, str]:
+    """The workflow files in the repo's tree, by name."""
     directory = repo_root / ".github" / "workflows"
-    if not directory.is_dir():
-        return found
-
-    paths = sorted(directory.glob("*.yml")) + sorted(directory.glob("*.yaml"))
-    for path in paths:
+    found: dict[str, str] = {}
+    for path in sorted(directory.glob("*.yml")) + sorted(directory.glob("*.yaml")):
         try:
-            workflow = path.read_text(encoding="utf-8")
+            found[path.name] = path.read_text(encoding="utf-8")
         except OSError:
             continue
-        for name in _jobs_by_check_name(workflow):
-            found.setdefault(name, path.name)
     return found
 
 
@@ -394,8 +433,7 @@ def scaffold_gates_workflow(repo_root: Path, gates: Mapping[str, str]) -> Wiring
     desired = render_gates_workflow(gates, repo_root)
     declared = ", ".join(gates)
 
-    covered = existing_gate_jobs(repo_root)
-    missing = [gate for gate in gates if gate not in covered]
+    covered, unqueued, missing = _check_sources(list(gates), _workflows_in_tree(repo_root))
 
     if target.is_file():
         current = target.read_text(encoding="utf-8")
@@ -409,24 +447,32 @@ def scaffold_gates_workflow(repo_root: Path, gates: Mapping[str, str]) -> Wiring
             "gates workflow",
             ATTENTION,
             f"{WORKFLOW_PATH} exists and differs; it was NOT overwritten. "
-            + _what_a_kept_workflow_lacks(current, gates, missing),
+            + _what_a_kept_workflow_lacks(current, gates, unqueued, missing),
         )
 
     if gates and not missing:
-        where = sorted({covered[gate] for gate in gates})
+        # Not a second file with the same job names: GitHub would then hold two
+        # checks of one name against every pull request.
+        if unqueued:
+            return WiringStep(
+                "gates workflow",
+                ATTENTION,
+                f"existing CI has a job named after every declared gate ({declared}), "
+                f"so no workflow was written, but {_needs_merge_group(unqueued)}",
+            )
         return WiringStep(
             "gates workflow",
             ALREADY_SATISFIED,
             f"existing CI already defines a job named after every declared gate "
-            f"({declared}) in {', '.join(where)}; no workflow was written",
+            f"({declared}) in {_files(covered)}; no workflow was written",
         )
 
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(desired, encoding="utf-8")
     detail = (
         f"wrote {WORKFLOW_PATH}, one job per declared gate ({declared}); commit it "
-        f"and push it to the landing branch — the queue is not enabled before it is "
-        f"there, because it cannot require a check nothing produces"
+        f"and land it on the landing branch, where the queue waits for the checks "
+        f"its jobs produce"
     )
     setups = {gate: _setup_steps(command, repo_root) for gate, command in gates.items()}
     bare = [gate for gate, setup in setups.items() if not setup]
@@ -445,8 +491,19 @@ def scaffold_gates_workflow(repo_root: Path, gates: Mapping[str, str]) -> Wiring
     return WiringStep("gates workflow", APPLIED, detail)
 
 
+def _needs_merge_group(unqueued: Mapping[str, str]) -> str:
+    """What is wrong with a job the queue never runs, and the line that mends it."""
+    return (
+        f"{_files(unqueued)} does not run on `merge_group`, the event the queue waits "
+        f"on for {', '.join(unqueued)}: add `merge_group:` under `on:` there"
+    )
+
+
 def _what_a_kept_workflow_lacks(
-    current: str, gates: Mapping[str, str], missing: Sequence[str]
+    current: str,
+    gates: Mapping[str, str],
+    unqueued: Mapping[str, str],
+    missing: Sequence[str],
 ) -> str:
     """What to tell the operator about a managed file that is no longer ours."""
     declared = ", ".join(gates)
@@ -455,6 +512,8 @@ def _what_a_kept_workflow_lacks(
             f"Give it a job named after every declared gate ({declared}), or delete "
             f"it and re-run."
         )
+    if unqueued:
+        return f"There is a job for every declared gate, but {_needs_merge_group(unqueued)}."
     shallow = [
         name
         for name, job in _jobs_by_check_name(current).items()
@@ -799,13 +858,15 @@ def _queue_step(
 ) -> WiringStep:
     """Enable the queue on the landing branch and require exactly the declared gates.
 
-    Not before the branch has a job for each of them. A required check nothing
-    produces refuses every landing, and so the one that would add the job. No
-    bypass is granted to get round that: a bypass outlives the bootstrap, and
+    Not before the branch has a job for each of them. A queued branch takes no
+    direct push, so the commit that brings the jobs would be locked out, and a
+    check nothing produces holds every pull request that does not bring its job.
+    No bypass is granted to get round that: a bypass outlives the bootstrap, and
     lets an ungated push onto the branch every build starts from.
     """
     desired = _ruleset_payload(landing_branch, gates)
     names = ", ".join(gates) or "(none declared)"
+    by_pull_request = f"# '{landing_branch}' is queued: commits go there through a pull request"
 
     existing_id = None
     current: Mapping[str, Any] = {}
@@ -822,58 +883,91 @@ def _queue_step(
                 ALREADY_SATISFIED,
                 f"ruleset '{RULESET_NAME}' already queues '{landing_branch}' "
                 f"requiring exactly: {names}",
+                follow_up=(by_pull_request,),
             )
 
-    produced: set[str] = set()
-    for workflow in client.workflow_files(owner_repo, landing_branch).values():
-        produced.update(_jobs_by_check_name(workflow))
-    absent = [gate for gate in gates if gate not in produced]
-    if absent:
+    _, unqueued, missing = _check_sources(
+        gates, client.workflow_files(owner_repo, landing_branch)
+    )
+    queued = _ruleset_covers(current, desired)
+    # A gate was renamed or removed: the pull request that drops its job can never
+    # pass a ruleset that still requires it. Requiring the new checks at once does
+    # not lock that one out, because GitHub runs the workflows it proposes.
+    outdated = queued and not _required_checks(current) <= set(gates)
+    if (missing or unqueued) and not outdated:
         return _queue_waits_step(
             client.clone,
             landing_branch,
-            absent,
-            queued=current.get("conditions") == desired["conditions"],
+            unqueued,
+            missing,
+            by_pull_request=by_pull_request if queued else "",
         )
 
+    detail = f"ruleset '{RULESET_NAME}': '{landing_branch}' is queued, requiring exactly: {names}"
+    if missing or unqueued:
+        detail += (
+            f"; {_what_the_branch_lacks(unqueued, missing)}. The pull request that "
+            f"mends this can pass and every other one waits for it, so land it first"
+        )
     if existing_id is not None:
         client.update_ruleset(owner_repo, int(existing_id), desired)
-        return WiringStep(
-            "merge queue",
-            APPLIED,
-            f"updated ruleset '{RULESET_NAME}': '{landing_branch}' is queued, "
-            f"requiring exactly: {names}",
-        )
+        detail = f"updated {detail}"
+    else:
+        client.create_ruleset(owner_repo, desired)
+        detail = f"created {detail}"
+    return WiringStep("merge queue", APPLIED, detail, follow_up=(by_pull_request,))
 
-    client.create_ruleset(owner_repo, desired)
-    return WiringStep(
-        "merge queue",
-        APPLIED,
-        f"created ruleset '{RULESET_NAME}': '{landing_branch}' is queued, "
-        f"requiring exactly: {names}",
-    )
+
+def _what_the_branch_lacks(unqueued: Mapping[str, str], missing: Sequence[str]) -> str:
+    """Why the queue would wait for a check, about the branch as GitHub holds it.
+
+    A file is named for an edit only when that edit is all it takes: where a job is
+    missing, the workflow `init` writes has one for every gate.
+    """
+    if missing:
+        return (
+            f"no workflow on that branch that runs on `merge_group` has a job named "
+            f"{', '.join([*missing, *unqueued])}"
+        )
+    return f"on that branch {_needs_merge_group(unqueued)}"
 
 
 def _queue_waits_step(
-    clone: str, landing_branch: str, absent: Sequence[str], *, queued: bool
+    clone: str,
+    landing_branch: str,
+    unqueued: Mapping[str, str],
+    missing: Sequence[str],
+    *,
+    by_pull_request: str,
 ) -> WiringStep:
-    """The queue is left as it is until the branch can satisfy what it would ask."""
-    if queued:
+    """The queue is left as it is until the branch can satisfy what it would ask.
+
+    `by_pull_request` is empty while the branch still takes a push.
+    """
+    if by_pull_request:
         state = f"ruleset '{RULESET_NAME}' was left as it is"
+        why = "requiring a check before then holds every pull request without its job"
         how = "through a pull request, because the branch is queued already"
-        land = f"# land that commit on '{landing_branch}' {how}"
+        land = by_pull_request
     else:
         state = f"'{landing_branch}' is NOT queued yet"
+        why = "a queued branch takes no direct push"
         how = "with a push"
         land = f"git -C {clone} push origin {landing_branch}"
+    follow_up = [land, f"ergane init --wire {clone}"]
+    if unqueued and not missing:
+        # `init` wrote no file for these, so its own `git add` has nothing to say.
+        follow_up.insert(
+            0,
+            f"# add `merge_group:` under `on:` in {_files(unqueued)}, and commit that too",
+        )
     return WiringStep(
         "merge queue",
         ATTENTION,
-        f"{state}: no workflow on that branch has a job named {', '.join(absent)}, and "
-        f"a queue that requires a check nothing produces would refuse every landing, "
-        f"the one that adds the job included. Commit the workflow, land it there "
-        f"{how}, then run `ergane init --wire` again",
-        follow_up=(land, f"ergane init --wire {clone}"),
+        f"{state}: {_what_the_branch_lacks(unqueued, missing)}. Commit the workflow, "
+        f"land it there {how}, then run `ergane init --wire` again: {why}",
+        follow_up=tuple(follow_up),
+        commit_on="" if by_pull_request else landing_branch,
     )
 
 
@@ -911,6 +1005,24 @@ def _ruleset_payload(landing_branch: str, gates: Sequence[str]) -> dict[str, Any
     return payload
 
 
+def _ruleset_covers(current: Mapping[str, Any], desired: Mapping[str, Any]) -> bool:
+    """Is `current` active on the branch `desired` is for, whatever it requires there?"""
+    return all(current.get(key) == value for key, value in desired.items() if key != "rules")
+
+
+def _required_checks(ruleset: Mapping[str, Any]) -> set[str]:
+    """The check names a ruleset requires."""
+    contexts: set[str] = set()
+    for rule in ruleset.get("rules") or []:
+        parameters = rule.get("parameters") if isinstance(rule, Mapping) else None
+        if not isinstance(parameters, Mapping):
+            continue
+        for check in parameters.get(_CHECKS_RULE) or []:
+            if isinstance(check, Mapping) and check.get("context"):
+                contexts.add(str(check["context"]))
+    return contexts
+
+
 def _ruleset_satisfies(
     current: Mapping[str, Any], desired: Mapping[str, Any], gates: Sequence[str]
 ) -> bool:
@@ -921,26 +1033,12 @@ def _ruleset_satisfies(
     lie. Every top-level field but `rules` must match; the rules must carry the
     queue and require precisely the declared gates.
     """
-    for key, value in desired.items():
-        if key == "rules":
-            continue
-        if current.get(key) != value:
-            return False
-
-    rules = current.get("rules") or []
-    queued = False
-    contexts: set[str] = set()
-    for rule in rules:
-        if not isinstance(rule, Mapping):
-            continue
-        kind = str(rule.get("type") or "")
-        if kind == _QUEUE_RULE:
-            queued = True
-        parameters = rule.get("parameters")
-        if not isinstance(parameters, Mapping):
-            continue
-        for check in parameters.get(_CHECKS_RULE) or []:
-            if isinstance(check, Mapping) and check.get("context"):
-                contexts.add(str(check["context"]))
-
-    return queued and contexts == set(gates)
+    queued = any(
+        isinstance(rule, Mapping) and rule.get("type") == _QUEUE_RULE
+        for rule in current.get("rules") or []
+    )
+    return (
+        queued
+        and _ruleset_covers(current, desired)
+        and _required_checks(current) == set(gates)
+    )
