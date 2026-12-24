@@ -18,6 +18,7 @@ from factory.verify.gates import (
     scrubbed_env,
 )
 from factory.verify.models import GateResult, GateStatus
+from tests.test_235_disk_backed_sandbox_temp import disk_state  # noqa: F401 - pytest fixture
 from tests.test_gates import FACTORY_CREDENTIALS, probe_values
 from tests.test_us5_gates import BWRAP_PRESENT, _build_nested_worktree_repo
 
@@ -101,7 +102,7 @@ def test_gate_resolves_declared_local_12(
 
 @pytest.mark.skipif(not BWRAP_PRESENT, reason="bwrap not installed (/usr/bin/bwrap required)")
 def test_bwrap_gate_sees_host_profile_without_key_in_nested_worktree(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, disk_state: Path  # noqa: F811
 ) -> None:
     monkeypatch.setenv("ERGANE_LOCAL_PROFILE", "local-8")
     monkeypatch.setenv("LITELLM_MASTER_KEY", "sk-master-must-not-leak")

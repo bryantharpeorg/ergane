@@ -32,26 +32,24 @@ if [ -z "$TARGET" ]; then
 fi
 RECORD="$(git rev-parse --git-common-dir)/ergane-gate-passed"
 
-# factory.yaml is the authority on what "green" means (D-009: declared, never
+# The manifest is the authority on what "green" means (D-009: declared, never
 # auto-detected). Read it rather than hardcoding pytest, so this cannot drift
-# from what dispatched nodes are held to.
-GATE="$(python3 - "$REPO_ROOT/factory.yaml" <<'PY' 2>/dev/null
-import sys, re
-try:
-    text = open(sys.argv[1]).read()
-except OSError:
-    sys.exit(1)
-block = re.search(r'^gates:\s*$(.*?)(^\S|\Z)', text, re.M | re.S)
-if not block:
-    sys.exit(1)
-entry = re.search(r'^\s+\w+:\s*"(.+?)"\s*$', block.group(1), re.M)
-if not entry:
-    sys.exit(1)
-print(entry.group(1))
-PY
-)"
+# from what dispatched nodes are held to. `ergane.yaml` wins over the legacy
+# `factory.yaml`, as it does for the factory, and it is read out of the commit
+# being gated: an edit in your checkout is not part of what you are proving.
+GATE=""
+for MANIFEST in ergane.yaml factory.yaml; do
+  git cat-file -e "$TARGET:$MANIFEST" 2>/dev/null || continue
+  GATE="$(git show "$TARGET:$MANIFEST" | python3 -c '
+import re, sys
+block = re.search(r"^gates:\s*$(.*?)(^\S|\Z)", sys.stdin.read(), re.M | re.S)
+entry = block and re.search(r"^\s+\w+:\s*\"(.+?)\"\s*$", block.group(1), re.M)
+print(entry.group(1) if entry else "")
+')"
+  break
+done
 if [ -z "$GATE" ]; then
-  echo "gate-commit: could not read a gate command out of factory.yaml" >&2
+  echo "gate-commit: could not read a gate command out of ${MANIFEST} at ${TARGET:0:12}" >&2
   exit 1
 fi
 
@@ -73,7 +71,7 @@ if ! git worktree add --detach --quiet "$wt" "$TARGET" 2>/dev/null; then
   exit 1
 fi
 
-echo "gate-commit: ${TARGET:0:12} — running: $GATE"
+echo "gate-commit: ${TARGET:0:12} — running the gate $MANIFEST declares: $GATE"
 echo "gate-commit: in $wt (a scratch worktree, not your checkout)"
 if [ "${ERGANE_GATE_LIVE_TIERS:-}" = "1" ]; then
   echo "gate-commit: WARNING — ERGANE_GATE_LIVE_TIERS=1 hands the gate your whole environment." >&2

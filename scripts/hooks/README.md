@@ -67,8 +67,9 @@ to test the commit itself, so `gate-commit` checks the sha out into a throwaway
 worktree where nothing staged, unstaged, stashed or untracked can reach the
 verdict.
 
-The gate command is read out of `factory.yaml` rather than hardcoded, so it
-cannot drift from what dispatched nodes are held to.
+The gate command is read out of the commit's own `ergane.yaml` rather than
+hardcoded, so it cannot drift from what dispatched nodes are held to. A commit
+from before that file existed is gated by its `factory.yaml`.
 
 ## What the gate sees of your environment
 
@@ -97,13 +98,14 @@ It announces itself on stderr. Use it when you mean it, and say why in the PR.
 ## This is the second line of defence, not the first
 
 The first is the `factory-queue` ruleset, which requires a pull request, the
-`test` check and the merge queue. Those rules were advisory for an
+`test` check and the merge queue. Until 2026-12-24 those rules were advisory for an
 `OrganizationAdmin` with `bypass_mode: always`, which is how the push above
-succeeded while GitHub printed all three rules at it. Clearing that bypass is the
-real fix:
+succeeded while GitHub printed all three rules at it. That bypass is now cleared.
+If it is ever put back, to free a wedged queue for example, clear it again with:
 
 ```bash
-gh api -X PUT repos/bryantharpeorg/ergane/rulesets/20538625 -f 'bypass_actors=[]'
+echo '{"bypass_actors": []}' |
+  gh api -X PUT repos/bryantharpeorg/ergane/rulesets/20538625 --input -
 ```
 
 This hook is what catches the mistake before the forge sees it, and what still
