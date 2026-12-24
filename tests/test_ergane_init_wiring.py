@@ -917,10 +917,6 @@ def test_the_printed_commands_land_the_commit_from_another_branch(
     in_git = [argv[3:] for argv in commands if argv[:3] == ["git", "-C", str(repo)]]
     assert [argv[0] for argv in in_git] == ["switch", "add", "commit", "push"]
     for argv in in_git:
-        if argv[0] == "add":
-            # The runtime root init told git to ignore: `git add` stages the rest
-            # and exits 1 over it.
-            argv = [path for path in argv if path != ".ergane"]
         _git(repo, *argv)
 
     landed = _git(origin, "ls-tree", "-r", "--name-only", "dev").split()
@@ -1000,8 +996,8 @@ def test_a_renamed_gate_leaves_no_required_check_its_own_pull_request_cannot_pas
 def test_a_job_counts_only_where_the_queue_runs_it(
     events: str, answers_the_queue: bool, tmp_path: Path
 ) -> None:
-    """The queue waits for checks on the merge group it built. CI that runs on
-    `push` alone never reports there, however well its jobs are named."""
+    """The queue waits for checks on the merge group it built, and `merge_group` is
+    the event GitHub documents for them, however well the jobs are named."""
     github = FakeGitHub(workflows={"main": {"ci.yml": events + "jobs:\n  test: {}\n"}})
 
     queue = queue_step(github, tmp_path, "test")
@@ -1017,6 +1013,37 @@ def test_a_job_counts_only_where_the_queue_runs_it(
         both = queue_step(github, tmp_path, "test", "lint")
         assert "has a job named lint, test." in both.detail
         assert "ci.yml" not in both.detail + " ".join(both.follow_up)
+
+
+@pytest.mark.parametrize(
+    "job",
+    [
+        "{strategy: {matrix: {python: ['3.11', '3.12']}}}",
+        "{uses: ./.github/workflows/checks.yml}",
+    ],
+    ids=["a matrix", "a called workflow"],
+)
+def test_a_job_that_reports_under_a_longer_name_does_not_open_the_queue(
+    job: str, tmp_path: Path
+) -> None:
+    """GitHub names its checks `test (3.11)` or `test / unit`, so a queue that
+    requires `test` would wait for it forever, on a branch no push can reach."""
+    ci = f"on: [pull_request, merge_group]\njobs:\n  test: {job}\n"
+    github = FakeGitHub(workflows={"main": {"ci.yml": ci}})
+
+    queue = queue_step(github, tmp_path, "test")
+
+    assert github.rulesets == {}
+    assert queue.status == wiring.ATTENTION
+    assert "has a job named test." in queue.detail
+
+    # So init writes a job that does report it, beside the ones that are there.
+    workflow = tmp_path / ".github" / "workflows" / "ci.yml"
+    workflow.parent.mkdir(parents=True)
+    workflow.write_text(ci, encoding="utf-8")
+    step = wiring.scaffold_gates_workflow(tmp_path, {"test": "make"})
+    assert step.status == wiring.APPLIED
+    assert (tmp_path / wiring.WORKFLOW_PATH).is_file()
 
 
 def test_ci_that_never_runs_for_the_queue_is_named_and_the_branch_left_open(

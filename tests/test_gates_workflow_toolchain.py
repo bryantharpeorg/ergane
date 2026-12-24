@@ -74,6 +74,26 @@ def test_an_npm_gate_gets_node_and_the_projects_packages(
     ]
 
 
+def test_an_npm_workspace_is_installed_from_the_root_that_locks_it(repo: Path) -> None:
+    """`npm install --prefix web/ui` would ask the registry for the packages beside it."""
+    for name in ("web/ui/package.json", "package.json"):
+        path = repo / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text("{}", encoding="utf-8")
+    lock = repo / "package-lock.json"
+    lock.write_text('{"packages": {"": {}, "web/ui": {}}}', encoding="utf-8")
+
+    def install(command: str) -> str:
+        return job_steps(command, repo)[2]
+
+    assert install("npm --prefix ./web/ui test") == "npm ci"
+    # A project of its own beside the workspace is installed where it is.
+    assert install("npm --prefix docs test") == "npm install --prefix docs"
+
+    lock.write_text("not a lockfile", encoding="utf-8")
+    assert install("npm --prefix web/ui test") == "npm install --prefix web/ui"
+
+
 @pytest.mark.parametrize(
     ("command", "install"),
     [

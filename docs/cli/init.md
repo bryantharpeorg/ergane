@@ -60,7 +60,7 @@ gate's command needs:
 | the command starts with | the job gets |
 | --- | --- |
 | `uv`, `uvx` | `uv` |
-| `npm`, `npx`, `node` | Node, then `npm ci` in the project `--prefix` or `-C` names (`npm install` when there is no lockfile, nothing when there is no `package.json`) |
+| `npm`, `npx`, `node` | Node, then `npm ci` in the project `--prefix` or `-C` names (`npm ci` at the root when the project is a workspace locked there, `npm install` when there is no lockfile, nothing when there is no `package.json`) |
 | `npx playwright` | the same, then `npx playwright install --with-deps` |
 | anything else | nothing; the job says so, and the report names the gate |
 

@@ -1382,8 +1382,12 @@ def init_command(args: argparse.Namespace) -> int:
 
 
 def _paths_to_commit(repo_root: Path) -> str:
-    """The paths the operator is told to stage — the workflow only if it exists."""
-    paths = ["ergane.yaml", ".gitignore", str(RUNTIME_ROOT)]
+    """The paths the operator is told to stage — the workflow only if it exists.
+
+    Not the runtime root: init has just told git to ignore it, and `git add` exits 1
+    over an ignored path.
+    """
+    paths = ["ergane.yaml", ".gitignore"]
     if (repo_root / wiring.WORKFLOW_PATH).is_file():
         paths.append(str(wiring.WORKFLOW_PATH))
     return " ".join(paths)

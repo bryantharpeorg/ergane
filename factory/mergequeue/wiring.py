@@ -298,6 +298,9 @@ def _package_steps(directory: str, repo_root: Path) -> list[str]:
     project = repo_root / directory
     if any((project / name).is_file() for name in ("package-lock.json", "npm-shrinkwrap.json")):
         verb = "ci"
+    elif directory and _is_npm_workspace(directory, repo_root):
+        # Installed from inside, it would ask the registry for its sibling packages.
+        return [f"- run: {json.dumps('npm ci')}\n"]
     elif not (project / "package.json").is_file():
         return []
     elif any(
@@ -310,6 +313,16 @@ def _package_steps(directory: str, repo_root: Path) -> list[str]:
         verb = "install"
     where = f" --prefix {shlex.quote(directory)}" if directory else ""
     return [f"- run: {json.dumps(f'npm {verb}{where}')}\n"]
+
+
+def _is_npm_workspace(directory: str, repo_root: Path) -> bool:
+    """Whether npm's lockfile at the repository root also locks `directory`."""
+    try:
+        lock = json.loads((repo_root / "package-lock.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    packages = lock.get("packages") if isinstance(lock, dict) else None
+    return isinstance(packages, dict) and Path(directory).as_posix() in packages
 
 
 def _job_id(gate: str, taken: Sequence[str]) -> str:
@@ -347,22 +360,29 @@ def _jobs_by_check_name(workflow: str) -> dict[str, Any]:
     """The jobs one workflow file defines, by the check run each one produces.
 
     A job's check run is named after its `name:`, or its job id when it has none.
+    A matrix adds its values to that (`test (3.11)`) and a called workflow the job it
+    runs (`test / unit`), so neither kind ever reports the plain name.
     """
     jobs = _parsed(workflow).get("jobs")
     if not isinstance(jobs, Mapping):
         return {}
     named: dict[str, Any] = {}
     for job_id, job in jobs.items():
+        if isinstance(job, Mapping):
+            strategy = job.get("strategy")
+            if "uses" in job or (isinstance(strategy, Mapping) and "matrix" in strategy):
+                continue
         name = job.get("name") if isinstance(job, Mapping) else None
         named.setdefault(name if isinstance(name, str) else str(job_id), job)
     return named
 
 
 def _runs_on_merge_group(workflow: str) -> bool:
-    """Whether the queue gets anything from this file.
+    """Whether this file says it runs for the merge group the queue built.
 
-    It waits for checks on the merge group it built, and only this event runs
-    there. YAML 1.1 reads the bare key `on` as the boolean true.
+    An unfiltered `push` runs on the queue's branches too, but that is a side effect
+    of where GitHub keeps them. `merge_group` is the event it documents for this, so
+    it is the one asked for. YAML 1.1 reads the bare key `on` as the boolean true.
     """
     parsed = _parsed(workflow)
     events = parsed.get("on", parsed.get(True))
