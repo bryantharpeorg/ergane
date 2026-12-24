@@ -3275,3 +3275,25 @@ edited or renumbered.
 **Why**: "Take the next free number" could not be done by reading the end of the
 file, and four numbers were taken twice before anything checked. A number that
 names two entries can be neither superseded nor cited without guessing.
+
+## D-126 · A compiled work graph is a local build output and is not committed (decided)
+
+Decided 2026-12-23, during the bug bash of that date, under the operator's
+general instruction to fix open bugs. The operator has not ruled on this entry
+individually. It narrows one sentence of D-025 and leaves the rest of that entry
+standing.
+
+- `specs/<spec>/workgraph.json` is ignored by git in this repository. The 100
+  copies that were committed are removed; git history keeps them, and
+  `ergane spec derive <spec-dir>` writes a current one.
+- D-025 said the compiled artifact stays "inspectable and diffable next to the
+  spec it came from". It still sits there on the machine that derived it. What
+  is reviewed and compared in git is the spec's `## Work Graph` section.
+- `workgraph-remainder.json` files, which record how some early epics were
+  dispatched by hand, and the graphs under `tests/fixtures/` stay committed.
+
+**Why**: 100 of about 260 specs had a committed copy, and none had been added or
+refreshed since September. At least twelve no longer matched their spec, and
+none named a target repository path that belongs to this host. `ergane build
+reset <epic-id>` loads that file and acts on the path it names. Without the file
+it refuses and says to derive one.
