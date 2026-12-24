@@ -260,10 +260,16 @@ def root_entrypoints() -> set[str]:
 def _is_command_shaped(span: str) -> bool:
     """True when a code span looks like a command line rather than a path, alias, or key.
 
-    Command-shaped means: at least two whitespace-separated words, no directory
-    separators, no `=`, and no `/`. This is the same rule the anti-vacuity guard
-    uses, so the extractor and the guard cannot disagree about what was available
-    to be found.
+    Two or more words are needed either way. When the first word is the root
+    command, or one edit away from it, the span is a command whatever its
+    arguments contain: `ergane build ship specs/001` is as much a recommendation
+    as `ergane install`, and dropping it for the `/` would leave it unchecked.
+    Any other span must also carry no `/`, `=` or `.`, which is what separates a
+    command line from a path, a model alias, or a config key.
+
+    The anti-vacuity guard uses this same rule, so it cannot see a span the rule
+    discards; `test_every_printed_ergane_command_reaches_the_sweep` reads the
+    raw code spans to cover that.
     """
     if not span:
         return False
@@ -274,9 +280,12 @@ def _is_command_shaped(span: str) -> bool:
     words = span.split()
     if len(words) < 2:
         return False
+    root = root_name()
+    if words[0] == root or _near_entrypoints(words[0], {root}):
+        return True
     joined = "".join(words)
-    # Path, model alias, and config-key shapes all carry separators that a command
-    # line with a leading entrypoint does not.
+    # Path, model alias, and config-key shapes all carry separators that another
+    # tool's bare command line does not.
     if "/" in joined or "=" in joined or "." in joined:
         return False
     return True
