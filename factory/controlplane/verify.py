@@ -24,7 +24,7 @@ import os
 import shutil
 import subprocess
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Mapping, Protocol
@@ -41,6 +41,7 @@ from factory.controlplane.resolve import (
     llm_gateway_for,
     temporal_target_for,
 )
+from factory.controlplane.serving_model import UNKNOWN_MODEL, ServingModelCheck
 from factory.discovery.llm_scanner import EndpointClassification
 from factory.mergequeue.gh import (
     FORGE_CAPABLE,
@@ -48,7 +49,7 @@ from factory.mergequeue.gh import (
     inspect_forge_capability,
 )
 from factory.mergequeue.models import Finding, Severity
-from factory.usage.litellm_client import LiteLLMClient
+from factory.usage.litellm_client import LiteLLMClient, ModelDeployment
 from factory.verify.sandbox_remedy import sandbox_remedy
 from factory.verify.toolchain import SystemTreeError, system_tree_argv
 
@@ -131,13 +132,24 @@ class LLMSnapshot:
 
 @dataclass(frozen=True)
 class LLMAliasResult:
-    """One distinct alias probe outcome."""
+    """One distinct alias probe outcome.
+
+    `model` is what the gateway says the alias maps to, or `UNKNOWN_MODEL`; never
+    the alias, which would agree with itself whatever ran. `mismatch` and
+    `unconfirmed` are `ServingModel`'s.
+    """
 
     alias: str
     model: str | None
     completed: bool
     persona_names: tuple[str, ...]
     detail: str
+    mismatch: str | None = None
+    unconfirmed: str | None = None
+
+    @property
+    def passed(self) -> bool:
+        return self.completed and self.mismatch is None
 
 
 @dataclass(frozen=True)
@@ -242,6 +254,16 @@ def _llm_client_factory(config: ControlPlaneConfig.LLM) -> LiteLLMClient:
         master_key=resolution.credential.read(),
         completion_timeout=config.timeout_s,
     )
+
+
+#: Seconds to wait for a model server's own list. It is a small local read, and
+#: one that does not answer only leaves the serving model unconfirmed.
+_MODEL_SERVER_TIMEOUT_S = 5.0
+
+
+def _model_server_client_factory() -> httpx.AsyncClient:
+    """Build the client that asks a model server what it serves, credential-free."""
+    return httpx.AsyncClient(timeout=_MODEL_SERVER_TIMEOUT_S)
 
 
 async def _temporal_client_factory(config: ControlPlaneConfig.Temporal) -> Any:
@@ -570,6 +592,7 @@ class LLMProbe:
         # of a client that is already closed.
         minted: list[str] = []
         results: list[LLMAliasResult] = []
+        deployments: dict[str, tuple[ModelDeployment, ...]] = {}
         client = _llm_client_factory(config.llm)
         try:
             refusal = await self._key_management_refusal(
@@ -586,6 +609,12 @@ class LLMProbe:
                             timeout=config.llm.timeout_s,
                         )
                     )
+                try:
+                    deployments = await client.model_deployments()
+                except Exception:
+                    # Not every gateway has the endpoint. Each alias is then
+                    # reported as unconfirmed, which is what is known.
+                    pass
         finally:
             revoked = True
             for key in minted:
@@ -606,6 +635,13 @@ class LLMProbe:
                 detail=refusal,
             )
 
+        async with _model_server_client_factory() as model_servers:
+            check = ServingModelCheck(model_servers, gateway.base_url)
+            results = [
+                await self._with_serving_model(check, result, deployments)
+                for result in results
+            ]
+
         # Written after the revocation it describes.
         key_probe_detail = (
             f"gateway {where} minted, constrained and revoked a short-TTL verify "
@@ -616,19 +652,25 @@ class LLMProbe:
             f"spend logs answered"
         )
 
-        passed_aliases = {r.alias for r in results if r.completed}
-        failed_results = [r for r in results if not r.completed]
+        passed_aliases = {r.alias for r in results if r.passed}
+        failed_results = [r for r in results if not r.passed]
         all_passed = not failed_results
 
         if all_passed:
             detail = (
                 f"completed 1-token completions for {len(results)} distinct alias"
                 f"{'es' if len(results) != 1 else ''}: "
-                + ", ".join(f"`{r.alias}`" for r in results)
+                + ", ".join(
+                    f"`{r.alias}`"
+                    if r.model == UNKNOWN_MODEL
+                    else f"`{r.alias}` (maps to `{r.model}`)"
+                    for r in results
+                )
             )
         else:
             failed = ", ".join(
-                f"`{r.alias}` (personas: {', '.join(r.persona_names)}): {r.detail}"
+                f"`{r.alias}` (personas: {', '.join(r.persona_names)}): "
+                f"{r.mismatch if r.completed else r.detail}"
                 for r in failed_results
             )
             detail = (
@@ -640,7 +682,40 @@ class LLMProbe:
             aliases=tuple(r.alias for r in results),
             persona_by_alias={r.alias: r.persona_names for r in results},
             results=tuple(results),
-            detail=f"{key_probe_detail}; {detail}",
+            detail=f"{key_probe_detail}; {detail}{self._unconfirmed_clause(results)}",
+        )
+
+    @staticmethod
+    async def _with_serving_model(
+        check: ServingModelCheck,
+        result: LLMAliasResult,
+        deployments: Mapping[str, tuple[ModelDeployment, ...]],
+    ) -> LLMAliasResult:
+        """`result`, with what stands behind its alias.
+
+        An alias that completed nothing has a failure of its own to report, and
+        is not judged on top of it.
+        """
+        if not result.completed:
+            return result
+        serving = await check.judge(result.alias, deployments.get(result.alias, ()))
+        return replace(
+            result,
+            model=serving.mapped,
+            mismatch=serving.mismatch,
+            unconfirmed=serving.unconfirmed,
+        )
+
+    @staticmethod
+    def _unconfirmed_clause(results: list[LLMAliasResult]) -> str:
+        """Which aliases' models were not compared, grouped by why."""
+        by_reason: dict[str, list[str]] = {}
+        for result in results:
+            if result.unconfirmed is not None:
+                by_reason.setdefault(result.unconfirmed, []).append(f"`{result.alias}`")
+        return "".join(
+            f"; serving model not confirmed for {', '.join(aliases)}: {reason}"
+            for reason, aliases in by_reason.items()
         )
 
     async def _key_management_refusal(
@@ -736,7 +811,7 @@ class LLMProbe:
                 )
         return LLMAliasResult(
             alias=alias,
-            model=alias,
+            model=UNKNOWN_MODEL,
             completed=completed,
             persona_names=tuple(sorted(persona_names)),
             detail=detail,
@@ -783,7 +858,7 @@ class LLMProbe:
     def evaluate(self, snapshot: LLMSnapshot) -> Finding:
         # An empty result set means no aliases were probed (no credential, or an
         # unconfigured example registry).  That is a failure, not a vacuous pass.
-        passed = bool(snapshot.results) and all(r.completed for r in snapshot.results)
+        passed = bool(snapshot.results) and all(r.passed for r in snapshot.results)
         return Finding(
             check="llm",
             passed=passed,

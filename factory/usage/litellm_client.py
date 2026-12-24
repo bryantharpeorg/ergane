@@ -28,6 +28,7 @@ workflow's retry policy (R4), so nothing here loops on failure.
 from __future__ import annotations
 
 import hashlib
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from types import TracebackType
 from typing import Any, Iterable, Mapping
@@ -103,6 +104,18 @@ class LiteLLMError(Exception):
     def __init__(self, message: str, *, status: int | None = None) -> None:
         super().__init__(message)
         self.status = status
+
+
+@dataclass(frozen=True)
+class ModelDeployment:
+    """One server the gateway may send an alias to, as the gateway reports it.
+
+    `None` is a field it did not report. A gateway may hold several of these for
+    one alias and balance between them.
+    """
+
+    model: str | None
+    api_base: str | None
 
 
 class LiteLLMClient:
@@ -408,8 +421,36 @@ class LiteLLMClient:
                 return aliases
             page += 1
 
-
     # --- readiness probes ---------------------------------------------------
+
+    async def model_deployments(self) -> dict[str, tuple[ModelDeployment, ...]]:
+        """What each alias is mapped to (`/model/info`).
+
+        The only place the gateway says it: `/v1/models` lists aliases, and a
+        completion echoes the alias it was sent. Two shapes are in use, a `data`
+        array with one entry per deployment and a mapping keyed by alias; an
+        entry in neither is left out.
+        """
+        body = await self._call("GET", "/model/info")
+
+        data = body.get("data")
+        entries: list[tuple[Any, Any]] = (
+            [(e.get("model_name"), e) for e in data if isinstance(e, dict)]
+            if isinstance(data, list)
+            else list(body.items())
+        )
+        found: dict[str, tuple[ModelDeployment, ...]] = {}
+        for alias, entry in entries:
+            params = entry.get("litellm_params") if isinstance(entry, dict) else None
+            if not isinstance(alias, str) or not isinstance(params, dict):
+                continue
+            model, api_base = params.get("model"), params.get("api_base")
+            deployment = ModelDeployment(
+                model=model if isinstance(model, str) and model else None,
+                api_base=api_base if isinstance(api_base, str) and api_base else None,
+            )
+            found[alias] = (*found.get(alias, ()), deployment)
+        return found
 
     async def chat_completion(self, request: Mapping[str, Any]) -> dict[str, Any]:
         """One `/chat/completions` call, answered with the proxy's raw body.
