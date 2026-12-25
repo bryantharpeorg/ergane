@@ -1,10 +1,13 @@
 ---
-state: ready
+state: deferred
 fixes:
 - verify/the-scaffold-sentinel-check-cannot-tell-a-blank-from-a-mention
 ---
 
 # Distinguish scaffold blanks from documentation mentions
+
+> **Retired 2026-12-24, never built.** Pull request #1064 (`e500ae11`) fixed this spec's
+> only finding, so there is nothing left to build.
 
 ## Scope and authority
 

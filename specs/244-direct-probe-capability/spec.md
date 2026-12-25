@@ -1,10 +1,13 @@
 ---
-state: ready
+state: deferred
 fixes:
 - verify/direct-mode-config-raises-instead-of-reporting
 ---
 
 # Report parser-accepted direct mode explicitly
+
+> **Retired 2026-12-24, never built.** Pull request #1054 (`7ac0aadf`) fixed this spec's
+> only finding, so there is nothing left to build.
 
 ## Scope and authority
 

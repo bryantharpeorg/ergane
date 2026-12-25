@@ -1,10 +1,13 @@
 ---
-state: ready
+state: deferred
 fixes:
 - verify/a-size-refusal-names-no-base-so-two-failures-with-opposite-causes-print-the-same-message
 ---
 
 # Record the actual base of a size refusal
+
+> **Retired 2026-12-24, never built.** Pull request #1078 (`3cc42886`) fixed this spec's
+> only finding, so there is nothing left to build.
 
 ## Scope and authority
 

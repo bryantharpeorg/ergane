@@ -1,10 +1,13 @@
 ---
-state: ready
+state: deferred
 fixes:
 - verify/the-gateway-probe-discards-the-upstream-error-body-so-a-failed-alias-names-no-cause
 ---
 
 # Retain a bounded, sanitized upstream failure cause
+
+> **Retired 2026-12-24, never built.** Pull request #1054 (`7ac0aadf`) fixed this spec's
+> only finding, so there is nothing left to build.
 
 ## Scope and authority
 
