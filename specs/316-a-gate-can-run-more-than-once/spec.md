@@ -39,11 +39,11 @@ differs from them in these points:
 
 ## What happens today
 
-Read at `cf178004` on 2026-12-24.
+Read at `40cee505` on 2026-12-24.
 
-- `factory/verify/gates.py:2197` — `_run_watched` runs one gate's command once. Both
+- `factory/verify/gates.py:2240` — `_run_watched` runs one gate's command once. Both
   gate-list runners call it once per declared gate.
-- `factory/verify/models.py:546` — `GateResult` has no field for a number of runs.
+- `factory/verify/models.py:555` — `GateResult` has no field for a number of runs.
 - The setup guide has a section, "A gate that may be flaky", that tells a repository
   to loop the command inside the gate. That works, but the loop is one gate to
   Ergane. Its one timeout has to cover all the runs, a flake is recorded as a plain

@@ -2,36 +2,36 @@
 
 ## Reviewed source
 
-Every line below was read at `cf178004` on 2026-12-24.
+Every line below was read at `40cee505` on 2026-12-24.
 
 **The manifest**
 
-- `_V2_TOP_LEVEL_KEYS` (`factory/verify/factory_yaml.py:155`) holds the keys only v2
-  knows. `_TOP_LEVEL_KEYS` (`factory/verify/factory_yaml.py:117`) holds the keys v1
+- `_V2_TOP_LEVEL_KEYS` (`factory/verify/factory_yaml.py:156`) holds the keys only v2
+  knows. `_TOP_LEVEL_KEYS` (`factory/verify/factory_yaml.py:118`) holds the keys v1
   knows too.
-- `factory/verify/factory_yaml.py:565` — `_read_timeouts` is the reader to copy. It
+- `factory/verify/factory_yaml.py:573` — `_read_timeouts` is the reader to copy. It
   tests `type(seconds) is not int`, so `true` is not a number.
-- `factory/verify/factory_yaml.py:1582` — `_main` prints the whole parsed
+- `factory/verify/factory_yaml.py:1685` — `_main` prints the whole parsed
   configuration as JSON. A new field is printed with no edit there.
 - `_KNOWN_KEYS` (`factory/cli/init.py:522`) is the same object as the v2 tuple, so
   `ergane init` carries a new v2 key forward with no edit there.
 
 **The runner**
 
-- `factory/verify/gates.py:1827` — `run_gates` takes one of two paths. A worktree
+- `factory/verify/gates.py:1870` — `run_gates` takes one of two paths. A worktree
   that carries its own `factory/verify/factory_yaml.py` is parsed by that copy, and
-  the printed JSON goes through `factory/verify/gates.py:1628` —
-  `_interpret_candidate` into `factory/verify/gates.py:574` — `_AcceptedConfig` and
-  then `factory/verify/gates.py:2057` — `_run_gate_list`. Every other worktree is
-  parsed by the worker and goes to `factory/verify/gates.py:2133` —
+  the printed JSON goes through `factory/verify/gates.py:1671` —
+  `_interpret_candidate` into `factory/verify/gates.py:606` — `_AcceptedConfig` and
+  then `factory/verify/gates.py:2100` — `_run_gate_list`. Every other worktree is
+  parsed by the worker and goes to `factory/verify/gates.py:2176` —
   `_run_gate_list_from_config`. Only Ergane's own nodes take the first path, and
   every target repository takes the second.
-- `factory/verify/gates.py:2197` — `_run_watched` is the one body both call. It takes
+- `factory/verify/gates.py:2240` — `_run_watched` is the one body both call. It takes
   the slot, runs the command, frees the slot, takes the second snapshot, builds the
   result and collects the artifacts.
-- `factory/verify/gates.py:706` — `_gate_slot_wait` works out the latest moment a gate
+- `factory/verify/gates.py:738` — `_gate_slot_wait` works out the latest moment a gate
   may start: the activity's deadline, less the gate's timeout, less 60 seconds.
-- `factory/verify/gates.py:1106` — `BwrapGateExecutor` gives each `run` a new empty
+- `factory/verify/gates.py:1138` — `BwrapGateExecutor` gives each `run` a new empty
   `/tmp`, a new empty `HOME` and its own process namespace. The worktree and the
   declared caches are the same folders every time.
 
@@ -40,18 +40,18 @@ Every line below was read at `cf178004` on 2026-12-24.
 - `factory/activities/verify_activities.py:341` — `run_gates` runs the gates in a
   thread and heartbeats every 20 seconds whatever the thread is doing. It passes
   `activity_grace_s=60`, and sets an event when it is cancelled.
-- `_GATES` (`factory/workgraph/workflow.py:574`) gives all of a repository's gates
-  together two hours. `_GATE_HEARTBEAT_TIMEOUT` (`factory/workgraph/workflow.py:600`)
+- `_GATES` (`factory/workgraph/workflow.py:598`) gives all of a repository's gates
+  together two hours. `_GATE_HEARTBEAT_TIMEOUT` (`factory/workgraph/workflow.py:624`)
   is 300 seconds.
 
 **The record and who reads it**
 
-- `factory/verify/models.py:546` — `GateResult`, stored as JSON by
-  `factory/verify/store.py:1186` — `_gate_to_dict` and read by
-  `factory/verify/store.py:1221` — `_gate_from_dict`.
-- `factory/workgraph/prompt.py:1169` — `_attempt_block` writes the next builder's
-  evidence and skips a gate that passed. `factory/notify/messages.py:761` —
-  `_gate_line` writes an escalation's gate line. `factory/cli/nouns/build.py:2362` —
+- `factory/verify/models.py:555` — `GateResult`, stored as JSON by
+  `factory/verify/store.py:1187` — `_gate_to_dict` and read by
+  `factory/verify/store.py:1222` — `_gate_from_dict`.
+- `factory/workgraph/prompt.py:1185` — `_attempt_block` writes the next builder's
+  evidence and skips a gate that passed. `factory/notify/messages.py:762` —
+  `_gate_line` writes an escalation's gate line. `factory/cli/nouns/build.py:2447` —
   `_why_failing_gate` writes the `ergane build why` lines.
 - `factory/mergequeue/wiring.py:164` — `render_gates_workflow` writes a CI job per
   gate. It is given names and commands and nothing else.
@@ -91,7 +91,7 @@ would be charged for it in run 1 and look clean in run 2. That is not a flake.
 **A count that parses can still wait in vain, and that kills the story.** Gates on one
 host take turns, so another story's gates can use up the time that is left. The slot is
 then refused, as it is today for a gate with a long timeout. `_RETRIES`
-(`factory/workgraph/workflow.py:471`) gives the activity three tries, each with every
+(`factory/workgraph/workflow.py:501`) gives the activity three tries, each with every
 gate again and a fresh two hours. After the third the story is killed, with no gate
 result and no attempt charged, which `tests/test_257_gate_waits_alive.py:527` —
 `test_retry_exhaustion_kills_without_spending_a_ladder_attempt` pins. This spec does not
@@ -142,9 +142,13 @@ doubts. A flake ledger and scheduled re-runs of the landing branch were declined
 2026-12-23 until there is a second report.
 ```
 
-2. The Refinement Record's `reviewed_revision` names a commit that was squashed away
-   when it landed. Before the flip to ready, set it to the landed commit, check the line
-   anchors again, and run the validator from a clone that never held the old one.
+2. The Refinement Record's `reviewed_revision` now names a landed commit. Before the flip
+   to ready, check the line anchors again on the tip and run the validator.
+3. A draft that is not on this branch yet, "a failed step asks before it ends a story",
+   may make a gate that never got a slot hold the story and page the operator. Today it
+   ends the story. If that lands first, change "gets the story killed" in US2-S4 and
+   FR-010, the paragraph "A count that parses can still wait in vain" and the guide's
+   last sentence about it.
 
 ## Dispatch
 
@@ -174,7 +178,7 @@ In `factory/verify/factory_yaml.py`:
   counts as `VerificationConfig().gate_timeout_s`, and one with no count as 1. Every
   message names the gate or the value. The time message gives the total and the 6600,
   and says to lower a count or a timeout.
-- Call it in `factory/verify/factory_yaml.py:238` — `parse_factory_config`, after the
+- Call it in `factory/verify/factory_yaml.py:244` — `parse_factory_config`, after the
   timeouts are read.
 
 In `factory/verify/models.py:446` — `FactoryConfig`, add
@@ -268,7 +272,7 @@ scripted executor answers each run of `smoke` with the next outcome.
 
 ### One phrase for every surface
 
-`GateResult` gains a property beside `factory/verify/models.py:600` —
+`GateResult` gains a property beside `factory/verify/models.py:609` —
 `writes_counted`:
 
 ```python
@@ -286,8 +290,8 @@ def runs_note(self) -> str:
   field of the row, so it shows both new ones with no edit.
 - `_attempt_block` adds one paragraph after the gate's output when
   `gate.runs_disagreed`, and nothing in any other case.
-- `factory/workgraph/prompt.py:1154` — `_evidence_section` adds
-  `_GATE_FAILURE_NOT_SEEN_HERE` (`factory/workgraph/prompt.py:560`) only when a gate of
+- `factory/workgraph/prompt.py:1170` — `_evidence_section` adds
+  `_GATE_FAILURE_NOT_SEEN_HERE` (`factory/workgraph/prompt.py:573`) only when a gate of
   the last verified attempt is FAIL. Make that FAIL or `gate.runs_disagreed`, so a pass
   followed by a timeout gets the advice too, and say so in the comment above the
   constant. A gate that only timed out still gets none.
@@ -354,9 +358,9 @@ count, and the timeout is per run.
 - `factory/workgraph/workflow.py` and the retry ladder.
 - `factory/verify/judge.py`, and what the judge is sent.
 - `factory/mergequeue/wiring.py`, the generated workflow and the pull request body.
-- `factory/verify/models.py:1204` — `gates_passed` and `factory/verify/models.py:1221` —
+- `factory/verify/models.py:1236` — `gates_passed` and `factory/verify/models.py:1253` —
   `boundary_never_ran`. They read the status, and the status is a real run's.
-- `factory/verify/models.py:1455` — `gate_watchdog_basis`, which is about one run.
+- `factory/verify/models.py:1487` — `gate_watchdog_basis`, which is about one run.
 - The observability bundle, which gains no field.
 - This repository's `ergane.yaml`.
 
@@ -417,7 +421,7 @@ count, and the timeout is per run.
 
 ```yaml
 version: 1
-reviewed_revision: cf1780041dbfcec98cc87a35de5200b31213d75d
+reviewed_revision: 40cee505e8929d52ac603cd4949ed04f8c179ddd
 stories:
   US1:
     tests:
