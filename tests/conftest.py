@@ -89,6 +89,12 @@ from tests.target_repo import add_worktree, build_target_repo
 #: the test's.
 TEST_SERVER_START_ATTEMPTS = 3
 
+#: Seconds one try may take before it is given up. Not much lower: a first start
+#: downloads up to 41 MB, and a busy hosted runner is slow. Not much higher:
+#: every try has to end inside `ASYNC_PHASE_LIMIT_S`, with room for the rest of
+#: the test's setup.
+TEST_SERVER_START_LIMIT_S = 60.0
+
 #: The SDK's own words when its Java time-skipping server never came up.
 TEST_SERVER_START_FAILED = "Failed starting test server"
 
@@ -96,20 +102,68 @@ TEST_SERVER_START_FAILED = "Failed starting test server"
 DEV_SERVER_START_FAILED = "Failed starting Temporal dev server"
 
 
-def _retrying_start(start: Callable[..., Any], failed: str) -> classmethod:
-    """`start`, tried again when it fails with the SDK's `failed` words.
+def _unfinished_downloads(folder: Path) -> set[Path]:
+    """The servers in `folder` that the SDK has not finished downloading."""
+    return set(folder.glob("temporal-*.downloading"))
 
-    Any other failure, and the last attempt's, is raised unchanged.
+
+def _retrying_start(start: Callable[..., Any], name: str, failed: str) -> classmethod:
+    """`start`, tried again when it hangs or fails with the SDK's `failed` words.
+
+    A try that has not returned after `TEST_SERVER_START_LIMIT_S` is given up.
+    When a try ends without an environment, for any reason, the processes it
+    began are killed and the unfinished downloads it added are deleted. Any
+    other failure, and the last try's own, is raised unchanged. When the last
+    try is given up, a `TimeoutError` names the start by `name`.
     """
 
     async def retrying(cls: type, *args: Any, **kwargs: Any) -> Any:
+        # Not at the top: every pytest session loads this file, and the module
+        # brings the gate's code with it.
+        from scripts.ci_evidence.parallel_gate import process_table, signal_owned
+
+        limit = TEST_SERVER_START_LIMIT_S
         for attempt in range(1, TEST_SERVER_START_ATTEMPTS + 1):
+            # Not `tempfile.gettempdir()`, which remembers its first answer.
+            folder = Path(
+                kwargs.get("download_dest_dir") or os.environ.get("TMPDIR") or "/tmp"
+            )
+            processes, downloads = process_table(), _unfinished_downloads(folder)
+            deadline = asyncio.timeout(limit)
             try:
-                return await start(cls, *args, **kwargs)
-            except RuntimeError as failure:
-                if failed not in str(failure) or attempt == TEST_SERVER_START_ATTEMPTS:
+                async with deadline:
+                    return await start(cls, *args, **kwargs)
+            # Not a `finally`: the try that succeeds has a new child too, its
+            # server. Not `Exception`: a cancellation and `pytest.fail` are not.
+            except BaseException as failure:
+                # A new child is this try's, because one test runs at a time in
+                # a process and no test starts two servers at once.
+                began = {
+                    pid: row
+                    for pid, row in process_table().items()
+                    if row["ppid"] == os.getpid()
+                    and processes.get(pid, {}).get("start") != row["start"]
+                }
+                signal_owned(began, signal.SIGKILL)
+                # An abandoned download goes on, and the next try would wait for it.
+                for download in _unfinished_downloads(folder) - downloads:
+                    download.unlink(missing_ok=True)
+
+                given_up = deadline.expired() and isinstance(failure, TimeoutError)
+                lost = isinstance(failure, RuntimeError) and failed in str(failure)
+                last = attempt == TEST_SERVER_START_ATTEMPTS
+                if given_up and last:
+                    # Not a `RuntimeError`, which some tests turn into a skip.
+                    raise TimeoutError(
+                        f"{name} never answered: the last of its "
+                        f"{TEST_SERVER_START_ATTEMPTS} tries was given up after "
+                        f"{limit:g} s, the limit for each. The cause is the server "
+                        "and not the test: a held port, or a download that is slow "
+                        "or stopped."
+                    ) from failure
+                if last or not (given_up or lost):
                     raise
-                await asyncio.sleep(0.05)
+            await asyncio.sleep(0.05)
         raise AssertionError("unreachable")
 
     retrying.retries_lost_port_race = True  # type: ignore[attr-defined]
@@ -124,13 +178,16 @@ def retrying_start_time_skipping(start: Callable[..., Any]) -> classmethod:
     outgoing connection, can take the port; the start then fails with
     "Failed starting test server" and "Address already in use". On 2026-10-14/15
     that failed whole factory gates for 256 and 137, with no fault in either
-    story. Each retry asks for a fresh port.
+    story. Each retry asks for a fresh port. A start that never answers is
+    retried too.
     """
-    return _retrying_start(start, TEST_SERVER_START_FAILED)
+    return _retrying_start(
+        start, "WorkflowEnvironment.start_time_skipping", TEST_SERVER_START_FAILED
+    )
 
 
 def retrying_start_local(start: Callable[..., Any]) -> classmethod:
-    """`WorkflowEnvironment.start_local`, retried on a slow or lost start.
+    """`WorkflowEnvironment.start_local`, retried on a slow, lost or hung start.
 
     The SDK gives the dev server five seconds to answer. A busy hosted runner
     has missed that on a commit that changed one line of markdown, which made
@@ -138,7 +195,9 @@ def retrying_start_local(start: Callable[..., Any]) -> classmethod:
     its own. The SDK wraps a failed download of the server in the same words, so
     that is tried again too, which costs time and hides nothing.
     """
-    return _retrying_start(start, DEV_SERVER_START_FAILED)
+    return _retrying_start(
+        start, "WorkflowEnvironment.start_local", DEV_SERVER_START_FAILED
+    )
 
 
 if not getattr(WorkflowEnvironment.start_time_skipping, "retries_lost_port_race", False):
