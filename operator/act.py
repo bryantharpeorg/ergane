@@ -18,7 +18,7 @@ import sqlite3
 import subprocess
 import sys
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from string import Template
 from zoneinfo import ZoneInfo
@@ -51,6 +51,11 @@ RETRY_BOUND = "escalation_retry"
 ANSWER_BOUND = "answer_spec_interpretation_questions"
 #: The entries that let `press` send each choice. Spec 282's rule on which choice is offered stays the ceiling.
 CHOICE_BOUNDS = {"RETRY": (BUTTONS_BOUND, RETRY_BOUND), "KILL": (BUTTONS_BOUND,)}
+#: A story that passed is retried again only on a page that came at least this long after its last RETRY (spec 320).
+PASSED_RETRY_GAP = timedelta(minutes=10)
+HAD_ITS_RETRY = "this story has had its one RETRY, so the page is Bryan's: record an ask and defer"
+CANNOT_TELL_RETRY = ("cannot tell whether this story has had its one RETRY, so the page is Bryan's: "
+                     "record an ask and defer")
 #: A name is granted only by a line of exactly this form inside the `allowed_unattended:` block.
 BOUND_ENTRY = re.compile(r"  - action: ([a-z][a-z0-9_]*)")
 #: Every line at column 0 that starts with this counts as a version line, so a bare `version:` is a second one.
@@ -428,6 +433,52 @@ def press_choice(row):
     return "RETRY" if "RETRY" in offered else "KILL" if "KILL" in offered else None
 
 
+def aware(value):
+    """A stored or Temporal timestamp as an aware datetime; ValueError or TypeError when it is not one."""
+    when = datetime.fromisoformat(value)
+    if when.tzinfo is None:
+        raise ValueError("a time with no zone")
+    return when
+
+
+def had_its_retry(args, row, runner):
+    """Whether the story of the page `row` has had its one RETRY in the current run of its epic (spec 320).
+
+    A RETRY that a person pressed counts. The story gets another one only while it waits for something outside
+    itself: a judge that is down, or its landing. The epic's start is read only when there is a RETRY to date.
+    What cannot be told is refused, which leaves the page to Bryan as well.
+    """
+    story = (row["epic_id"], row["node_id"])
+    with read_db(args.store) as conn:
+        retries = conn.execute("SELECT resolved_at FROM escalations WHERE epic_id = ? AND node_id = ? "
+                               "AND resolution = 'RETRY'", story).fetchall()
+    if not retries:
+        return False
+    try:
+        epic = read_json(runner, [str(TEMPORAL), "workflow", "describe", "-w", "epic-" + row["epic_id"],
+                                  "--namespace", "factory", "-o", "json"])
+        start = aware(epic["workflowExecutionInfo"]["startTime"])
+        latest = max(aware(retry["resolved_at"]) for retry in retries)
+        if latest < start:
+            return False
+        with read_db(args.store) as conn:
+            results = conn.execute("SELECT id, verdict, judge_unavailable, finished_at FROM verification_results "
+                                   "WHERE epic_id = ? AND node_id = ?", story).fetchall()
+        finished = [(aware(result["finished_at"]), result["id"], result) for result in results]
+        current = [entry for entry in finished if entry[0] >= start]
+        if not current:
+            return True
+        newest = max(current, key=lambda entry: entry[:2])[2]
+        silent = row["default_choice"] or "KILL"  # most pages store none, which means KILL
+        # An attempt that waits for its judge has a FAIL row, so the flag is read before the verdict.
+        if newest["judge_unavailable"] and silent in ("RETRY", "PAUSE_EPIC"):
+            return False
+        return not (newest["verdict"] == "PASS" and silent == "KILL"
+                    and aware(row["sent_at"]) - latest >= PASSED_RETRY_GAP)
+    except (Refused, KeyError, TypeError, ValueError) as error:
+        raise Refused(CANNOT_TELL_RETRY) from error
+
+
 def append_log(args, now, summary):
     stamp = now.astimezone(CENTRAL).strftime("%Y-%m-%d %-I:%M %p %Z")
     repo = f" ({args.repo})" if args.repo != "ergane" else ""
@@ -466,7 +517,9 @@ def floor_action(args, now, runner):
         if args.choice != allowed:
             raise Refused("RETRY is offered so the bounds allow only RETRY" if allowed == "RETRY" else
                           "the bounds allow RETRY while it is offered, and KILL only when it is not")
-        # Every check of spec 282 and 286 is behind this one, so the bounds are read last before the action.
+        if args.choice == "RETRY" and had_its_retry(args, row, runner):
+            raise Refused(HAD_ITS_RETRY)
+        # Every check of spec 282, 286 and 320 is behind this one, so the bounds are read last before the action.
         require_bound(args, args.repo, CHOICE_BOUNDS[args.choice], runner)
         argv = ergane("build", "resolve", row["epic_id"], args.id, args.choice)
     else:
@@ -524,6 +577,12 @@ def defer(args, now, turn_dir, runner):
     # The resolution is checked before the choices are parsed. A question, a resolved escalation and one offering
     # neither choice are deferred with no bounds read.
     choice = press_choice(row) if row is not None and row["resolution"] is None else None
+    if choice == "RETRY":
+        try:
+            if had_its_retry(args, row, runner):
+                choice = None
+        except Refused:
+            choice = None  # `press` refuses this page too, so it is deferred, or no turn could handle it
     if choice:
         try:
             require_bound(args, args.repo, CHOICE_BOUNDS[choice], runner)

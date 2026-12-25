@@ -137,6 +137,14 @@ Before any lane is enabled, the Operator runs
 the real-turn release check of the template's denials and brief hook.
 That check proves that a turn's allowed commands get through, not only that its denied ones are blocked.
 
+Whatever the bounds allow, a story gets one RETRY from `act.py press` in each
+run of its epic, and a RETRY that a person pressed counts. It gets another one
+only while it waits for something outside itself. Either its newest attempt
+waits for a judge that is down, or that attempt passed, the page would end the
+story if nobody answered, and the page came at least ten minutes after the last
+RETRY. On any other page the turn records an ask and defers, and the page stays
+open for Bryan until it expires.
+
 The installed launcher is a copy: a lane takes effect only once the landed
 `wake-current.sh` has been copied again and `ERGANE_OPERATOR_LANES` is set in
 the service to the comma-separated lanes to enable. With no lanes set, the

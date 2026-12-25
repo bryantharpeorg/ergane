@@ -227,6 +227,12 @@ def test_us1_s5_a_story_that_waits_for_something_outside_itself_is_pressed_again
     assert acts_base.state(rig) == before and not (rig.root / f"turns/{presses.TURN}/handled.json").exists()
 
 
+def test_us1_s5_a_pass_that_was_reached_without_its_judge_is_still_a_pass(rig, monkeypatch, capsys):
+    # FR-002's two cases stand side by side: a loop that a judge's outage does not block records PASS with the flag.
+    tabled(rig, monkeypatch, (None, HOUR, [("PASS", 1)]))
+    goes_through(rig, capsys)
+
+
 @pytest.mark.parametrize("row", LEFT_TO_BRYAN.values(), ids=LEFT_TO_BRYAN)
 def test_us1_s6_every_other_page_is_left_to_bryan(rig, monkeypatch, capsys, row):
     tabled(rig, monkeypatch, row)
