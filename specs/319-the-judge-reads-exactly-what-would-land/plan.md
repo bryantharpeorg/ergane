@@ -48,9 +48,9 @@ folder's index path, and returns a tree id:
 
 **2. The patch.** `diff` compares two trees and no longer an index with a commit:
 `git diff --ignore-submodules=dirty <base> <tree>`, with `NESTED_UNREAD` for that option and
-`GIT_ATTR_SOURCE=<base>` in `env_extra`. All three parts matter. A diff that involves an index trusts the recorded time and size of an entry, and
+`--attr-source=<base>` before the word `diff`. All three parts matter. A diff that involves an index trusts the recorded time and size of an entry, and
 may then read the text from disk (trap 14). Without the option, one line in `.gitmodules` hides a
-moved commit link. Without the variable, git reads every `.gitattributes` from the disk, ignored
+moved commit link. Without the last one, git reads every `.gitattributes` from the disk, ignored
 ones too, and `*.py -diff` in one turns an edit into `Binary files differ`. What follows (`strict`, `generated_paths`, the read limit) stays.
 
 **3. The marked files.** Add a public function there that returns the names FR-009 is about:
@@ -102,9 +102,9 @@ One parametrized test, with one id for each letter. The base holds `a.py`, `dir/
 | o | deletes the own index file, and writes a new file |
 | p | edits one file, deletes one, adds one |
 
-Compare with `git diff --ignore-submodules=dirty <base> <salvage commit>`, run with
-`GIT_ATTR_SOURCE=<base>`. Without that option the comparison is blind in cases k and l, just as
-the patch is today.
+Compare with `git diff --ignore-submodules=dirty <base> <salvage commit>`, with
+`--attr-source=<base>` before `diff`. Without `--ignore-submodules=dirty` the comparison is blind
+in cases k and l, just as the patch is today.
 
 **The decision.** D-062 says to "seed the scratch index from the frozen base". The base still
 decides what the patch is compared with, but no longer what the index starts from. The Operator
@@ -195,8 +195,9 @@ every rule has read the real name:
 
 18. **US1-S6 has to run what the rule says.** Take the commands out of the recorded rule, not from
     the test's own knowledge, for each mark and for a file with both.
-19. **`GIT_ATTR_SOURCE` needs git 2.41 or newer.** An older git ignores it without a word, and
-    US1-S8 then fails. That is a fact about the host. Do not weaken the test: stop and ask.
+19. **Use the option `--attr-source`, not the variable `GIT_ATTR_SOURCE`.** Both need git 2.41 or
+    newer. An older git refuses the option, and `diff` raises. It ignores the variable without a
+    word, and the text would be hidden again. Ergane's container has a newer one.
 
 US1: about 45 lines of code in four files and one test module, 25 to 35 KB with evidence. US2:
 about 30 lines in six files and one test module, 25 to 35 KB. If either passes 60 KB,
@@ -241,7 +242,7 @@ stories:
       assertion: No enforcement word is spelled under factory/.
       decision: docs/decisions.md D-021
     preserved_behavior:
-    - A worktree whose own index agrees with the base for every path the story did not change gives the patch it gave before.
+    - A story that changes no .gitattributes, and whose own index agrees with the base for every path it did not change, gets the patch it got before.
     - generated_paths, the read limit and the strict read apply to the patch as before.
     - A worktree with no marked file gets the violations it got before.
     checks:

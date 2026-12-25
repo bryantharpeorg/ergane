@@ -69,8 +69,8 @@ None of these is a verdict on the work. All but the skipped check end the story.
 
 ## The rule
 
-1. The judge's patch is what salvage would add to the branch, no more and no less. Only the
-   base's `.gitattributes` can keep a file's text out of it, never the story's.
+1. The judge's patch is what salvage would add to the branch, no more and no less. No
+   `.gitattributes` of the story can keep a file's text out of it. Only the base's can.
 2. A file that git was told to pass over has to be on disk as it would land. If it is
    not, the output check refuses the attempt and names the file.
 3. A name or a text that is not UTF-8 is read like any other. Each byte that is not
@@ -91,7 +91,7 @@ change with real git, read the patch, run `salvage`, and compare.
 
 **Acceptance Scenarios**:
 
-1. **Given** a worktree in which the story did one of these: (a) replaced a commit link with files; (b) replaced a tracked folder with a nested repository; (c) added a nested repository with a commit, or (d) without one; (e) added an ignore rule that matches a tracked file and left the file alone, (f) removed the file from the index, or (g) force-added a file the rule matches; (h) edited a file it had marked `assume-unchanged`, or (i) `skip-worktree`; (j) committed a file, marked it and put the old text back on disk; (k) moved a commit link where the base's `.gitmodules` says `ignore = all`, or (l) where it added that line itself; (m) staged a new file and edited it again; (n) left a merge conflict; (o) lost its own index; (p) edited, deleted and added ordinary files, **When** `diff` is read and `salvage` then runs, **Then** in each case the patch is the same text as git's own diff of the base against the salvage commit, read with `--ignore-submodules=dirty` and with `GIT_ATTR_SOURCE` set to the base.
+1. **Given** a worktree in which the story did one of these: (a) replaced a commit link with files; (b) replaced a tracked folder with a nested repository; (c) added a nested repository with a commit, or (d) without one; (e) added an ignore rule that matches a tracked file and left the file alone, (f) removed the file from the index, or (g) force-added a file the rule matches; (h) edited a file it had marked `assume-unchanged`, or (i) `skip-worktree`; (j) committed a file, marked it and put the old text back on disk; (k) moved a commit link where the base's `.gitmodules` says `ignore = all`, or (l) where it added that line itself; (m) staged a new file and edited it again; (n) left a merge conflict; (o) lost its own index; (p) edited, deleted and added ordinary files, **When** `diff` is read and `salvage` then runs, **Then** in each case the patch is the same text as git's own diff of the base against the salvage commit, read with `--ignore-submodules=dirty` and with git's `--attr-source` set to the base.
 2. **Given** a base that holds a commit link and a story that replaced it with an ordinary file and committed, **When** `diff` is read, **Then** the patch shows the link's removal and the file's contents.
 3. **Given** a file tracked at the base that a new ignore rule matches and that the story did not touch, **When** `diff` is read, **Then** the patch does not mention it.
 4. **Given** each worktree of scenario 1, **When** `diff` and `check_output` run, **Then** the own index file holds the same bytes as before, and a second read gives the same patch. **And** a worktree whose own index is missing still has none.
@@ -162,6 +162,13 @@ are not UTF-8, read by the real functions.
 - **The attempt's evidence.** `git_evidence` and the gate snapshot read the tree through an
   empty index, so their list of files can still differ from the patch in these cases. They
   decide nothing.
+- **A file that git takes for binary**, such as one with a NUL byte near its start. The judge is
+  shown that it changed and not its text, as today.
+- **A story that changes which files the base hides.** A line that says `-diff` in the base still
+  counts for the story that removes it, so that story's edits of such a file show only as
+  changed. A line the story adds does not count yet, so a large machine-written file it adds is
+  read and weighed in full. `generated_paths` on the landing branch is the way to leave such a
+  file out.
 - **A carriage return in a file's contents or name.** The ordinary patch and the recorded names
   turn it into a line ending, as today. A story that only changes line endings shows the judge
   equal lines.
