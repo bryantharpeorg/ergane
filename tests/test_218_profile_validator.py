@@ -15,7 +15,7 @@ PROFILE = REPO_ROOT / "scripts" / "ci_evidence" / "profile_validator.py"
 DELIVERY = REPO_ROOT / "scripts" / "ci_evidence" / "delivery.py"
 PROFILE_SCHEMA = "ergane.ci-evidence.validator-profile/1"
 BASELINE_SCHEMA = "ergane.ci-evidence.validator-baseline/1"
-EXPECTED_CORPUS_SIZE = 264
+EXPECTED_CORPUS_SIZE = 265
 
 
 def _load(name: str, path: Path):
