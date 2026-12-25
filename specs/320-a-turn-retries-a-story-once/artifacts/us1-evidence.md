@@ -41,21 +41,29 @@ FAILED test_us1_s8_a_stored_time_that_is_no_timestamp_refuses_too[escalations-re
 FAILED test_us1_s8_a_stored_time_that_is_no_timestamp_refuses_too[verification_results-finished_at]
 FAILED test_us1_s10_turn_md_leaves_the_page_and_stays_within_6000_characters
 FAILED test_us1_s10_readme_states_the_rule_in_its_own_paragraph
-======================== 32 failed, 19 passed in 12.55s ========================
+======================== 32 failed, 19 passed in 16.14s ========================
 ```
 
 Already passing on the base: every test of scenarios 1, 5, 7 and 9, and scenario 4's first page.
 
 ## The development command, with the change
 
-The command is the plan's `checks.development`, run after the last code and test edit:
+The eight modules of the plan's `checks.development`, on the committed code, run side by side with
+`uv run pytest -q -p no:cacheprovider <module>`; 452 tests in all:
 
 ```text
-======================== 452 passed in 96.14s (0:01:36) ========================
+test_320_us1  51 passed in 32.44s
+test_282_us1  141 passed in 62.64s (0:01:02)
+test_282_us2  24 passed in 7.78s
+test_286_us5  70 passed in 25.06s
+test_286_us10  16 passed in 0.67s
+test_287_us2  7 passed in 1.15s
+test_289_us3  119 passed in 63.33s (0:01:03)
+test_289_us4  24 passed in 12.70s
 ```
 
-`git status --short`, with the code and tests already committed:
+`git status --short`, with only this file changed after the run:
 
 ```text
-?? specs/320-a-turn-retries-a-story-once/artifacts/us1-evidence.md
+ M specs/320-a-turn-retries-a-story-once/artifacts/us1-evidence.md
 ```
