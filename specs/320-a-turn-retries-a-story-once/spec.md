@@ -1,5 +1,5 @@
 ---
-state: ready
+state: landed
 depends_on_landed: [289-each-repository-acts-under-its-own-bounds-and-limits]
 fixes:
   - operator/an-automatic-turn-presses-retry-on-every-page-so-a-spent-ladder-never-stops
