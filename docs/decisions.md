@@ -3894,3 +3894,38 @@ refused every Codex builder on it. The same rule had already needed an exception
 plate-solver. What it was meant to do, which is to keep content nobody reviewed away from
 a run that holds the subscription login, is done by agents reading only merged content,
 whatever the repository's visibility.
+
+## D-142 · An automatic turn gives a story one RETRY, and then the page is Bryan's (decided)
+
+**Date**: 2026-12-24
+
+**Source**: Bryan, 2026-12-24. After epic 317's one story had taken nine attempts, Bryan
+said that it "should have been capped by the workflow", agreed to a fix that lets the
+automatic operator press `RETRY` only once per story, and then approved spec 320 for
+building.
+
+**Decision**: An automatic turn, which acts through `operator/act.py press`, gives a story
+one `RETRY` in each run of its epic. A `RETRY` that a person pressed counts. It gives
+another one only while the story waits for something outside itself:
+- the story's newest attempt waits for a judge that could not be reached, and the page
+  would not end the story if nobody answered; or
+- that attempt passed, the page would end the story if nobody answered, and the page came
+  at least ten minutes after the last `RETRY`.
+
+Any other page is Bryan's. The turn records an ask and defers, the page stays open until
+it expires, and then its silent answer applies. When a turn cannot tell whether an earlier
+`RETRY` belongs to the current run, the page is Bryan's too. A turn still never presses
+`KILL` on a page that offers `RETRY`.
+
+Unchanged:
+- what a person can press, and how often;
+- the ladder: a page still offers `RETRY` after the attempts are used up;
+- `operator/bounds.yaml`, whose scope text already says "RETRY while the ladder has
+  budget".
+
+**Why**: The ladder stops at its last rung and leaves the limit to whoever answers the
+page. A turn answered every page, so nothing was left to stop a story that could not
+pass. The cost of the rule is that a story which needed one more try waits for Bryan, and
+ends with its work saved if nobody answers in time.
+
+**In force**: when spec 320 has landed and a worker that carries it is deployed.
