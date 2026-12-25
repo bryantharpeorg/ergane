@@ -2,7 +2,7 @@
 
 ## Reviewed source
 
-Reviewed at `e4446cbd349e2d661949fd20308734cbf3412d54`, which holds spec 317's code. The symbol governs and the line
+Reviewed at `1f5aa27e1d9c18286938d771265ad3d0c4826c46`, which holds spec 317's code. The symbol governs and the line
 is a hint (constitution Principle X).
 
 US1:
@@ -10,6 +10,9 @@ US1:
 - `factory/workgraph/worktree.py:1897` — `diff` fills a temporary index with `git read-tree <base>`, stages into it and compares it with the base.
 - `factory/workgraph/worktree.py:2743` — `_stage_everything` is the one `git add -A` in the module. Salvage gives it the own index and `diff` the temporary one.
 - `factory/workgraph/worktree.py:656` — `salvage` commits the own index.
+- `NESTED_UNREAD` (`factory/git_safety.py:49`) is the `--ignore-submodules=dirty` that the other diffs of a worktree in the package pass.
+- `factory/verify/diffcheck.py:199` — `check_output` collects the violations. `factory/verify/diffcheck.py:638` — `manifest_violations` already refuses one hidden file, the gate manifest, with a rule of its own.
+- `factory/git_safety.py:21` — the module docstring says that nothing covers a file marked with `git update-index --assume-unchanged`.
 - `factory/nested_repositories.py:86` — `expand_repositories` already copies the own index and shows how to find it: `git rev-parse --git-path index`, which answers relative to the worktree or absolutely.
 
 US2, where git's output is decoded strictly today:
@@ -25,40 +28,79 @@ US2, where names are recorded:
 - `factory/verify/git_evidence.py:72` — `_file_manifest` already reads such names, but records them with characters that UTF-8 text cannot hold.
 - `factory/workgraph/detector.py:477` — `_build_finding` writes names into a finding, and the findings store refuses such characters.
 
-A throwaway prototype of both stories changed about 30 lines in six files. With it,
-every layout below agreed, and the name and text cases of US2 raised nothing.
+A throwaway prototype of both stories added about 60 lines in six files. With it, every
+case below agreed, and the name and text cases of US2 raised nothing. The existing modules of
+the two development commands passed, except one sandbox test that also fails on unchanged code
+when the code lies under `/tmp`, as the prototype did.
 
 ## US1 design
 
-In `diff`, replace the `read-tree` by a copy of the own index: find it as
-`expand_repositories` does, and copy it into the temporary folder with its time
-(`shutil.copy2`, trap 1). When there is none, start from an empty index, because that
-is what salvage would do. Everything after that stays.
+All of it is in `factory/workgraph/worktree.py`, apart from the call in `check_output`.
 
-The docstring explains why the index is filled from the base. Rewrite that part: the
-index starts as the own index because that is what salvage commits. The own index
-holds the tracked files too, so an ignore rule still fabricates no deletion.
+**1. The tree that would land.** Add a helper that takes the worktree and the temporary
+folder's index path, and returns a tree id:
 
-### Layout table
+- find the own index as `expand_repositories` does (trap 2);
+- when `os.path.lexists` says something is there, copy it with `shutil.copy2` (trap 1), and
+  turn an `OSError` into a `WorktreeError` that names the worktree. When nothing is there,
+  start from no index, because that is what salvage would do;
+- run `_stage_everything` on the copy, then `git write-tree`.
 
-Each row is one case of one parametrized test (US1-S1 and US1-S4). The base holds
-`a.py`, `dir/f.txt`, `old.log` and a commit link `sub`.
+**2. The patch.** `diff` compares two trees and no longer an index with a commit:
+`git diff --ignore-submodules=dirty <base> <tree>`, with `NESTED_UNREAD` for that option. Both
+halves matter. A diff that involves an index trusts the recorded time and size of an entry, and
+may then read the text from disk (trap 14). Without the option, one line in `.gitmodules` hides a
+moved commit link. What follows (`strict`, `generated_paths`, the read limit) stays.
+
+**3. The marked files.** Add a public function there that returns the names FR-009 is about:
+
+- read `git ls-files -v -z`. A lower-case letter means `assume-unchanged`, and `S` means
+  `skip-worktree`. Leave out `S` when `git config --bool core.sparseCheckout` is true. When no
+  name is left, answer at once: that is every ordinary story;
+- otherwise fill a second temporary index with `git read-tree <tree>`, which carries no marks,
+  and run `git diff --ignore-submodules=dirty --name-only -z` against the disk. Return the names
+  that are both marked and in that answer, through `os.fsdecode`.
+
+`check_output` calls it for `DIFF_SCOPES` after the ownership rules, turns a `WorktreeError`
+into its `WorktreeMissingError`, and adds a violation for each name that no other violation
+already carries. The rule tells the builder what to run, in under 160 characters: a page cuts a
+longer one.
+
+**4. The words that are now wrong.** Rewrite the part of `diff`'s docstring that says the index
+starts from the base. An unchanged tracked file that a new rule matches is still no deletion,
+because the own index holds the tracked files too. In `factory/git_safety.py`, take the marked
+file out of "no setting covers" and name the output check instead. In
+`factory/verify/worktree_snapshot.py`, the docstring says the snapshot holds exactly what the
+patch can carry. Say that the patch starts from the own index and the snapshot from an empty one.
+
+### The cases of US1-S1
+
+One parametrized test, with one id for each letter. The base holds `a.py`, `dir/f.txt`,
+`old.log` and a commit link `sub`.
 
 | Case | What the story does |
 | --- | --- |
-| link to files | removes `sub`, writes `sub/n.py`, runs `git rm --cached sub`, commits |
-| files to repository | runs `git rm -r --cached dir`, makes `dir` a repository, commits inside it |
-| new repository with a commit | makes a new folder one |
-| new repository with no commit | makes a new folder one, with a file |
-| ignored, untouched | adds `*.log` to `.gitignore`, and one ordinary file |
-| ignored, dropped | the same, and runs `git rm --cached old.log` |
-| ignored, forced | ignores `*.tmp`, and force-adds `x.tmp` |
-| marked unchanged | runs `git update-index --assume-unchanged a.py`, edits it |
-| marked skip-worktree | the same with `--skip-worktree` |
-| staged, then edited | adds a new file, then writes it again |
-| conflicted | merges a branch that changed `a.py` too, and leaves the conflict |
-| no index | deletes the own index file, and writes a new file |
-| ordinary | edits one file, deletes one, adds one |
+| a | removes `sub`, writes `sub/n.py`, runs `git rm --cached sub`, commits |
+| b | runs `git rm -r --cached dir`, makes `dir` a repository, commits inside it |
+| c, d | makes a new folder a repository: with a commit, and with a file and no commit |
+| e | adds `*.log` to `.gitignore`, and one ordinary file |
+| f | the same, and runs `git rm --cached old.log` |
+| g | ignores `*.tmp`, and force-adds `x.tmp` |
+| h, i | runs `git update-index` with the mark on `a.py`, then edits it |
+| j | commits a changed `a.py`, marks it, writes the base's text back |
+| k, l | runs `git update-index --cacheinfo 160000,<other id>,sub`. In k the base holds the `.gitmodules`, in l the story adds it |
+| m | adds a new file, then writes it again |
+| n | merges a branch that changed `a.py` too, and leaves the conflict |
+| o | deletes the own index file, and writes a new file |
+| p | edits one file, deletes one, adds one |
+
+Compare with `git diff --ignore-submodules=dirty <base> <salvage commit>`. Without that option
+the comparison is blind in cases k and l, just as the patch is today.
+
+**The decision.** D-062 says to "seed the scratch index from the frozen base". The base still
+decides what the patch is compared with, but no longer what the index starts from. The Operator
+adds the entry that says so to `docs/decisions.md` in the change that sets this spec to `ready`.
+A builder does not write that file.
 
 ## US2 design
 
@@ -75,12 +117,19 @@ errors="surrogateescape"`. That decodes and encodes a name without loss, so
 **Output that is only read or recorded is written down at once.** In
 `worktree._git` and `worktree_snapshot._git`, use `encoding="utf-8",
 errors="backslashreplace"`. In `diff`, decode the ordinary patch the same way. Leave
-the strict branch as it is (FR-007).
+the strict branch as it is (FR-007). `worktree._git` is also what runs the merge in
+`sync_with_target`, where git prints `Auto-merging <name>` with the raw bytes, also with
+`--quiet`.
+
+**Two callers of `worktree._git` read a folder's name from it**: both loop over
+`git worktree list --porcelain`. An escape there would name a folder that does not exist (FR-006).
+Read those two with `os.fsdecode(_git_bytes(...))`.
 
 **Records hold the written form.** Apply `printable` where a record is made, after
 every rule has read the real name:
 
-- in `check_output`, to each violation's path and each undeclared path;
+- in `check_output`, to each violation's path **and rule**, and to each undeclared path. The rule
+  of an ignored file quotes the pattern, which can hold such a byte too;
 - in `_file_manifest`, to `path` and `old_path`, after the lookup in the binary set;
 - in `_build_finding`, to the summary, the refs and the notes.
 
@@ -101,8 +150,9 @@ every rule has read the real name:
    opens no file. `_ignore_matches` looks its answers up by name, so its question and
    its answer have to be decoded alike.
 5. **A character that UTF-8 cannot hold passes many checks.** Python prints it in a list,
-   and JSON hides it. It raises later, when a prompt, a page or the findings store
-   is written. Assert with `name.encode("utf-8")`.
+   and JSON hides it, so a Temporal payload carries it without a word. It raises later, when a
+   prompt, a page or the findings store is written. Assert with `.encode("utf-8")`, on the rule
+   as well as the name.
 6. **`subprocess` encodes `input` too.** `diffcheck._git` sends names on standard
    input. `encoding` and `errors` apply to both directions, so one change covers it.
 7. **Do not decode git's messages.** Keep on asserting exit codes and Ergane's own
@@ -123,23 +173,34 @@ every rule has read the real name:
 13. **The judge sees only the diff and the gate results.** Name each test after its
     scenario, for example `test_us1_s2_...`.
 
-US1: about 10 lines of code and one test module, 12 to 20 KB with evidence. US2:
-about 25 lines in six files and one test module, 20 to 30 KB. If either passes 60 KB,
+14. **An index can vouch for text it does not hold.** `git diff --cached <base>` reads the file on
+    disk when the entry's time and size match it. That is how today's patch can show the old text of
+    a file whose committed text is different (case j). Compare trees.
+15. **Do not compare every file with the disk.** An early version of FR-009 did, and refused every
+    story in a sparse checkout, whose left-out files are missing by design. Look only at marked
+    names. A story may not be refused for what the repository's setup does.
+16. **US1-S7 needs a mark on an unchanged file.** Without any mark the function ends at its first
+    answer, and the test would prove nothing.
+17. **Build the base and the worktree in one helper** inside the test module, as
+    `tests/test_317_us1_an_uncommitted_nested_repository_is_saved.py` does.
+
+US1: about 45 lines of code in four files and one test module, 25 to 35 KB with evidence. US2:
+about 30 lines in six files and one test module, 25 to 35 KB. If either passes 60 KB,
 stop and ask rather than trimming.
 
 ## Refinement Record
 
 ```yaml
 version: 1
-reviewed_revision: e4446cbd349e2d661949fd20308734cbf3412d54
+reviewed_revision: 1f5aa27e1d9c18286938d771265ad3d0c4826c46
 stories:
   US1:
     tests:
     - path: tests/test_319_us1_the_patch_is_what_would_land.py
       status: new
       disposition: add
-      assertion: For every layout of the plan's table the patch equals git's diff of the base against the salvage commit, the own index keeps its bytes, a second read gives the same patch, a missing index stays missing, and an unreadable one raises WorktreeError.
-      decision: spec.md FR-001 to FR-003
+      assertion: For every case of US1-S1 the patch equals git's diff of the base against the salvage commit, the own index keeps its bytes, a second read gives the same patch, a missing index stays missing, and an unreadable one raises WorktreeError. A marked file that would not land as it is on disk is refused once, by name; an unchanged marked file and a sparse checkout are not.
+      decision: spec.md FR-001 to FR-003 and FR-009
     - path: tests/test_worktree.py
       status: existing
       disposition: preserve
@@ -155,6 +216,11 @@ stories:
       disposition: preserve
       assertion: Reading a nested repository runs no program its configuration names.
       decision: specs/317 FR-008
+    - path: tests/test_diff_hygiene.py
+      status: existing
+      disposition: preserve
+      assertion: A hidden edit of the gate manifest is refused once, with the manifest's own rule.
+      decision: spec.md FR-009
     - path: tests/test_final_sweep.py
       status: existing
       disposition: preserve
@@ -163,14 +229,18 @@ stories:
     preserved_behavior:
     - A worktree whose own index agrees with the base for every path the story did not change gives the patch it gave before.
     - generated_paths, the read limit and the strict read apply to the patch as before.
+    - A worktree with no marked file gets the violations it got before.
     checks:
       development:
-      - uv run pytest -q -p no:cacheprovider tests/test_319_us1_the_patch_is_what_would_land.py tests/test_worktree.py tests/test_317_us1_an_uncommitted_nested_repository_is_saved.py tests/test_nested_repository_filter.py tests/test_diff_size.py tests/test_final_sweep.py
+      - uv run pytest -q -p no:cacheprovider tests/test_319_us1_the_patch_is_what_would_land.py tests/test_worktree.py tests/test_317_us1_an_uncommitted_nested_repository_is_saved.py tests/test_nested_repository_filter.py tests/test_diffcheck.py tests/test_diff_hygiene.py tests/test_diff_size.py tests/test_238_complete_review_input.py tests/test_final_sweep.py
       handoff: declared_gates
       independent: declared_pipeline
       release:
       - 'release owner: Operator. Reaches builders only with a later worker deploy, which needs its own yes.'
     writes:
+    - factory/git_safety.py
+    - factory/verify/diffcheck.py
+    - factory/verify/worktree_snapshot.py
     - factory/workgraph/worktree.py
     - tests/test_319_us1_the_patch_is_what_would_land.py
     - specs/319-the-judge-reads-exactly-what-would-land/artifacts/us1-evidence.md
@@ -182,7 +252,7 @@ stories:
     - path: tests/test_319_us2_a_file_that_is_not_utf8.py
       status: new
       disposition: add
-      assertion: Names and contents that are not UTF-8 raise nothing in the output check, the patch, the gate's record, the attempt evidence, the detector or the spec validator; each is recorded with the byte as an escape, encodes as UTF-8 and survives a Temporal payload; ordinary names and texts are unchanged.
+      assertion: Names and contents that are not UTF-8 raise nothing in the output check, the patch, the gate's record, the attempt evidence, the merge of the landing branch, the detector or the spec validator; each is recorded with the byte as an escape, encodes as UTF-8 and survives a Temporal payload; ordinary names and texts are unchanged.
       decision: spec.md FR-004 to FR-008
     - path: tests/test_diffcheck.py
       status: existing
@@ -209,7 +279,17 @@ stories:
       disposition: preserve
       assertion: The detector names a path the attempt changed in the target.
       decision: spec.md FR-008
-    - path: tests/test_anchor_resolution.py
+    - path: tests/test_238_complete_review_input.py
+      status: existing
+      disposition: preserve
+      assertion: A complete-input patch that is not UTF-8 stays a typed refusal.
+      decision: spec.md FR-007
+    - path: tests/test_worktree_us2_landing.py
+      status: existing
+      disposition: preserve
+      assertion: Taking in the landing branch reports a clean merge or its conflicted files.
+      decision: spec.md FR-008
+    - path: tests/test_spec_validate_landing_reachability.py
       status: existing
       disposition: preserve
       assertion: The validator tells a file on the landing branch from one that is not.
@@ -224,7 +304,7 @@ stories:
     - Names with an accent, a space or a newline are recorded as they are today.
     checks:
       development:
-      - uv run pytest -q -p no:cacheprovider tests/test_319_us2_a_file_that_is_not_utf8.py tests/test_diffcheck.py tests/test_diff_hygiene.py tests/test_diff_size.py tests/test_a_gate_that_writes_does_not_pass.py tests/test_attestation_git_evidence.py tests/test_us1_detector.py tests/test_anchor_resolution.py tests/test_worktree.py tests/test_final_sweep.py
+      - uv run pytest -q -p no:cacheprovider tests/test_319_us2_a_file_that_is_not_utf8.py tests/test_diffcheck.py tests/test_diff_hygiene.py tests/test_diff_size.py tests/test_a_gate_that_writes_does_not_pass.py tests/test_attestation_git_evidence.py tests/test_us1_detector.py tests/test_238_complete_review_input.py tests/test_spec_validate_landing_reachability.py tests/test_worktree.py tests/test_worktree_us2_landing.py tests/test_final_sweep.py
       handoff: declared_gates
       independent: declared_pipeline
       release:
