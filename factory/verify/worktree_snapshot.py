@@ -20,7 +20,11 @@ this repository has all three:
   temporary directory that is thrown away with it, so nothing is staged and the
   tree a salvage commits afterwards is untouched.
 
-**This module copies that mechanism and may not import it.**
+Uncommitted nested repositories, and ones whose files the worktree's own index
+holds, are opened as ordinary folders under the outer repository's ignore rules.
+Other nested repositories still contribute only their commit links.
+
+**This module shares the opening rule but may not import the worktree module.**
 `factory/workgraph/worktree.py:88` is `from factory.verify.gates import
 scrubbed_env`, so a gate-runner import of `factory.workgraph.worktree` closes a
 cycle that bites at import time rather than at test time (084 trap 4). For the
@@ -40,10 +44,12 @@ from __future__ import annotations
 import subprocess
 import tempfile
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Mapping
 
 from factory.git_safety import safe_git_env
+from factory.nested_repositories import open_repositories
 
 #: How long a snapshot's git invocation may take. Matched to
 #: `factory.workgraph.worktree.GIT_TIMEOUT_S`, which bounds the same plumbing
@@ -92,7 +98,8 @@ def snapshot_tree(worktree: Path | str, *, env: Mapping[str, str]) -> TreeSnapsh
     with tempfile.TemporaryDirectory(prefix="ergane-gate-snapshot-") as scratch:
         index = {"GIT_INDEX_FILE": str(Path(scratch) / "index")}
         try:
-            _git(path, "add", "-A", env=env, index=index)
+            with open_repositories(path, partial(_git_bytes, env=env), index):
+                _git(path, "add", "-A", env=env, index=index)
             tree_id = _git(path, "write-tree", env=env, index=index).strip()
         except _GitRefused as refusal:
             return TreeSnapshot(error=str(refusal))
@@ -167,5 +174,27 @@ def _git(
         raise _GitRefused(f"git {' '.join(args)} failed in {cwd}: {error}") from error
     if completed.returncode != 0:
         detail = (completed.stderr or completed.stdout).strip()
+        raise _GitRefused(f"git {' '.join(args)} failed in {cwd}: {detail}")
+    return completed.stdout
+
+
+def _git_bytes(
+    cwd: Path, *args: str, env: Mapping[str, str],
+    env_extra: dict[str, str] | None = None, stdin: bytes | None = None,
+    allow_refusal: bool = False,
+) -> bytes | None:
+    """The snapshot's git helper for byte paths; only an exit may answer None."""
+    environment = dict(env) | {"GIT_TERMINAL_PROMPT": "0"} | (env_extra or {}) | safe_git_env()
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(cwd), *args], capture_output=True, input=stdin,
+            env=environment, timeout=SNAPSHOT_TIMEOUT_S,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        raise _GitRefused(f"git {' '.join(args)} failed in {cwd}: {error}") from error
+    if completed.returncode != 0:
+        if allow_refusal:
+            return None
+        detail = (completed.stderr or completed.stdout).decode("utf-8", errors="replace").strip()
         raise _GitRefused(f"git {' '.join(args)} failed in {cwd}: {detail}")
     return completed.stdout

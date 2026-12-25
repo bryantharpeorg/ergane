@@ -86,6 +86,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from factory.git_safety import NESTED_UNREAD, safe_git_env
+from factory.nested_repositories import expand_repositories, open_repositories
 from factory.usage.models import Termination
 from factory.verify.diffbounds import elide_generated
 from factory.verify.models import FactoryConfig, RefConflictInfo
@@ -2656,7 +2657,8 @@ def _git(
 
 def _git_bytes(
     cwd: Path, *args: str, env_extra: dict[str, str] | None = None, stdin: bytes | None = None,
-) -> bytes:
+    allow_refusal: bool = False,
+) -> bytes | None:
     """Run one git command as bytes, with `_git`'s protected environment.
 
     For output that must arrive exactly, and for paths, which git holds as bytes
@@ -2674,6 +2676,8 @@ def _git_bytes(
     except (OSError, subprocess.SubprocessError) as exc:
         raise WorktreeError(f"git {' '.join(args)} failed in {cwd}: {exc}") from exc
     if completed.returncode != 0:
+        if allow_refusal:
+            return None
         stderr = completed.stderr.decode("utf-8", errors="replace")
         raise WorktreeError(
             f"git {' '.join(args)} failed in {cwd}: exit {completed.returncode}: {stderr.strip()}",
@@ -2695,20 +2699,26 @@ def _head_subject(path: Path) -> str | None:
 
 
 def _is_dirty(path: Path) -> bool:
-    """Whether the tree holds anything to commit, untracked files included."""
-    return bool(
-        _git(path, "status", NESTED_UNREAD, "--porcelain", "--untracked-files=all").strip()
+    """Whether git would record changes, including files in unborn repositories.
+
+    Expand those folders on a scratch index; an empty one is nothing to commit.
+    """
+    status = _git_bytes(
+        path, "status", NESTED_UNREAD, "--porcelain", "-z", "--untracked-files=all",
     )
+    opened = expand_repositories(path, _git_bytes)
+    if any(opened.values()):
+        return True
+    empty = {b"?? " + name + b"/" for name in opened}
+    return any(record and record not in empty for record in status.split(b"\0"))
 
 
 def _nested_repositories(path: Path, env_extra: dict[str, str] | None = None) -> list[bytes]:
     """The checked-out repositories the index records as gitlinks, repo-relative.
 
-    These are the ones git would ask about their own files. A gitlink with no
-    `.git` under it, which is all a submodule is in a fresh worktree, is never
-    asked, and nor is one now behind a symbolic link, which git takes for
-    deleted. One left unmerged is not either: `git add` replaces it unread, and
-    `git merge` refuses to start.
+    After opening folders recorded as files, these are the ones git could ask
+    about their own files. Links without `.git`, behind a symbolic link or left
+    unmerged are not asked: git treats them as absent or replaces them unread.
     """
     root = os.fsencode(path)
     listing = _git_bytes(path, "ls-files", "-s", "-z", env_extra=env_extra)
@@ -2733,25 +2743,21 @@ def _is_behind_a_link(root: bytes, name: bytes) -> bool:
 def _stage_everything(path: Path, *, env_extra: dict[str, str] | None = None) -> None:
     """`git add -A`, without asking a nested repository whether its files changed.
 
-    The add leaves the marked repositories alone, so `update-index` then records
-    where each one points. That is all `add` would have recorded: git never
-    captures a nested repository's files. Naming them as exclusions to `add`
-    instead would not do: it refuses a path that is ignored or behind a link,
-    and staging must not fail where a plain `git add -A` works.
+    Unborn repositories and folders whose files the own index holds are opened
+    as ordinary files. Other recorded repositories stay marked during the add;
+    `update-index` then records their commits. Opening seeds are always removed.
     """
-    with _nested_repositories_unread(path, env_extra) as marked:
-        # In a target that uses sparse checkout, git otherwise drops the mark of
-        # anything that is there. The patterns stay on: without them, `add` would
-        # record every file they leave out as deleted.
-        settings = ("-c", "sparse.expectFilesOutsideOfPatterns=true") if marked else ()
-        _git(path, *settings, "add", "-A", env_extra=env_extra)
-    if not marked:
-        return
-    nested = _nested_repositories(path, env_extra)
-    if nested:
-        _git_bytes(
-            path, "update-index", "-z", "--stdin", env_extra=env_extra, stdin=b"\0".join(nested),
-        )
+    with open_repositories(path, _git_bytes, env_extra):
+        with _nested_repositories_unread(path, env_extra) as marked:
+            # Preserve sparse checkout while keeping recorded repositories unread.
+            settings = ("-c", "sparse.expectFilesOutsideOfPatterns=true") if marked else ()
+            _git(path, *settings, "add", "-A", env_extra=env_extra)
+        if marked:
+            nested = _nested_repositories(path, env_extra)
+            if nested:
+                _git_bytes(
+                    path, "update-index", "-z", "--stdin", env_extra=env_extra, stdin=b"\0".join(nested),
+                )
 
 
 @contextmanager

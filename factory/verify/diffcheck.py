@@ -128,6 +128,7 @@ from factory.verify.diffbounds import (
 from factory.verify.evidence_bounds import first_named
 from factory.verify.factory_yaml import LEGACY_MANIFEST_NAME, MANIFEST_NAME
 from factory.verify.gates import scrubbed_env
+from factory.nested_repositories import expand_repositories
 from factory.verify.models import (
     DiffAbridgement,
     DiffSizeRefusal,
@@ -888,7 +889,9 @@ def _changed_paths(
     them is non-empty — the 2026-08-14 homes were committed, so a check that
     stopped at a dirty `status` would never have seen them. Both reads are `-z`,
     so a path with a space or a quote in it arrives intact rather than as git's
-    quoted rendering of itself.
+    quoted rendering of itself. Nested repositories recorded as files are
+    expanded on a scratch index, even when status says nothing about them;
+    their files replace the folder entry, and an empty folder counts as nothing.
 
     `required` says whether git is allowed to fail: for a scope the diff decides,
     an unreadable repository raises rather than reporting the clean worktree it
@@ -906,6 +909,15 @@ def _changed_paths(
         return []
 
     paths = _status_paths(status)
+    try:
+        opened = expand_repositories(worktree, _git_bytes)
+    except WorktreeMissingError:
+        if required:
+            raise
+        opened = {}
+    folders = {os.fsdecode(name) + "/" for name in opened}
+    paths = [name for name in paths if name not in folders]
+    paths.extend(os.fsdecode(name) for names in opened.values() for name in names)
 
     # Porcelain covers the uncommitted half; the committed half is everything
     # the attempt landed on the node branch since its base (D-027) — with no
@@ -1060,6 +1072,28 @@ def _git(
     except (OSError, subprocess.SubprocessError):
         return None
     return completed.stdout if completed.returncode in allowed_codes else None
+
+
+def _git_bytes(
+    cwd: Path, *args: str, env_extra: dict[str, str] | None = None,
+    stdin: bytes | None = None, allow_refusal: bool = False,
+) -> bytes | None:
+    """Read byte paths with `_git`'s environment, raising on an unanswered read."""
+    env = (scrubbed_env() | {"GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"}
+           | (env_extra or {}) | safe_git_env())
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(cwd), *args], capture_output=True, input=stdin,
+            env=env, timeout=GIT_TIMEOUT_S,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        raise WorktreeMissingError(f"git {' '.join(args)} failed in {cwd}: {error}") from error
+    if completed.returncode != 0:
+        if allow_refusal:
+            return None
+        detail = (completed.stderr or completed.stdout).decode("utf-8", errors="replace").strip()
+        raise WorktreeMissingError(f"git {' '.join(args)} failed in {cwd}: {detail}")
+    return completed.stdout
 
 
 def _is_artifact(worktree: Path, declared: str) -> bool:
