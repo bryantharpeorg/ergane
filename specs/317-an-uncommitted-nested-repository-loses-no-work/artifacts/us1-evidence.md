@@ -51,29 +51,29 @@ Development runs use this ignored discovery barrier (no source or test altered):
 printf 'gitdir: /nonexistent-ergane-317-test-barrier\n' > .factory-tmp/pytest/.git
 ```
 
-Attempt 8: development command above, without `--tb=line`, with output redirected
-to the ignored `.factory-tmp/development-attempt8.log`. Output:
+Attempt 9: development command above, without `--tb=line`, with output redirected
+to the ignored `.factory-tmp/development-attempt9.log`. Output:
 
 ```text
-============================ 1213 passed in 11.38s =============================
+============================ 1213 passed in 16.67s =============================
 ```
 
-Attempt 8: reproduce both reported failures with empty `HOME` and the gate's
+Attempt 9: reproduce both reported failures with empty `HOME` and the gate's
 git identity (no manifest `caches` declared):
 
 ```bash
-env -i PATH="$PATH" ${LANG:+LANG="$LANG"} ${UV_CACHE_DIR:+UV_CACHE_DIR="$UV_CACHE_DIR"} HOME="$(mktemp -d "$PWD/.factory-tmp/gate-home.XXXXXX")" GIT_AUTHOR_NAME="Ergane Gate" GIT_AUTHOR_EMAIL=gate@ergane.local GIT_COMMITTER_NAME="Ergane Gate" GIT_COMMITTER_EMAIL=gate@ergane.local bash -c 'uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/gate-reproduction-attempt8" tests/test_runtime_root_findings.py::test_legacy_only_root_reads_factory_doctor_db_and_warns_once "tests/test_attestation_lifecycle.py::test_terminal_lifecycle_captures_then_finalizes_the_node_packet[merged-MERGED]"'
+env -i PATH="$PATH" ${LANG:+LANG="$LANG"} ${UV_CACHE_DIR:+UV_CACHE_DIR="$UV_CACHE_DIR"} HOME="$(mktemp -d "$PWD/.factory-tmp/gate-home.XXXXXX")" GIT_AUTHOR_NAME="Ergane Gate" GIT_AUTHOR_EMAIL=gate@ergane.local GIT_COMMITTER_NAME="Ergane Gate" GIT_COMMITTER_EMAIL=gate@ergane.local bash -c 'uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/gate-reproduction-attempt9" tests/test_runtime_root_findings.py::test_legacy_only_root_reads_factory_doctor_db_and_warns_once "tests/test_attestation_lifecycle.py::test_terminal_lifecycle_captures_then_finalizes_the_node_packet[merged-MERGED]"'
 ```
 
 ```text
-============================== 2 passed in 0.91s ===============================
+============================== 2 passed in 1.01s ===============================
 ```
 
-The branch now includes the upstream warning-test correction from #1089 via
-merge a32b3ad1: it counts the resolver's DeprecationWarning rather than unrelated
-ResourceWarnings. Rechecked the lifecycle path: it substitutes scripted readers
-and collects plain files. No connection to US1 was found. This attempt changes
-only this evidence file. `git status --short` before commit:
+The branch already includes #1089's warning-test correction. The saved attempt-8
+lifecycle failure was `('pending', '')` instead of `('completed', None)`. Its
+worktree readers are scripted replacements, and packet collection lists plain
+files; neither calls US1's changed readers. No connection to US1 was found.
+Only this evidence file changes in attempt 9. `git status --short` before commit:
 
 ```text
  M specs/317-an-uncommitted-nested-repository-loses-no-work/artifacts/us1-evidence.md
