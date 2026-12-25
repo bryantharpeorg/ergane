@@ -47,10 +47,11 @@ folder's index path, and returns a tree id:
 - run `_stage_everything` on the copy, then `git write-tree`.
 
 **2. The patch.** `diff` compares two trees and no longer an index with a commit:
-`git diff --ignore-submodules=dirty <base> <tree>`, with `NESTED_UNREAD` for that option. Both
-halves matter. A diff that involves an index trusts the recorded time and size of an entry, and
+`git diff --ignore-submodules=dirty <base> <tree>`, with `NESTED_UNREAD` for that option and
+`GIT_ATTR_SOURCE=<base>` in `env_extra`. All three parts matter. A diff that involves an index trusts the recorded time and size of an entry, and
 may then read the text from disk (trap 14). Without the option, one line in `.gitmodules` hides a
-moved commit link. What follows (`strict`, `generated_paths`, the read limit) stays.
+moved commit link. Without the variable, git reads every `.gitattributes` from the disk, ignored
+ones too, and `*.py -diff` in one turns an edit into `Binary files differ`. What follows (`strict`, `generated_paths`, the read limit) stays.
 
 **3. The marked files.** Add a public function there that returns the names FR-009 is about:
 
@@ -58,13 +59,20 @@ moved commit link. What follows (`strict`, `generated_paths`, the read limit) st
   `skip-worktree`. Leave out `S` when `git config --bool core.sparseCheckout` is true. When no
   name is left, answer at once: that is every ordinary story;
 - otherwise fill a second temporary index with `git read-tree <tree>`, which carries no marks,
-  and run `git diff --ignore-submodules=dirty --name-only -z` against the disk. Return the names
+  and run `git -c diff.autoRefreshIndex=true diff --ignore-submodules=dirty --name-only -z`
+  against the disk. Where that setting is off, git would otherwise name every file. Return the names
   that are both marked and in that answer, through `os.fsdecode`.
 
 `check_output` calls it for `DIFF_SCOPES` after the ownership rules, turns a `WorktreeError`
 into its `WorktreeMissingError`, and adds a violation for each name that no other violation
-already carries. The rule tells the builder what to run, in under 160 characters: a page cuts a
-longer one.
+already carries. The rule is this text, which fits the 160 characters that a page shows:
+
+```text
+marked for git to skip, and not what would land: run git update-index --no-skip-worktree, then git update-index --no-assume-unchanged, on this file
+```
+
+It names two commands on purpose. Given both options at once, `git update-index` acts on the
+first kind only, says nothing and exits 0. The builder would be refused again (trap 18).
 
 **4. The words that are now wrong.** Rewrite the part of `diff`'s docstring that says the index
 starts from the base. An unchanged tracked file that a new rule matches is still no deletion,
@@ -94,8 +102,9 @@ One parametrized test, with one id for each letter. The base holds `a.py`, `dir/
 | o | deletes the own index file, and writes a new file |
 | p | edits one file, deletes one, adds one |
 
-Compare with `git diff --ignore-submodules=dirty <base> <salvage commit>`. Without that option
-the comparison is blind in cases k and l, just as the patch is today.
+Compare with `git diff --ignore-submodules=dirty <base> <salvage commit>`, run with
+`GIT_ATTR_SOURCE=<base>`. Without that option the comparison is blind in cases k and l, just as
+the patch is today.
 
 **The decision.** D-062 says to "seed the scratch index from the frozen base". The base still
 decides what the patch is compared with, but no longer what the index starts from. The Operator
@@ -184,6 +193,11 @@ every rule has read the real name:
 17. **Build the base and the worktree in one helper** inside the test module, as
     `tests/test_317_us1_an_uncommitted_nested_repository_is_saved.py` does.
 
+18. **US1-S6 has to run what the rule says.** Take the commands out of the recorded rule, not from
+    the test's own knowledge, for each mark and for a file with both.
+19. **`GIT_ATTR_SOURCE` needs git 2.41 or newer.** An older git ignores it without a word, and
+    US1-S8 then fails. That is a fact about the host. Do not weaken the test: stop and ask.
+
 US1: about 45 lines of code in four files and one test module, 25 to 35 KB with evidence. US2:
 about 30 lines in six files and one test module, 25 to 35 KB. If either passes 60 KB,
 stop and ask rather than trimming.
@@ -199,7 +213,7 @@ stories:
     - path: tests/test_319_us1_the_patch_is_what_would_land.py
       status: new
       disposition: add
-      assertion: For every case of US1-S1 the patch equals git's diff of the base against the salvage commit, the own index keeps its bytes, a second read gives the same patch, a missing index stays missing, and an unreadable one raises WorktreeError. A marked file that would not land as it is on disk is refused once, by name; an unchanged marked file and a sparse checkout are not.
+      assertion: For every case of US1-S1 the patch equals git's diff of the base against the salvage commit, the own index keeps its bytes, a second read gives the same patch, a missing index stays missing, and an unreadable one raises WorktreeError. A marked file that would not land as it is on disk is refused by name, and the commands in the rule cure it; an unchanged marked file and a sparse checkout are not refused. A .gitattributes of the story hides no text.
       decision: spec.md FR-001 to FR-003 and FR-009
     - path: tests/test_worktree.py
       status: existing
@@ -232,7 +246,7 @@ stories:
     - A worktree with no marked file gets the violations it got before.
     checks:
       development:
-      - uv run pytest -q -p no:cacheprovider tests/test_319_us1_the_patch_is_what_would_land.py tests/test_worktree.py tests/test_317_us1_an_uncommitted_nested_repository_is_saved.py tests/test_nested_repository_filter.py tests/test_diffcheck.py tests/test_diff_hygiene.py tests/test_diff_size.py tests/test_238_complete_review_input.py tests/test_final_sweep.py
+      - uv run pytest -q -p no:cacheprovider tests/test_319_us1_the_patch_is_what_would_land.py tests/test_worktree.py tests/test_317_us1_an_uncommitted_nested_repository_is_saved.py tests/test_nested_repository_filter.py tests/test_diffcheck.py tests/test_diff_hygiene.py tests/test_diff_size.py tests/test_a_merged_landing_branch_is_not_the_nodes_edit.py tests/test_238_complete_review_input.py tests/test_final_sweep.py
       handoff: declared_gates
       independent: declared_pipeline
       release:

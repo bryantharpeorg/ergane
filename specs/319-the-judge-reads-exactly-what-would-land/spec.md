@@ -38,11 +38,13 @@ once spec 317 had been built:
 | Adds an ignore rule, and removes a tracked file it matches from the index | the rule | the rule and the file's removal |
 | Commits a file, marks it `assume-unchanged`, and puts the old text back on disk | nothing | the committed file |
 | Moves a commit link, in a repository whose `.gitmodules` says `ignore = all` | nothing | the moved link |
+| Edits a text file, and adds a `.gitattributes` that says `*.txt -diff` and an ignore rule that hides it | that the file changed, but not its text | the edit |
 | Edits or deletes a file it marked `assume-unchanged` or `skip-worktree` | the edit | nothing |
 | Has lost its own index | its files | its files, and the removal of a commit link that is not checked out |
 
-The third and fourth rows fail the output check, which names the file. All the other rows
-pass it. So a change can land that no judge has read.
+The third and fourth rows fail the output check, which names the file. The row with
+the marked file fails too when that edit is the story's only change. All the other rows pass
+it. So a change can land that no judge has read.
 
 **A marked file also changes what the gates run.** Git passes over a file with one of those
 two marks, but the gates read it from disk. A story can weaken or delete a test that way: the
@@ -67,7 +69,8 @@ None of these is a verdict on the work. All but the skipped check end the story.
 
 ## The rule
 
-1. The judge's patch is what salvage would add to the branch, no more and no less.
+1. The judge's patch is what salvage would add to the branch, no more and no less. Only the
+   base's `.gitattributes` can keep a file's text out of it, never the story's.
 2. A file that git was told to pass over has to be on disk as it would land. If it is
    not, the output check refuses the attempt and names the file.
 3. A name or a text that is not UTF-8 is read like any other. Each byte that is not
@@ -88,13 +91,14 @@ change with real git, read the patch, run `salvage`, and compare.
 
 **Acceptance Scenarios**:
 
-1. **Given** a worktree in which the story did one of these: (a) replaced a commit link with files; (b) replaced a tracked folder with a nested repository; (c) added a nested repository with a commit, or (d) without one; (e) added an ignore rule that matches a tracked file and left the file alone, (f) removed the file from the index, or (g) force-added a file the rule matches; (h) edited a file it had marked `assume-unchanged`, or (i) `skip-worktree`; (j) committed a file, marked it and put the old text back on disk; (k) moved a commit link where the base's `.gitmodules` says `ignore = all`, or (l) where it added that line itself; (m) staged a new file and edited it again; (n) left a merge conflict; (o) lost its own index; (p) edited, deleted and added ordinary files, **When** `diff` is read and `salvage` then runs, **Then** in each case the patch is the same text as git's own diff of the base against the salvage commit, read with `--ignore-submodules=dirty`.
+1. **Given** a worktree in which the story did one of these: (a) replaced a commit link with files; (b) replaced a tracked folder with a nested repository; (c) added a nested repository with a commit, or (d) without one; (e) added an ignore rule that matches a tracked file and left the file alone, (f) removed the file from the index, or (g) force-added a file the rule matches; (h) edited a file it had marked `assume-unchanged`, or (i) `skip-worktree`; (j) committed a file, marked it and put the old text back on disk; (k) moved a commit link where the base's `.gitmodules` says `ignore = all`, or (l) where it added that line itself; (m) staged a new file and edited it again; (n) left a merge conflict; (o) lost its own index; (p) edited, deleted and added ordinary files, **When** `diff` is read and `salvage` then runs, **Then** in each case the patch is the same text as git's own diff of the base against the salvage commit, read with `--ignore-submodules=dirty` and with `GIT_ATTR_SOURCE` set to the base.
 2. **Given** a base that holds a commit link and a story that replaced it with an ordinary file and committed, **When** `diff` is read, **Then** the patch shows the link's removal and the file's contents.
 3. **Given** a file tracked at the base that a new ignore rule matches and that the story did not touch, **When** `diff` is read, **Then** the patch does not mention it.
 4. **Given** each worktree of scenario 1, **When** `diff` and `check_output` run, **Then** the own index file holds the same bytes as before, and a second read gives the same patch. **And** a worktree whose own index is missing still has none.
-5. **Given** a worktree whose own index is cut short, is a folder, or is a link to nothing, **When** `diff` runs, **Then** it raises `WorktreeError` with the worktree's path, and gives no patch.
-6. **Given** a story that marked a tracked test `assume-unchanged` or `skip-worktree` and then weakened or deleted it on disk, **When** `check_output` runs, **Then** it fails with one violation for that file, whose rule says how to remove the mark. **And** once the mark is removed, the next `check_output` passes and the patch shows the edit.
+5. **Given** a worktree whose own index is cut to half its length, is a folder, or is a link to nothing, **When** `diff` runs, **Then** it raises `WorktreeError` with the worktree's path, and gives no patch.
+6. **Given** a story that marked a tracked test `assume-unchanged` or `skip-worktree` and then weakened or deleted it on disk, **When** `check_output` runs, **Then** it fails with one violation for that file, whose rule names the commands that remove the mark. **And** after the test has run the commands the rule names, `check_output` passes and the patch shows the edit. This holds for each mark alone and for both at once.
 7. **Given** a marked file that is on disk as it would land, or a sparse checkout whose left-out files are missing from disk, **When** `check_output` runs, **Then** it refuses neither.
+8. **Given** a story that adds a `.gitattributes` that says `*.txt -diff` and edits such a file, once with an ignore rule that hides the `.gitattributes` and once without, **When** `diff` is read, **Then** the patch shows the file's old and new text. **And** where the base already says `*.txt -diff`, the patch says only that the file differs, as today.
 
 ### User Story 2 - A file that is not UTF-8 is read like any other (Priority: P2)
 
@@ -122,10 +126,10 @@ are not UTF-8, read by the real functions.
 
 ## Functional Requirements
 
-- **FR-001**: The judge's patch MUST equal git's diff of the base against the commit salvage would make from the same worktree, before `generated_paths` and the read limit are applied.
+- **FR-001**: The judge's patch MUST equal git's diff of the base against the commit salvage would make from the same worktree, before `generated_paths` and the read limit are applied, and apart from what Out of scope names. Both are read with the base's `.gitattributes`.
 - **FR-002**: Reading the patch MUST NOT change the own index, and MUST NOT create one that is missing.
 - **FR-003**: Only a path that does not exist counts as a missing index. When there is something at the own index's path that cannot be copied or read, `diff` MUST raise `WorktreeError`. It MUST NOT fall back to the base or to an empty index.
-- **FR-009**: For a scope that owes a diff, the output check MUST refuse a file that the own index marks `assume-unchanged` or `skip-worktree` when its contents, its mode or its absence on disk would not land. It MUST record one violation for a file, so a file that another rule already refuses keeps that rule. In a sparse checkout, `skip-worktree` alone MUST NOT count.
+- **FR-009**: For a scope that owes a diff, the output check MUST refuse a file that the own index marks `assume-unchanged` or `skip-worktree` when its contents, its mode or its absence on disk would not land. It MUST add nothing for a file that an earlier rule already refused. The rule's text MUST name commands that remove either mark and both. In a sparse checkout, `skip-worktree` alone MUST NOT count.
 - **FR-004**: The output check, the judge's patch, the gate's record of what it wrote, the attempt's list of changed files, the merge of the landing branch, the detector and the spec validator MUST NOT raise because a file's name or contents are not UTF-8.
 - **FR-005**: Where a record, a page, a prompt or a finding names such a file or quotes such a text, each byte that is not UTF-8 MUST be written as `\x` and two hex digits. Every recorded name and rule MUST be text that can be encoded as UTF-8. A name that Ergane reads from git's own quoted output keeps git's form (see Out of scope).
 - **FR-006**: A name handed back to git, or opened on disk, MUST be the file's real name and not the written form.
@@ -146,17 +150,23 @@ are not UTF-8, read by the real functions.
 - **An own index forged by hand.** A story can write an entry whose recorded time and size
   match a file that it does not match. The judge then still reads what lands, but the gates
   read the disk. `factory/git_safety.py` names cases of this kind.
-- **Edits outside a sparse checkout's folders.** Git passes over them when it stages, so
-  the judge is not shown them and the branch does not carry them, as today.
+- **A target that uses sparse checkout.** Git passes over edits outside the kept folders when
+  it stages, so the judge is not shown them and the branch does not carry them, as today. New
+  with this spec: a file inside those folders that a story marks `skip-worktree` and deletes
+  is neither shown nor refused, because it looks like a left-out file. The branch keeps it.
+- **A marked file that git would convert.** A file stored with Windows line endings under a
+  `text` attribute differs from what git would store. If a story marks such a file, it is
+  refused although nobody edited it.
 - **A story that leaves its branch.** Salvage then commits somewhere else. The patch still
   equals that commit.
 - **The attempt's evidence.** `git_evidence` and the gate snapshot read the tree through an
   empty index, so their list of files can still differ from the patch in these cases. They
   decide nothing.
-- **A bare carriage return in a file's contents.** The ordinary patch turns it into a line
-  ending, as today.
-- **A repository whose own folder has a name that is not UTF-8.** Salvage refuses to work
-  there today and still will.
+- **A carriage return in a file's contents or name.** The ordinary patch and the recorded names
+  turn it into a line ending, as today. A story that only changes line endings shows the judge
+  equal lines.
+- **A repository whose own folder has a name that is not UTF-8.** Salvage fails there
+  today and still will.
 - **Guessing a text's encoding.** The judge is shown the bytes, not a translation.
 - **Telling the judge what `\xe9` means.** A file that really holds those four
   characters looks the same to it.
