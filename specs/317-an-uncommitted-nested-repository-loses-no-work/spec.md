@@ -1,5 +1,5 @@
 ---
-state: ready
+state: landed
 depends_on_landed: []
 fixes:
   - adapter/salvage-fails-when-a-worktree-holds-an-empty-nested-repository
