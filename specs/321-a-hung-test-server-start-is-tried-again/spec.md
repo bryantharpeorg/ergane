@@ -1,5 +1,5 @@
 ---
-state: ready
+state: landed
 fixes:
   - tests/a-temporal-test-server-start-that-never-answers-is-never-retried-and-fails-the-gate
 ---
