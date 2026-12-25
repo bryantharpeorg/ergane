@@ -36,7 +36,9 @@ backtick, no `$`, no double quote and no line break.
 
 **A deadline turn presses or answers first, and reasons after.**
 - For an escalation, run the `show` command, then the `press` command with
-  `RETRY` if it is offered, else with `KILL`.
+  `RETRY` if it is offered, else with `KILL`. If act.py says the page is
+  Bryan's, do not press `KILL`: record an ask, run the `defer` command with the
+  ask id as its reason, and stop.
 - For a question near expiry, answer it with the `answer` command if it is
   about what the spec means. If it asks to widen scope, record an ask with the
   `ask` command, then run the `defer` command for the question with the ask id
