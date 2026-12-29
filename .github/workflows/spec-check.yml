@@ -1,0 +1,42 @@
+# Reviews each draft or ready spec that a pull request changes against the code: a script
+# checks the citations, then a model reads the code. Advice only: it is not a required check.
+name: spec-check
+on:
+  pull_request:
+    paths: ["specs/*/spec.md"]
+permissions:
+  contents: read
+concurrency:                  # a new push stops the review of the old one
+  group: spec-check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  spec-check:
+    # GitHub gives a pull request from a fork no secrets, so there is no key to review with.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      # A landed or deferred spec asks for nothing more, so a review of it would be wasted.
+      - id: unbuilt
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: |
+          git diff --name-only --diff-filter=d "$BASE...HEAD" -- 'specs/*/spec.md' > "$RUNNER_TEMP/changed"
+          specs=""
+          while IFS= read -r spec; do
+            case "$(grep -m1 '^state:' "$spec")" in
+              "state: draft" | "state: ready") specs="$specs $spec" ;;
+            esac
+          done < "$RUNNER_TEMP/changed"
+          echo "to review:${specs:- none}"
+          echo "specs=${specs# }" >> "$GITHUB_OUTPUT"
+      - if: steps.unbuilt.outputs.specs != ''
+        uses: bryantharpeorg/factory-skills/skills/spec-check@871041b89f990c57fa51ca103fc2e88e734d182b
+        with:
+          api-key: ${{ secrets.OLLAMA_API_KEY }}
+          specs: ${{ steps.unbuilt.outputs.specs }}
